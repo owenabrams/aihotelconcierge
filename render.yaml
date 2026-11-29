@@ -6,14 +6,14 @@ services:
   - type: web
     name: aihotelconcierge-api
     runtime: docker
+    region: ohio
     plan: standard
     dockerfilePath: ./Dockerfile
     dockerContext: .
     healthCheckPath: /healthz
-    dockerBuildArgs:
+    envVars:
       - key: VITE_BASE_PATH
         value: /aihotelconcierge
-    envVars:
       - key: ENVIRONMENT
         value: production
       - key: APP_BASE_PATH
@@ -30,6 +30,8 @@ services:
         value: "false"
       - key: GOOGLE_GENAI_USE_VERTEXAI
         value: "true"
+      - key: GOOGLE_CLOUD_PROJECT
+        value: gen-lang-client-0152731803
       - key: GOOGLE_CLOUD_LOCATION
         value: us-central1
       - key: GOOGLE_APPLICATION_CREDENTIALS
@@ -40,8 +42,16 @@ services:
         value: gemini-2.5-flash
       - key: EMAIL_PROVIDER
         value: resend
+      - key: RESEND_FROM_EMAIL
+        value: zuri@codetales.co
+      - key: SALESPERSON_EMAIL
+        value: kash@codetales.co
       - key: MEDIA_PROVIDER
         value: gcs
+      - key: ARTIFACTS_BUCKET
+        value: aihotelconcierge-artifacts-prod
+      - key: MEDIA_BUCKET
+        value: aihotelconcierge-media-prod
       - key: STORY_EXPERIENCE_ENABLED
         value: "true"
       - key: MEMOIR_JOBS_ENABLED
@@ -49,12 +59,6 @@ services:
       - key: IMMERSIVE_MAP_ENABLED
         value: "true"
       - key: DATABASE_URL
-        sync: false
-      - key: GOOGLE_CLOUD_PROJECT
-        sync: false
-      - key: ARTIFACTS_BUCKET
-        sync: false
-      - key: MEDIA_BUCKET
         sync: false
       - key: INTERNAL_API_TOKEN
         generateValue: true
@@ -72,26 +76,15 @@ services:
         sync: false
       - key: RESEND_API_KEY
         sync: false
-      - key: RESEND_FROM_EMAIL
-        sync: false
-      - key: SALESPERSON_EMAIL
-        sync: false
-      - key: OTA_IMAP_HOST
-        sync: false
-      - key: OTA_IMAP_USER
-        sync: false
-      - key: OTA_IMAP_PASSWORD
-        sync: false
 
   - type: cron
     name: aihotelconcierge-sla-tick
-    runtime: image
-    image:
-      url: curlimages/curl:8.10.1
+    runtime: python
+    region: ohio
+    plan: starter
     schedule: "*/2 * * * *"
-    command: >
-      sh -c 'curl -fsS -X POST "https://aihotelconcierge-api.onrender.com/internal/sla/tick"
-      -H "Authorization: Bearer $INTERNAL_API_TOKEN"'
+    buildCommand: "true"
+    startCommand: 'curl -fsS -X POST "https://aihotelconcierge-api.onrender.com/internal/sla/tick" -H "Authorization: Bearer $INTERNAL_API_TOKEN"'
     envVars:
       - key: INTERNAL_API_TOKEN
         sync: false
