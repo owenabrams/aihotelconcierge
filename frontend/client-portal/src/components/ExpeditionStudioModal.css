@@ -1,0 +1,685 @@
+/**
+ * Copyright 2026 Safari Client Onboarding
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Industry Standard Airbnb DLS UI for Expedition Studio.
+ * - Clean white card surfaces
+ * - High-contrast #222222 ink and #717171 muted text
+ * - Airbnb category filter pills
+ * - Crisp floating inputs with focused micro-labels
+ * - Sticky bottom checkout bar ensuring zero horizontal clipping
+ */
+
+.studio-backdrop {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 99999;
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  box-sizing: border-box;
+}
+
+.studio-modal {
+  width: 100%;
+  max-width: 1060px;
+  height: 88vh;
+  max-height: 840px;
+  background: #ffffff;
+  border-radius: 20px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(0, 0, 0, 0.08);
+  color: #222222;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  box-sizing: border-box;
+}
+
+/* ==================================================================
+   Header (Airbnb DLS Modal Header)
+   ================================================================== */
+.studio-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: 20px 28px 16px;
+  background: #ffffff;
+  border-bottom: 1px solid #ebebeb;
+  flex-shrink: 0;
+}
+
+.studio-header-titles {
+  flex: 1;
+  padding-right: 20px;
+}
+
+.studio-badge-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.studio-badge {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #222222;
+  background: #f4f4f4;
+  border: 1px solid #e0e0e0;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+
+.studio-subbadge {
+  font-size: 12px;
+  color: #717171;
+  font-weight: 500;
+}
+
+.studio-header h2 {
+  margin: 0 0 4px;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #222222;
+}
+
+.studio-header p {
+  margin: 0;
+  font-size: 13px;
+  color: #717171;
+  line-height: 1.45;
+}
+
+.studio-close-btn {
+  background: #ffffff;
+  border: 1px solid #dddddd;
+  color: #222222;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  font-size: 13px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s ease;
+  flex-shrink: 0;
+}
+
+.studio-close-btn:hover {
+  background: #f7f7f7;
+  border-color: #222222;
+  transform: scale(1.05);
+}
+
+/* ==================================================================
+   Quick Template Toolbar (Airbnb Filter Pill Strip)
+   ================================================================== */
+.studio-template-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 28px;
+  background: #fafafa;
+  border-bottom: 1px solid #ebebeb;
+  flex-shrink: 0;
+  overflow-x: auto;
+}
+
+.tpl-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #717171;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  margin-right: 4px;
+  white-space: nowrap;
+}
+
+.tpl-btn {
+  background: #ffffff;
+  border: 1px solid #dddddd;
+  color: #222222;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tpl-btn:hover {
+  border-color: #222222;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+}
+
+.tpl-btn.active {
+  background: #222222;
+  color: #ffffff;
+  border-color: #222222;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+}
+
+/* ==================================================================
+   Scrollable Body & Responsive Grid
+   ================================================================== */
+.studio-body-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 24px 28px;
+  box-sizing: border-box;
+}
+
+.studio-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(280px, 320px);
+  gap: 24px;
+  align-items: start;
+}
+
+@media (max-width: 880px) {
+  .studio-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ==================================================================
+   Cards & Surfaces
+   ================================================================== */
+.studio-card {
+  background: #ffffff;
+  border: 1px solid #ebebeb;
+  border-radius: 16px;
+  padding: 20px;
+  margin-bottom: 20px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+  box-sizing: border-box;
+}
+
+.studio-card:last-child {
+  margin-bottom: 0;
+}
+
+.studio-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.studio-card-header h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: #222222;
+}
+
+.studio-card-sub {
+  font-size: 12px;
+  color: #717171;
+}
+
+/* ==================================================================
+   Airbnb DLS Form Inputs
+   ================================================================== */
+.studio-form-row {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.studio-field {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 110px;
+}
+
+.studio-field label,
+.wp-field label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #717171;
+  margin-bottom: 6px;
+}
+
+.studio-field input,
+.studio-field select,
+.wp-field input,
+.wp-field select {
+  width: 100%;
+  padding: 9px 12px;
+  background: #ffffff;
+  border: 1px solid #b0b0b0;
+  border-radius: 8px;
+  color: #222222;
+  font-size: 13px;
+  font-family: inherit;
+  font-weight: 500;
+  transition: border-color 0.15s, box-shadow 0.15s;
+  box-sizing: border-box;
+}
+
+.studio-field input:focus,
+.studio-field select:focus,
+.wp-field input:focus,
+.wp-field select:focus {
+  outline: none;
+  border-color: #222222;
+  box-shadow: 0 0 0 2px rgba(34, 34, 34, 0.12);
+}
+
+/* ==================================================================
+   Waypoint Sequencer & Listing Cards
+   ================================================================== */
+.studio-btn-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #ffffff;
+  border: 1px solid #222222;
+  color: #222222;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.studio-btn-add:hover {
+  background: #f7f7f7;
+  transform: translateY(-1px);
+}
+
+.waypoint-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.waypoint-card {
+  background: #ffffff;
+  border: 1px solid #ebebeb;
+  border-radius: 12px;
+  padding: 14px 16px;
+  transition: border-color 0.15s, box-shadow 0.15s;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
+}
+
+.waypoint-card:hover {
+  border-color: #dddddd;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+}
+
+.wp-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.wp-seq-badge {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: #f4f4f4;
+  border: 1px solid #e0e0e0;
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #222222;
+  flex-shrink: 0;
+}
+
+.wp-num {
+  color: #717171;
+}
+
+.wp-name-input {
+  flex: 1;
+  font-size: 14px;
+  font-weight: 600;
+  color: #222222;
+  background: #fafafa;
+  border: 1px solid #dddddd;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-family: inherit;
+  transition: all 0.15s;
+}
+
+.wp-name-input:focus {
+  background: #ffffff;
+  border-color: #222222;
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(34, 34, 34, 0.08);
+}
+
+.wp-reorder-btns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.wp-reorder-btns button {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid #dddddd;
+  background: #ffffff;
+  color: #717171;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  transition: all 0.15s;
+}
+
+.wp-reorder-btns button:hover:not(:disabled) {
+  border-color: #222222;
+  color: #222222;
+  background: #f7f7f7;
+}
+
+.wp-reorder-btns button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.wp-delete-btn:hover:not(:disabled) {
+  border-color: #ff385c !important;
+  color: #ff385c !important;
+  background: #fff5f5 !important;
+}
+
+.wp-body-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.2fr 1.3fr;
+  gap: 10px;
+}
+
+@media (max-width: 640px) {
+  .wp-body-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* ==================================================================
+   Automated Engineering Radar (Right Column Assurance Card)
+   ================================================================== */
+.engineering-radar-card {
+  background: #f8faf8;
+  border: 1px solid #e0ebe0;
+  position: sticky;
+  top: 0;
+}
+
+.radar-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.radar-pulse-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #16a34a;
+  box-shadow: 0 0 0 0 rgba(22, 163, 74, 0.6);
+  animation: radar-pulse 2s infinite;
+  flex-shrink: 0;
+}
+
+@keyframes radar-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(22, 163, 74, 0.6);
+  }
+  70% {
+    box-shadow: 0 0 0 8px rgba(22, 163, 74, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(22, 163, 74, 0);
+  }
+}
+
+.radar-header h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: #14532d;
+}
+
+.radar-subtitle {
+  font-size: 11px;
+  color: #4b7a58;
+  display: block;
+  margin-top: 2px;
+}
+
+.radar-checks-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.radar-check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  background: #ffffff;
+  border: 1px solid #e8f0e8;
+  border-radius: 8px;
+}
+
+.radar-check-item .check-icon {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #dcfce7;
+  color: #15803d;
+  font-size: 10px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.radar-check-item strong {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #1c201c;
+}
+
+.radar-check-item p {
+  margin: 1px 0 0;
+  font-size: 10.5px;
+  color: #6b7280;
+  line-height: 1.35;
+}
+
+.studio-success-box {
+  margin-top: 12px;
+  padding: 12px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 10px;
+  color: #166534;
+}
+
+.studio-success-box h4 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.studio-success-box p {
+  margin: 0 0 4px;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.studio-success-box .redirect-note {
+  font-weight: 600;
+  color: #15803d;
+}
+
+.studio-error-box {
+  margin-top: 12px;
+  padding: 10px 12px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  color: #b91c1c;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* ==================================================================
+   Airbnb DLS Sticky Bottom Action Bar (Never Cut Off)
+   ================================================================== */
+.studio-bottom-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 28px;
+  background: #ffffff;
+  border-top: 1px solid #ebebeb;
+  flex-shrink: 0;
+  gap: 16px;
+  box-sizing: border-box;
+}
+
+.bottom-bar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.summary-pill {
+  font-size: 13px;
+  color: #222222;
+}
+
+.summary-pill strong {
+  font-weight: 700;
+}
+
+.summary-divider {
+  color: #b0b0b0;
+  font-size: 13px;
+}
+
+.summary-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #15803d;
+  background: #f0fdf4;
+  border: 1px solid #dcfce7;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+
+.status-indicator-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #16a34a;
+}
+
+.bottom-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.studio-btn-cancel {
+  background: transparent;
+  border: none;
+  color: #717171;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 10px 16px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.studio-btn-cancel:hover {
+  color: #222222;
+  background: #f7f7f7;
+}
+
+.studio-btn-primary {
+  background: #222222;
+  color: #ffffff;
+  border: none;
+  font-size: 14px;
+  font-weight: 700;
+  padding: 11px 24px;
+  border-radius: 10px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  transition: all 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+  white-space: nowrap;
+}
+
+.studio-btn-primary:hover:not(:disabled) {
+  background: #000000;
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+}
+
+.studio-btn-primary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.spinner-mini {
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  border-top-color: #ffffff;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

@@ -1,0 +1,111 @@
+{
+  "schema": "safari-map-assets.v1",
+  "generated_at": "2026-09-24",
+  "license_note": "2D icon variants are original project artwork created for this repository (Apache-2.0 project license). No third-party media is included. All 3D GLB slots are intentionally unavailable pending licensed asset approval; no GLB files are shipped or fabricated.",
+  "icons": [
+    {
+      "id": "icon-person-foot",
+      "entity_type": "person",
+      "uri": "icons/person-foot.svg",
+      "sha256": "f02abd2e786501e1672e8ac2d9cb7d8d894193de8e7801ad9ee989d9278cba94",
+      "bytes": 625,
+      "creator": "Big Ten Safaris project (original artwork)",
+      "license": "original-project-asset",
+      "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
+      "attribution_required": false
+    },
+    {
+      "id": "icon-safari-vehicle",
+      "entity_type": "safari_vehicle",
+      "uri": "icons/safari-vehicle.svg",
+      "sha256": "6214cb16ece3d63700c8efeb1f8544a215998b6c21c9d35893f0d664b2d6c3e3",
+      "bytes": 914,
+      "creator": "Big Ten Safaris project (original artwork)",
+      "license": "original-project-asset",
+      "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
+      "attribution_required": false
+    },
+    {
+      "id": "icon-bicycle",
+      "entity_type": "bicycle",
+      "uri": "icons/bicycle.svg",
+      "sha256": "cff90d67414470b3a3c1d1c3415f5b459707642486d0a9592e2df2aa1959f29f",
+      "bytes": 830,
+      "creator": "Big Ten Safaris project (original artwork)",
+      "license": "original-project-asset",
+      "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
+      "attribution_required": false
+    },
+    {
+      "id": "icon-boat",
+      "entity_type": "boat",
+      "uri": "icons/boat.svg",
+      "sha256": "26610ad9ca30097adffb2486e014104cc37fe7a659491e1a6319212ca4251d3a",
+      "bytes": 721,
+      "creator": "Big Ten Safaris project (original artwork)",
+      "license": "original-project-asset",
+      "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
+      "attribution_required": false
+    },
+    {
+      "id": "icon-balloon",
+      "entity_type": "balloon",
+      "uri": "icons/balloon.svg",
+      "sha256": "9d7476c60dc195fbe2a8e1a419fdbb14e48f70990c22141a6b3faedeb1c2aef5",
+      "bytes": 725,
+      "creator": "Big Ten Safaris project (original artwork)",
+      "license": "original-project-asset",
+      "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
+      "attribution_required": false
+    }
+  ],
+  "models": [
+    {
+      "slot_id": "person-foot",
+      "entity_type": "person",
+      "status": "unavailable",
+      "unavailable_reason": "Awaiting licensed 3D asset approval — no rights-cleared foot/idle/walk model yet.",
+      "uri": null,
+      "required_before_publication": [
+        "Creator and license evidence recorded with commercial, derivative and redistribution rights",
+        "glTF 2.0 GLB, embedded buffers/textures only, no external URIs",
+        "Extensions limited to KHR_draco_mesh_compression, EXT_meshopt_compression, KHR_texture_basisu",
+        "Triangle and texture budgets within limits; low/medium/high LODs",
+        "Y-up meters, origin at ground contact center, recorded contact anchors and animation names",
+        "Content hash recorded in the model registry and validated by scripts/prepare_safari_models.mjs"
+      ]
+    },
+    {
+      "slot_id": "safari-vehicle",
+      "entity_type": "safari_vehicle",
+      "status": "unavailable",
+      "unavailable_reason": "Awaiting licensed 3D asset approval — no rights-cleared vehicle model yet.",
+      "uri": null,
+      "required_before_publication": ["See the shared publication checklist in docs/safari-map-assets.md"]
+    },
+    {
+      "slot_id": "bicycle",
+      "entity_type": "bicycle",
+      "status": "unavailable",
+      "unavailable_reason": "Awaiting licensed 3D asset approval — no rights-cleared bicycle model yet.",
+      "uri": null,
+      "required_before_publication": ["See the shared publication checklist in docs/safari-map-assets.md"]
+    },
+    {
+      "slot_id": "boat",
+      "entity_type": "boat",
+      "status": "unavailable",
+      "unavailable_reason": "Awaiting licensed 3D asset approval — no rights-cleared boat model yet.",
+      "uri": null,
+      "required_before_publication": ["See the shared publication checklist in docs/safari-map-assets.md"]
+    },
+    {
+      "slot_id": "balloon",
+      "entity_type": "balloon",
+      "status": "unavailable",
+      "unavailable_reason": "Awaiting licensed 3D asset approval — no rights-cleared balloon model yet.",
+      "uri": null,
+      "required_before_publication": ["See the shared publication checklist in docs/safari-map-assets.md"]
+    }
+  ]
+}

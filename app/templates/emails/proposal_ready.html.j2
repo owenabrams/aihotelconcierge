@@ -1,0 +1,73 @@
+{# Sent when a proposal is generated (server-side, after generate_proposal /
+   update_proposal). Expected context: client_name, package_name,
+   proposal_url, version, total_usd (optional), deposit_usd (optional),
+   assigned_specialist (optional, Feature 1), follow_up (optional, Feature 5 —
+   a dict with park, weather, packing_tips, did_you_know). #}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Your safari proposal is ready</title>
+</head>
+<body style="margin:0;padding:0;background:#f4e9d8;font-family:Georgia,'Times New Roman',serif;color:#2c2117;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+    <tr>
+      <td align="center" style="padding:32px 16px;">
+        <table role="presentation" width="100%" style="max-width:560px;background:#fffaf1;border:1px solid #dfc8a0;border-radius:14px;overflow:hidden;">
+          <tr>
+            <td style="background:linear-gradient(135deg,#c98a2c,#e8734a);padding:28px 32px;color:#fff8ec;">
+              <h1 style="margin:0;font-size:22px;">Your proposal is ready, {{ client_name | default("there") }}</h1>
+              <p style="margin:8px 0 0;font-family:ui-sans-serif,system-ui,sans-serif;font-size:14px;opacity:0.95;">
+                {{ package_name | default("Your safari", true) }} · version {{ version }}
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:28px 32px;font-size:15px;line-height:1.6;">
+              <p>We've put together a personalised itinerary and pricing for your safari.
+                {% if total_usd %}Total trip cost comes to ${{ "%.2f"|format(total_usd) }}
+                {% if deposit_usd %}with a deposit of ${{ "%.2f"|format(deposit_usd) }} to secure your dates.{% endif %}
+                {% endif %}</p>
+              {% if assigned_specialist %}
+              <p style="background:#fbf3e2;border:1px solid #e8dcc5;border-radius:10px;padding:14px 16px;font-family:ui-sans-serif,system-ui,sans-serif;font-size:14px;">
+                Your safari specialist <strong>{{ assigned_specialist }}</strong> will review your itinerary and reach out within 24 hours.
+              </p>
+              {% endif %}
+              <p style="text-align:center;margin:28px 0;">
+                <a href="{{ proposal_url }}" style="display:inline-block;font-family:ui-sans-serif,system-ui,sans-serif;font-weight:700;font-size:15px;color:#fff8ec;background:linear-gradient(135deg,#c98a2c,#e8734a);padding:12px 28px;border-radius:999px;text-decoration:none;">
+                  View my proposal
+                </a>
+              </p>
+              {% if follow_up and follow_up.weather %}
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:8px;background:#fcf7ee;border:1px solid #e8dcc5;border-radius:12px;">
+                <tr>
+                  <td style="padding:20px 22px;">
+                    <p style="margin:0 0 4px;font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#96691c;font-family:ui-sans-serif,system-ui,sans-serif;">What to expect · {{ follow_up.park | default("your destination") }}</p>
+                    <h3 style="margin:0 0 10px;font-size:17px;color:#2e4229;">A glimpse of {{ follow_up.park | default("your trip") }}</h3>
+                    <p style="margin:0 0 12px;font-family:ui-sans-serif,system-ui,sans-serif;font-size:14px;line-height:1.55;">{{ follow_up.weather }}</p>
+                    {% if follow_up.packing_tips and follow_up.packing_tips|length %}
+                    <p style="margin:0 0 4px;font-size:12px;font-weight:700;color:#2c2117;font-family:ui-sans-serif,system-ui,sans-serif;">Packing tips</p>
+                    <ul style="margin:0 0 12px;padding-left:20px;font-family:ui-sans-serif,system-ui,sans-serif;font-size:14px;line-height:1.5;">
+                      {% for tip in follow_up.packing_tips %}<li style="margin-bottom:3px;">{{ tip }}</li>{% endfor %}
+                    </ul>
+                    {% endif %}
+                    {% if follow_up.did_you_know %}
+                    <p style="margin:12px 0 0;padding:12px 14px;background:#f3e9d2;border-radius:8px;font-family:ui-sans-serif,system-ui,sans-serif;font-size:13px;line-height:1.5;font-style:italic;color:#4a3b22;">
+                      Did you know? {{ follow_up.did_you_know }}
+                    </p>
+                    {% endif %}
+                  </td>
+                </tr>
+              </table>
+              {% endif %}
+              <p>Have questions or want to adjust anything? Just reply to this email or chat with
+                your safari concierge.</p>
+              <p style="margin-top:24px;">Safe travels ahead,<br>The Safari Onboarding Team</p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

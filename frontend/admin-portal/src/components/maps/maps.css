@@ -1,0 +1,95 @@
+/**
+ * Copyright 2026 Safari Client Onboarding
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Styles for the immersive-map control-plane panels (Task 12). Scoped under
+ * `.map-admin` so the existing admin shell tokens (purple/cream, Georgia) are
+ * reused rather than redesigned.
+ */
+
+.map-admin .map-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 10px;
+  font-size: 13px;
+}
+
+.map-admin .map-table th,
+.map-admin .map-table td {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid rgba(74, 35, 90, 0.12);
+  vertical-align: top;
+}
+
+.map-admin .map-table th {
+  font-weight: 600;
+  color: #4a235a;
+}
+
+.map-admin .map-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.map-admin .map-badge.ready {
+  background: rgba(46, 125, 50, 0.12);
+  color: #2e7d32;
+}
+
+.map-admin .map-badge.unavailable {
+  background: rgba(183, 28, 28, 0.1);
+  color: #b71c1c;
+}
+
+.map-admin .map-badge.info {
+  background: rgba(74, 35, 90, 0.1);
+  color: #4a235a;
+}
+
+.map-admin .map-reason {
+  display: block;
+  color: #7a5c86;
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.map-admin .map-secret-input {
+  width: 100%;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+}
+
+.map-admin .map-hint {
+  color: #7a5c86;
+  font-size: 12px;
+  margin: 4px 0 10px;
+}
+
+.map-admin .map-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.map-admin .map-status-line {
+  margin: 6px 0;
+  font-size: 13px;
+}
+
+.map-admin .map-error {
+  color: #b71c1c;
+  font-size: 13px;
+  margin: 6px 0;
+}
+
+.map-admin .map-ok {
+  color: #2e7d32;
+  font-size: 13px;
+  margin: 6px 0;
+}

@@ -1,0 +1,56 @@
+{
+  "catalogue_version": "test-fixture",
+  "currency": "USD",
+  "policy": {"deposit_pct": 30, "max_auto_discount_pct": 10},
+  "packages": [
+    {
+      "id": "fixture-budget-5d",
+      "name": "Fixture Budget Camping Trip",
+      "tier": "budget",
+      "duration_days": 5,
+      "parks": ["Serengeti"],
+      "lodges": [
+        {"id": "fixture-camp-1", "name": "Fixture Campsite", "nights": 5, "park": "Serengeti"}
+      ],
+      "price_usd": 1000,
+      "price_basis": "per_person_sharing",
+      "seasonal_multipliers": {"jul": 1.2, "apr": 0.8},
+      "includes": ["park fees", "camping meals"],
+      "best_months": ["jun", "jul", "aug"],
+      "availability": {"default_slots_per_month": 10}
+    },
+    {
+      "id": "fixture-classic-7d",
+      "name": "Fixture Classic Wildlife Safari",
+      "tier": "classic",
+      "duration_days": 7,
+      "parks": ["Serengeti", "Ngorongoro Crater"],
+      "lodges": [
+        {"id": "fixture-lodge-1", "name": "Fixture Lodge One", "nights": 4, "park": "Serengeti"},
+        {"id": "fixture-lodge-2", "name": "Fixture Lodge Two", "nights": 3, "park": "Ngorongoro Crater"}
+      ],
+      "price_usd": 3000,
+      "price_basis": "per_person_sharing",
+      "seasonal_multipliers": {"jul": 1.25, "aug": 1.3, "apr": 0.85},
+      "includes": ["park fees", "full board", "wildlife guide"],
+      "best_months": ["jun", "jul", "aug", "sep"],
+      "availability": {"default_slots_per_month": 6}
+    },
+    {
+      "id": "fixture-luxury-10d",
+      "name": "Fixture Luxury Gorilla Trek",
+      "tier": "luxury",
+      "duration_days": 10,
+      "parks": ["Volcanoes National Park"],
+      "lodges": [
+        {"id": "fixture-lodge-3", "name": "Fixture Luxury Lodge", "nights": 10, "park": "Volcanoes National Park"}
+      ],
+      "price_usd": 9000,
+      "price_basis": "per_person_sharing",
+      "seasonal_multipliers": {"jun": 1.15, "dec": 1.2},
+      "includes": ["gorilla trekking permit", "full board"],
+      "best_months": ["jun", "jul", "dec"],
+      "availability": {"default_slots_per_month": 2}
+    }
+  ]
+}

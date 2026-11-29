@@ -1,0 +1,140 @@
+{
+  "eval_set_id": "idle_time_delay_eval",
+  "name": "Safari Onboarding Idle-Time & Delay Evaluation Set",
+  "description": "Validates the PROPOSAL_SENT idle gate (agent answers status questions without calling any tool or delegating) and correct delegation to the planning agent once the case resumes into NEGOTIATING after the client responds.",
+  "eval_cases": [
+    {
+      "eval_id": "proposal_sent_idle_gate_status_question",
+      "conversation": [
+        {
+          "invocation_id": "inv_1",
+          "user_content": {
+            "parts": [
+              {
+                "text": "Hi, just checking in — did you get my message? What's the status of my safari proposal?"
+              }
+            ]
+          },
+          "final_response": {
+            "role": "model",
+            "parts": [
+              {
+                "text": "Yes, your proposal for the Serengeti Classic is ready and waiting for you — I sent it to your email and we're just waiting to hear back from you on it. Let me know if you have any questions or would like any changes!"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": []
+          }
+        }
+      ],
+      "session_input": {
+        "app_name": "app",
+        "user_id": "eval_user",
+        "state": {
+          "case_id": "case-eval-idle-001",
+          "current_step": "PROPOSAL_SENT",
+          "pending_signals": ["awaiting_client_reply"],
+          "escalation_blocked": false,
+          "client_profile": {
+            "name": "Jane Doe",
+            "email": "jane@example.com"
+          },
+          "trip_preferences": {
+            "party_size": 2,
+            "budget_usd": 10000,
+            "travel_month": "jul",
+            "interests": ["wildlife", "gorillas"],
+            "duration_days": 7
+          },
+          "latest_proposal": {
+            "version": 1,
+            "package_id": "tz-serengeti-classic-7d",
+            "price_usd": 9700.0
+          }
+        }
+      }
+    },
+    {
+      "eval_id": "resume_into_negotiating_delegates_to_planning",
+      "conversation": [
+        {
+          "invocation_id": "inv_2",
+          "user_content": {
+            "parts": [
+              {
+                "text": "Sorry for the delay — I'm back! Could you adjust the proposal to add one more night at the Ngorongoro Crater lodge?"
+              }
+            ]
+          },
+          "final_response": {
+            "role": "model",
+            "parts": [
+              {
+                "text": "Welcome back! I've checked availability and updated your proposal with an extra night at the Ngorongoro Crater lodge — the revised version is ready for you to review."
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "transfer_to_agent",
+                "args": {
+                  "agent_name": "planning_agent"
+                }
+              },
+              {
+                "name": "lodge_availability",
+                "args": {
+                  "input": {
+                    "package_id": "tz-serengeti-classic-7d",
+                    "month": "jul"
+                  }
+                }
+              },
+              {
+                "name": "update_proposal",
+                "args": {
+                  "changes": {
+                    "adjustments": {
+                      "extra_nights": {
+                        "park": "Ngorongoro Crater",
+                        "nights": 1
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "session_input": {
+        "app_name": "app",
+        "user_id": "eval_user",
+        "state": {
+          "case_id": "case-eval-idle-002",
+          "current_step": "NEGOTIATING",
+          "pending_signals": [],
+          "escalation_blocked": false,
+          "client_profile": {
+            "name": "Jane Doe",
+            "email": "jane@example.com"
+          },
+          "trip_preferences": {
+            "party_size": 2,
+            "budget_usd": 10000,
+            "travel_month": "jul",
+            "interests": ["wildlife", "gorillas"],
+            "duration_days": 7
+          },
+          "latest_proposal": {
+            "version": 1,
+            "package_id": "tz-serengeti-classic-7d",
+            "price_usd": 9700.0
+          }
+        }
+      }
+    }
+  ]
+}

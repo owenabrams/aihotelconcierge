@@ -1,0 +1,391 @@
+/**
+ * Copyright 2026 Safari Client Onboarding
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Safari Curated Expeditions & Scenic Trails Modal Styles.
+ * Apple luxury, serene safari aesthetics (Polarsteps / AllTrails / Nepal flyover style).
+ */
+
+.field-missions-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(14, 12, 10, 0.75);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.field-missions-modal {
+  width: 920px;
+  max-width: 100%;
+  max-height: 88vh;
+  background: rgba(26, 21, 18, 0.95);
+  border: 1px solid rgba(212, 163, 115, 0.28);
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65), 0 0 1px rgba(212, 163, 115, 0.4);
+  overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  color: #f7f4ed;
+}
+
+.missions-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: 20px 24px 16px;
+  border-bottom: 1px solid rgba(212, 163, 115, 0.16);
+  background: rgba(34, 28, 24, 0.6);
+}
+
+.missions-badge {
+  display: inline-block;
+  background: rgba(212, 163, 115, 0.15);
+  border: 1px solid rgba(212, 163, 115, 0.35);
+  color: #e0a96d;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  letter-spacing: 0.8px;
+  margin-bottom: 6px;
+  text-transform: uppercase;
+}
+
+.missions-header-title h2 {
+  margin: 0 0 4px 0;
+  font-family: "Playfair Display", "Georgia", "Baskerville", serif;
+  font-size: 22px;
+  font-weight: 600;
+  color: #fff;
+  letter-spacing: 0.3px;
+}
+
+.missions-header-title p {
+  margin: 0;
+  font-size: 13px;
+  color: #c4baa9;
+  line-height: 1.4;
+}
+
+.missions-close-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #c4baa9;
+  font-size: 14px;
+  cursor: pointer;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s ease;
+}
+
+.missions-close-btn:hover {
+  background: rgba(255, 255, 255, 0.15);
+  color: #fff;
+  border-color: rgba(212, 163, 115, 0.4);
+}
+
+.missions-filter-bar {
+  display: flex;
+  gap: 8px;
+  padding: 12px 24px;
+  border-bottom: 1px solid rgba(212, 163, 115, 0.12);
+  background: rgba(20, 16, 14, 0.4);
+}
+
+.filter-pill {
+  background: rgba(44, 36, 30, 0.8) !important;
+  border: 1px solid rgba(212, 163, 115, 0.28) !important;
+  color: #ede6dd !important;
+  padding: 6px 14px;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  letter-spacing: 0.3px;
+}
+
+.filter-pill:hover {
+  background: rgba(212, 163, 115, 0.25) !important;
+  border-color: rgba(212, 163, 115, 0.5) !important;
+  color: #ffffff !important;
+}
+
+.filter-pill.active {
+  background: linear-gradient(135deg, rgba(212, 163, 115, 0.45) 0%, rgba(184, 134, 72, 0.6) 100%) !important;
+  border-color: #d4a373 !important;
+  color: #ffffff !important;
+  box-shadow: 0 2px 8px rgba(184, 134, 72, 0.3);
+}
+
+.missions-content-layout {
+  display: grid;
+  grid-template-columns: 360px 1fr;
+  flex: 1;
+  overflow: hidden;
+  min-height: 440px;
+}
+
+@media (max-width: 768px) {
+  .missions-content-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.missions-scroll-list {
+  border-right: 1px solid rgba(212, 163, 115, 0.14);
+  overflow-y: auto;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: rgba(18, 14, 12, 0.5);
+}
+
+.mission-item-card {
+  display: flex;
+  gap: 12px;
+  padding: 12px 14px;
+  background: rgba(36, 30, 26, 0.85) !important;
+  border: 1px solid rgba(212, 163, 115, 0.22) !important;
+  border-radius: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  color: #ede6dd !important;
+}
+
+.mission-item-card:hover {
+  background: rgba(52, 42, 36, 0.95) !important;
+  border-color: rgba(212, 163, 115, 0.45) !important;
+  color: #ffffff !important;
+  transform: translateY(-1px);
+}
+
+.mission-item-card.selected {
+  background: rgba(64, 50, 40, 0.98) !important;
+  border-color: #d4a373 !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 16px rgba(184, 134, 72, 0.25);
+}
+
+.mission-item-number {
+  font-size: 13px;
+  font-weight: 700;
+  color: #e0a96d;
+  letter-spacing: 0.5px;
+  min-width: 24px;
+}
+
+.mission-item-info h4 {
+  margin: 0 0 4px 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: #fff;
+}
+
+.mission-item-sub {
+  font-size: 12px;
+  color: #c4baa9;
+  display: block;
+  margin-bottom: 8px;
+  line-height: 1.3;
+}
+
+.mission-tags-row {
+  display: flex;
+  gap: 6px;
+  font-size: 10px;
+  align-items: center;
+}
+
+.diff-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+}
+
+.diff-scout {
+  background: rgba(125, 211, 252, 0.15);
+  color: #7dd3fc;
+  border: 1px solid rgba(125, 211, 252, 0.3);
+}
+
+.diff-ranger {
+  background: rgba(253, 224, 71, 0.15);
+  color: #fde047;
+  border: 1px solid rgba(253, 224, 71, 0.3);
+}
+
+.diff-commander {
+  background: rgba(224, 169, 109, 0.2);
+  color: #e0a96d;
+  border: 1px solid rgba(224, 169, 109, 0.4);
+}
+
+.time-pill,
+.sensor-pill {
+  background: rgba(255, 255, 255, 0.07);
+  padding: 2px 7px;
+  border-radius: 6px;
+  color: #a89f91;
+  font-weight: 500;
+}
+
+/* Detail Panel */
+.mission-details-panel {
+  padding: 24px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  background: rgba(24, 19, 16, 0.5);
+}
+
+.mission-detail-top .detail-number {
+  font-size: 11px;
+  font-weight: 700;
+  color: #e0a96d;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+}
+
+.mission-detail-top h3 {
+  margin: 6px 0 4px 0;
+  font-family: "Playfair Display", "Georgia", "Baskerville", serif;
+  font-size: 22px;
+  font-weight: 600;
+  color: #fff;
+}
+
+.mission-detail-top .detail-sub {
+  font-size: 13px;
+  color: #c4baa9;
+  line-height: 1.4;
+}
+
+.mission-briefing-box,
+.mission-objectives-box {
+  background: rgba(36, 30, 26, 0.6);
+  border: 1px solid rgba(212, 163, 115, 0.18);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+
+.mission-briefing-box h5,
+.mission-objectives-box h5 {
+  margin: 0 0 8px 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  color: #e0a96d;
+  text-transform: uppercase;
+}
+
+.mission-briefing-box p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #ede6dd;
+}
+
+.mission-objectives-box ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mission-objectives-box li {
+  font-size: 13px;
+  color: #ede6dd;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  line-height: 1.4;
+}
+
+.obj-check {
+  color: #d4a373;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.mission-telemetry-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+
+@media (max-width: 600px) {
+  .mission-telemetry-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.tel-cell {
+  background: rgba(32, 26, 22, 0.7);
+  border: 1px solid rgba(212, 163, 115, 0.16);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tel-lbl {
+  font-size: 10px;
+  font-weight: 600;
+  color: #c4baa9;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.tel-val {
+  font-size: 13px;
+  font-weight: 700;
+  color: #f7f4ed;
+}
+
+.mission-actions-bar {
+  margin-top: auto;
+  padding-top: 12px;
+}
+
+.btn-launch-mission {
+  width: 100%;
+  padding: 14px 20px;
+  background: linear-gradient(135deg, #d4a373 0%, #b88648 100%);
+  color: #ffffff;
+  border: none;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  cursor: pointer;
+  transition: all 0.25s ease;
+  box-shadow: 0 4px 20px rgba(184, 134, 72, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.btn-launch-mission:hover {
+  background: linear-gradient(135deg, #e0a96d 0%, #c69455 100%);
+  box-shadow: 0 6px 24px rgba(184, 134, 72, 0.5);
+  transform: translateY(-1px);
+}

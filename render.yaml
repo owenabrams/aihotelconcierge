@@ -1,0 +1,97 @@
+# Render Blueprint for AI Hotel Concierge & Big Ten Safaris
+# Deploys as a standalone Docker Web Service + SLA Cron Job completely isolated
+# from any other apps/databases in your Render & Neon accounts.
+
+services:
+  - type: web
+    name: aihotelconcierge-api
+    runtime: docker
+    plan: standard
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    dockerBuildArgs:
+      - key: VITE_BASE_PATH
+        value: /aihotelconcierge
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: APP_BASE_PATH
+        value: /aihotelconcierge
+      - key: PUBLIC_BASE_URL
+        value: https://microsavings.vercel.app/aihotelconcierge
+      - key: ALLOW_ORIGINS
+        value: https://microsavings.vercel.app
+      - key: LANDING_DEFAULT_OUTFITTER_SLUG
+        value: bigtensafaris
+      - key: AUTH_DISABLED
+        value: "false"
+      - key: FIREBASE_AUTH_ENABLED
+        value: "false"
+      - key: GOOGLE_GENAI_USE_VERTEXAI
+        value: "true"
+      - key: GOOGLE_CLOUD_LOCATION
+        value: us-central1
+      - key: GOOGLE_APPLICATION_CREDENTIALS
+        value: /etc/secrets/gcp-sa.json
+      - key: DISABLE_CLOUD_LOGGING
+        value: "true"
+      - key: AGENT_MODEL_FAST
+        value: gemini-2.5-flash
+      - key: EMAIL_PROVIDER
+        value: resend
+      - key: MEDIA_PROVIDER
+        value: gcs
+      - key: STORY_EXPERIENCE_ENABLED
+        value: "true"
+      - key: MEMOIR_JOBS_ENABLED
+        value: "true"
+      - key: IMMERSIVE_MAP_ENABLED
+        value: "true"
+      - key: DATABASE_URL
+        sync: false
+      - key: GOOGLE_CLOUD_PROJECT
+        sync: false
+      - key: ARTIFACTS_BUCKET
+        sync: false
+      - key: MEDIA_BUCKET
+        sync: false
+      - key: INTERNAL_API_TOKEN
+        generateValue: true
+      - key: PROPOSAL_TOKEN_SECRET
+        generateValue: true
+      - key: JEV_API_KEY
+        sync: false
+      - key: LEVANTO_API_KEY
+        sync: false
+      - key: GOOGLE_MAPS_API_KEY
+        sync: false
+      - key: MAPBOX_ACCESS_TOKEN
+        sync: false
+      - key: CESIUM_ION_ACCESS_TOKEN
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM_EMAIL
+        sync: false
+      - key: SALESPERSON_EMAIL
+        sync: false
+      - key: OTA_IMAP_HOST
+        sync: false
+      - key: OTA_IMAP_USER
+        sync: false
+      - key: OTA_IMAP_PASSWORD
+        sync: false
+
+  - type: cron
+    name: aihotelconcierge-sla-tick
+    runtime: image
+    image:
+      url: curlimages/curl:8.10.1
+    schedule: "*/2 * * * *"
+    command: >
+      sh -c 'curl -fsS -X POST "https://aihotelconcierge-api.onrender.com/internal/sla/tick"
+      -H "Authorization: Bearer $INTERNAL_API_TOKEN"'
+    envVars:
+      - key: INTERNAL_API_TOKEN
+        sync: false

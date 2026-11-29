@@ -1,0 +1,881 @@
+{# Post-trip safari memoir artifact. Rendered by app/memoir.py::generate_memoir
+   through the shared autoescaped Jinja environment (templates_env), so
+   client/agent-authored sighting notes and semantic memory chunks are always
+   HTML-escaped — `sighting.note` and `memory.content` use the `nl2br` filter
+   (escape-then-<br>) to render multi-line text safely. Self-contained: inline
+   CSS only, no external network/image dependencies, print-paginated for A4 /
+   Letter WeasyPrint output. Uses the Wanderlust design tokens (purple
+   #4A235A, terracotta #C2653D, gold #C08A2D, cream #FBF7F0, ink #1A1A2E). #}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A Safari Memoir — {{ case.client.name or "Guest" }}</title>
+<style>
+  @page {
+    size: A4;
+    margin: 22mm 20mm;
+  }
+  @page :first {
+    margin: 0;
+  }
+
+  :root {
+    --purple: #4a235a;
+    --purple-soft: #6b3a82;
+    --terracotta: #c2653d;
+    --gold: #c08a2d;
+    --cream: #fbf7f0;
+    --cream-deep: #f3ecdf;
+    --ink: #1a1a2e;
+    --muted: #5c566b;
+    --line: #e4dccd;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--ink);
+    background: var(--cream);
+    font-size: 11pt;
+    line-height: 1.55;
+  }
+
+  h1, h2, h3, .serif {
+    font-family: Georgia, "Times New Roman", serif;
+    color: var(--purple);
+    font-weight: 700;
+  }
+
+  /* ---- Cover page -------------------------------------------------------- */
+  .cover {
+    height: 297mm;
+    padding: 0;
+    background:
+      linear-gradient(160deg, var(--purple) 0%, var(--purple-soft) 55%, #2a1538 100%);
+    color: var(--cream);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    break-after: page;
+    page-break-after: always;
+    position: relative;
+    overflow: hidden;
+  }
+  .cover::before {
+    content: "";
+    position: absolute;
+    top: -60mm;
+    right: -60mm;
+    width: 200mm;
+    height: 200mm;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(192,138,45,0.28), rgba(192,138,45,0) 65%);
+  }
+  .cover::after {
+    content: "";
+    position: absolute;
+    bottom: -70mm;
+    left: -50mm;
+    width: 180mm;
+    height: 180mm;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(194,101,61,0.30), rgba(194,101,61,0) 65%);
+  }
+  .cover .cover-top {
+    padding: 30mm 26mm 0;
+    position: relative;
+    z-index: 1;
+  }
+  .cover .brandmark {
+    font-family: Georgia, serif;
+    font-size: 13pt;
+    letter-spacing: 0.32em;
+    text-transform: uppercase;
+    color: var(--gold);
+  }
+  .cover .brandmark .dot {
+    color: var(--terracotta);
+  }
+  .cover .cover-center {
+    padding: 0 26mm;
+    position: relative;
+    z-index: 1;
+  }
+  .cover .eyebrow {
+    font-size: 11pt;
+    letter-spacing: 0.28em;
+    text-transform: uppercase;
+    color: rgba(251,247,240,0.78);
+    margin: 0 0 14px;
+  }
+  .cover h1 {
+    font-size: 46pt;
+    line-height: 1.05;
+    color: var(--cream);
+    margin: 0 0 18px;
+    letter-spacing: -0.01em;
+  }
+  .cover .rule {
+    width: 64mm;
+    height: 2px;
+    background: linear-gradient(90deg, var(--gold), var(--terracotta));
+    border: 0;
+    margin: 18px 0 26px;
+  }
+  .cover .client-name {
+    font-family: Georgia, serif;
+    font-size: 20pt;
+    color: var(--cream);
+    margin: 0;
+  }
+  .cover .trip-dates {
+    font-size: 12pt;
+    color: rgba(251,247,240,0.82);
+    margin: 10px 0 0;
+  }
+  .cover .cover-bottom {
+    padding: 0 26mm 28mm;
+    position: relative;
+    z-index: 1;
+  }
+  .cover .crafted {
+    font-size: 10pt;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: rgba(251,247,240,0.70);
+    border-top: 1px solid rgba(251,247,240,0.22);
+    padding-top: 14px;
+  }
+
+  /* ---- Section scaffolding ---------------------------------------------- */
+  .section {
+    break-after: page;
+    page-break-after: always;
+  }
+  .section:last-of-type {
+    break-after: auto;
+    page-break-after: auto;
+  }
+  .section-head {
+    margin: 0 0 22px;
+  }
+  .section-head .kicker {
+    font-size: 9pt;
+    letter-spacing: 0.26em;
+    text-transform: uppercase;
+    color: var(--terracotta);
+    margin: 0 0 6px;
+  }
+  .section-head h2 {
+    font-size: 22pt;
+    margin: 0;
+    padding-bottom: 8px;
+    border-bottom: 2px solid var(--line);
+  }
+  .section-head .lede {
+    color: var(--muted);
+    font-size: 10.5pt;
+    margin: 12px 0 0;
+    max-width: 150mm;
+  }
+
+  /* ---- Stats grid ------------------------------------------------------- */
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 14px;
+    margin: 8px 0 0;
+  }
+  .stat-card {
+    background: var(--cream-deep);
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--gold);
+    border-radius: 8px;
+    padding: 18px 20px;
+  }
+  .stat-card .stat-value {
+    font-family: Georgia, serif;
+    font-size: 30pt;
+    color: var(--purple);
+    line-height: 1;
+    margin: 0;
+  }
+  .stat-card .stat-label {
+    font-size: 9.5pt;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 8px 0 0;
+  }
+  .stat-card.terracotta { border-left-color: var(--terracotta); }
+  .stat-card.purple { border-left-color: var(--purple); }
+  .tag-list {
+    margin: 16px 0 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .tag {
+    font-size: 9pt;
+    padding: 4px 11px;
+    border-radius: 999px;
+    background: rgba(74,35,90,0.08);
+    color: var(--purple);
+    border: 1px solid rgba(74,35,90,0.16);
+  }
+  .stat-note {
+    color: var(--muted);
+    font-size: 10pt;
+    margin: 18px 0 0;
+  }
+
+  /* ---- Sightings journal ------------------------------------------------ */
+  .journal-entry {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    border-top: 1px solid var(--line);
+    padding: 16px 0 18px;
+  }
+  .journal-entry:first-of-type { border-top: 0; padding-top: 4px; }
+  .journal-entry .entry-meta {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin: 0 0 6px;
+  }
+  .journal-entry .entry-date {
+    font-family: Georgia, serif;
+    font-size: 13pt;
+    color: var(--purple);
+    margin: 0;
+  }
+  .journal-entry .entry-place {
+    font-size: 9.5pt;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--terracotta);
+    margin: 0;
+  }
+  .species-chip {
+    display: inline-block;
+    font-size: 8.5pt;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--gold);
+    border: 1px solid rgba(192,138,45,0.4);
+    border-radius: 999px;
+    padding: 2px 9px;
+  }
+  .moment-badge {
+    display: inline-block;
+    font-size: 7.5pt;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    border-radius: 999px;
+    padding: 2px 8px;
+    margin-bottom: 5px;
+  }
+  .moment-fauna { background: rgba(194, 101, 61, 0.14); color: #9a3e1c; border: 1px solid rgba(194, 101, 61, 0.35); }
+  .moment-flora { background: rgba(46, 125, 75, 0.14); color: #1e5b35; border: 1px solid rgba(46, 125, 75, 0.35); }
+  .moment-person_met { background: rgba(79, 70, 229, 0.12); color: #3730a3; border: 1px solid rgba(79, 70, 229, 0.3); }
+  .moment-milestone { background: rgba(183, 129, 31, 0.14); color: #8c5f12; border: 1px solid rgba(183, 129, 31, 0.38); }
+  .moment-culture_audio { background: rgba(180, 83, 9, 0.14); color: #92400e; border: 1px solid rgba(180, 83, 9, 0.35); }
+  .elevation-chip {
+    display: inline-block;
+    font-size: 8pt;
+    font-weight: 600;
+    color: var(--muted);
+    background: rgba(26, 26, 46, 0.06);
+    border-radius: 999px;
+    padding: 2px 8px;
+  }
+  .people-met-strip {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+    margin: 10px 0 0;
+  }
+  .person-met-card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    background: var(--cream-deep);
+    border: 1px solid var(--line);
+    border-left: 3px solid #4f46e5;
+    border-radius: 8px;
+    padding: 12px 14px;
+  }
+  .person-met-card h4 {
+    font-family: Georgia, serif;
+    font-size: 11.5pt;
+    color: var(--purple);
+    margin: 0 0 3px;
+  }
+  .person-met-role {
+    font-size: 8pt;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #4338ca;
+    margin: 0 0 6px;
+  }
+  .entry-note {
+    font-size: 10.5pt;
+    color: var(--ink);
+    margin: 6px 0 0;
+  }
+  .entry-photo-tag {
+    display: inline-block;
+    margin-top: 8px;
+    font-size: 8.5pt;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    border: 1px dashed var(--line);
+    border-radius: 4px;
+    padding: 2px 8px;
+  }
+  .empty-state {
+    color: var(--muted);
+    font-style: italic;
+    margin: 6px 0 0;
+  }
+
+  /* ---- Photo grid placeholders ----------------------------------------- */
+  .photo-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    margin: 8px 0 0;
+  }
+  .photo-tile {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    aspect-ratio: 1 / 1;
+    border-radius: 8px;
+    background:
+      repeating-linear-gradient(45deg, var(--cream-deep), var(--cream-deep) 10px,
+        rgba(192,138,45,0.10) 10px, rgba(192,138,45,0.10) 20px);
+    border: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 10px 12px;
+  }
+  .photo-tile .photo-tile-date {
+    font-family: Georgia, serif;
+    font-size: 10pt;
+    color: var(--purple);
+  }
+  .photo-tile .photo-tile-label {
+    font-size: 8pt;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  /* ---- Route map (Polarsteps-style, design plan Phase 1) --------------- */
+  .route-map-figure {
+    margin: 12px 0 0;
+    break-inside: avoid;
+    page-break-inside: avoid;
+    background: #ffffff;
+    border: 3px double rgba(192,138,45,0.7);
+    border-radius: 12px;
+    padding: 10px;
+    box-shadow: 0 6px 20px rgba(74,35,90,0.08);
+  }
+  .route-map-header-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0 4px 8px;
+    font-size: 8pt;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  .route-telemetry-badge {
+    color: var(--terracotta);
+    font-weight: 700;
+  }
+  .route-engine-badge {
+    color: var(--gold);
+    font-weight: 600;
+  }
+  .route-map-figure img {
+    width: 100%;
+    display: block;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+  }
+  .route-map-attribution {
+    margin-top: 0.28rem;
+    color: var(--muted);
+    font-size: 0.65rem;
+    text-align: right;
+  }
+
+  .route-map-caption {
+    margin: 10px 0 0;
+    font-size: 9.5pt;
+    color: var(--muted);
+    text-align: center;
+  }
+  .route-map-interactive-link {
+    margin: 14px 0 0;
+    text-align: center;
+  }
+  .route-map-interactive-link a {
+    display: inline-block;
+    padding: 10px 22px;
+    background: var(--brand-terracotta);
+    color: #fff;
+    font-size: 10pt;
+    font-weight: 600;
+    border-radius: 8px;
+    text-decoration: none;
+    letter-spacing: 0.01em;
+  }
+
+  /* ---- Day-by-day carousel (Polarsteps bottom-card look) ---------------- */
+  .carousel-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin: 8px 0 0;
+  }
+  .carousel-card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    flex: 1 1 auto;
+    min-width: 42mm;
+    max-width: 52mm;
+    background: var(--cream-deep);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .carousel-card .carousel-thumb {
+    height: 30mm;
+    background:
+      repeating-linear-gradient(45deg, var(--cream-deep), var(--cream-deep) 10px,
+        rgba(192,138,45,0.10) 10px, rgba(192,138,45,0.10) 20px);
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    justify-content: flex-start;
+  }
+  .carousel-card .carousel-day-badge {
+    margin: 8px;
+    background: var(--terracotta);
+    color: var(--cream);
+    font-family: Georgia, serif;
+    font-size: 9pt;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    border-radius: 999px;
+    padding: 3px 10px;
+  }
+  .carousel-card .carousel-body {
+    padding: 10px 12px 12px;
+  }
+  .carousel-card .carousel-place {
+    font-family: Georgia, serif;
+    font-size: 11pt;
+    color: var(--purple);
+    margin: 0 0 4px;
+  }
+  .carousel-card .carousel-meta {
+    display: flex;
+    gap: 10px;
+    font-size: 8.5pt;
+    color: var(--muted);
+    margin: 6px 0 0;
+  }
+  .carousel-card .carousel-meta span {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
+  .carousel-card .carousel-species {
+    display: inline-block;
+    margin-top: 6px;
+  }
+
+  /* ---- Moments to remember --------------------------------------------- */
+  .memory {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    background: var(--cream-deep);
+    border-left: 3px solid var(--terracotta);
+    border-radius: 6px;
+    padding: 12px 16px;
+    margin: 0 0 12px;
+  }
+  .memory .memory-text {
+    font-family: Georgia, serif;
+    font-size: 11pt;
+    color: var(--ink);
+    margin: 0;
+  }
+  .memory .memory-kind {
+    font-size: 8pt;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 8px 0 0;
+  }
+
+  /* ---- Back page -------------------------------------------------------- */
+  .back-cover {
+    height: 248mm;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    break-before: page;
+    page-break-before: always;
+  }
+  .back-cover .crest {
+    font-family: Georgia, serif;
+    font-size: 26pt;
+    color: var(--purple);
+    margin: 0;
+    letter-spacing: 0.04em;
+  }
+  .back-cover .crest .dot { color: var(--terracotta); }
+  .back-cover .crest-sub {
+    font-size: 10pt;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    color: var(--gold);
+    margin: 14px 0 0;
+  }
+  .back-cover .farewell {
+    font-family: Georgia, serif;
+    font-size: 15pt;
+    color: var(--ink);
+    max-width: 130mm;
+    margin: 36px 0 0;
+    line-height: 1.6;
+  }
+  .back-cover .farewell-rule {
+    width: 40mm;
+    height: 2px;
+    background: linear-gradient(90deg, var(--terracotta), var(--gold));
+    border: 0;
+    margin: 28px 0;
+  }
+  .back-cover .crafted-by {
+    font-size: 9.5pt;
+    letter-spacing: 0.24em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 0;
+  }
+
+  .footer-note {
+    margin-top: 18px;
+    font-size: 8.5pt;
+    color: var(--muted);
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+
+  {# ----------------------------- Cover page ------------------------------ #}
+  <section class="cover"{% if cover_image_data_uri %} style="background: linear-gradient(160deg, rgba(74, 35, 90, 0.88) 0%, rgba(105, 58, 119, 0.72) 55%, rgba(42, 21, 56, 0.86) 100%), url('{{ cover_image_data_uri }}'); background-size: cover; background-position: center;"{% endif %}>
+    <div class="cover-top">
+      <p class="brandmark">Wanderlust<span class="dot"> · </span>Safaris</p>
+    </div>
+    <div class="cover-center">
+      <p class="eyebrow">A Safari Memoir</p>
+      <h1>The journey,<br>beyond the journey.</h1>
+      <hr class="rule">
+      <p class="client-name">{{ case.client.name or "Dear Guest" }}</p>
+      {% if stats.trip_dates %}
+      <p class="trip-dates">{{ stats.trip_dates }}</p>
+      {% endif %}
+    </div>
+    <div class="cover-bottom">
+      <p class="crafted">Crafted by Wanderlust · A keepsake of your African safari</p>
+    </div>
+  </section>
+
+  {# ------------------------------ Trip stats ----------------------------- #}
+  <section class="section">
+    <div class="section-head">
+      <p class="kicker">The trip in numbers</p>
+      <h2>Trip Summary</h2>
+      {% if stats.trip_dates %}
+      <p class="lede">{{ stats.trip_dates }} · {{ stats.duration_days }} day{{ "s" if stats.duration_days != 1 else "" }} in the wild.</p>
+      {% else %}
+      <p class="lede">{{ stats.duration_days }} day{{ "s" if stats.duration_days != 1 else "" }} in the wild.</p>
+      {% endif %}
+    </div>
+
+    <div class="stats-grid">
+      <div class="stat-card purple">
+        <p class="stat-value">{{ stats.sightings_count }}</p>
+        <p class="stat-label">Sightings recorded</p>
+      </div>
+      <div class="stat-card">
+        <p class="stat-value">{{ stats.duration_days }}</p>
+        <p class="stat-label">Days on safari</p>
+      </div>
+      {% if stats.parks_visited %}
+      <div class="stat-card terracotta">
+        <p class="stat-value">{{ stats.parks_visited }}</p>
+        <p class="stat-label">Park{{ "s" if stats.parks_visited != 1 else "" }} visited</p>
+      </div>
+      {% endif %}
+      {% if stats.species_count %}
+      <div class="stat-card">
+        <p class="stat-value">{{ stats.species_count }}</p>
+        <p class="stat-label">Species spotted</p>
+      </div>
+      {% endif %}
+      {% if stats.flora_count %}
+      <div class="stat-card">
+        <p class="stat-value">{{ stats.flora_count }}</p>
+        <p class="stat-label">Botanical finds</p>
+      </div>
+      {% endif %}
+      {% if stats.people_met_count %}
+      <div class="stat-card purple">
+        <p class="stat-value">{{ stats.people_met_count }}</p>
+        <p class="stat-label">People met</p>
+      </div>
+      {% endif %}
+      {% if stats.photo_count %}
+      <div class="stat-card terracotta">
+        <p class="stat-value">{{ stats.photo_count }}</p>
+        <p class="stat-label">Photo{{ "s" if stats.photo_count != 1 else "" }} captured</p>
+      </div>
+      {% endif %}
+    </div>
+
+    {% if stats.parks_list %}
+    <div class="tag-list">
+      {% for park in stats.parks_list %}<span class="tag">{{ park }}</span>{% endfor %}
+    </div>
+    {% endif %}
+    {% if stats.species_list %}
+    <div class="tag-list">
+      {% for sp in stats.species_list %}<span class="tag">{{ sp }}</span>{% endfor %}
+    </div>
+    {% endif %}
+
+    {% if not sightings %}
+    <p class="stat-note">No sightings were recorded for this journey — your memoir will focus on the story of the trip itself.</p>
+    {% endif %}
+  </section>
+
+  {# ------------------------------ Route map ------------------------------- #}
+  {% if route_map_data_uri %}
+  <section class="section">
+    <div class="section-head">
+      <p class="kicker">Where the road led</p>
+      <h2>Your Route</h2>
+      <p class="lede">The path your safari traced, from first camp to last.</p>
+    </div>
+    <figure class="route-map-figure">
+      <div class="route-map-header-bar">
+        <span class="route-telemetry-badge">Verified GPS Expedition Trail</span>
+        <span class="route-engine-badge">Mapbox Outdoors &middot; Polarsteps Terrain</span>
+      </div>
+      <img src="{{ route_map_data_uri }}" alt="Map of the safari route">
+      {% if route_map_attribution %}<figcaption class="route-map-attribution">{{ route_map_attribution }}</figcaption>{% endif %}
+    </figure>
+    {% if map_view_url %}
+    <p class="route-map-interactive-link">
+      <a href="{{ map_view_url }}">View your interactive trail map — explore every sighting, photo, and stop from your journey &rarr;</a>
+    </p>
+    {% endif %}
+    {% if route_waypoints %}
+    <p class="route-map-caption">
+      {% for wp in route_waypoints %}{{ wp.label }}{% if wp.day %} (Day {{ wp.day }}){% endif %}{% if not loop.last %} &middot; {% endif %}{% endfor %}
+    </p>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  {# --------------------------- Sightings journal ------------------------- #}
+  <section class="section">
+    <div class="section-head">
+      <p class="kicker">Field journal</p>
+      <h2>Sightings &amp; Moments</h2>
+      <p class="lede">A chronological record of the wildlife and moments you encountered along the way.</p>
+    </div>
+
+    {% if sightings %}
+    <div class="carousel-row">
+      {% for sighting in sightings %}
+      {% set _photo_uri = photo_data_uris.get(sighting.photo.artifact_id) if sighting.photo else none %}
+      <div class="carousel-card">
+        <div class="carousel-thumb"{% if _photo_uri %} style="background-image: url('{{ _photo_uri }}'); background-size: cover; background-position: center;"{% endif %}>
+          {% set _s_day = sighting_days.get(sighting.id) if sighting_days is defined and sighting_days else none %}
+          {% if sighting.captured_at %}
+          <span class="carousel-day-badge">{% if _s_day %}Day {{ _s_day }} · {% endif %}{{ sighting.captured_at.strftime("%d %b") }}</span>
+          {% elif _s_day %}
+          <span class="carousel-day-badge">Day {{ _s_day }}</span>
+          {% endif %}
+        </div>
+          <div class="carousel-body">
+          {% set _m_kind = sighting.moment_kind or "fauna" %}
+          {% set _m_labels = {
+            "fauna": "Wildlife",
+            "flora": "Flora & Plants",
+            "person_met": "Person Met",
+            "milestone": "Milestone",
+            "culture_audio": "Culture & Note"
+          } %}
+          <span class="moment-badge moment-{{ _m_kind }}">{{ _m_labels.get(_m_kind, "Field Moment") }}</span>
+          {% if _m_kind == "person_met" and sighting.person_name %}
+          <p class="carousel-place">{{ sighting.person_name }}{% if sighting.person_role %} &middot; {{ sighting.person_role | replace("_", " ") | title }}{% endif %}</p>
+          {% elif sighting.provenance %}
+          <p class="carousel-place">{{ sighting.provenance }}</p>
+          {% elif sighting.location %}
+          <p class="carousel-place">{{ sighting.location }}</p>
+          {% elif sighting.lat is defined and sighting.lat is not none and sighting.lng is defined and sighting.lng is not none %}
+          <p class="carousel-place">{{ "%.4f"|format(sighting.lat) }}, {{ "%.4f"|format(sighting.lng) }}</p>
+          {% else %}
+          <p class="carousel-place">Field note</p>
+          {% endif %}
+          {% if sighting.note %}
+          <p class="entry-note">{{ sighting.note | nl2br }}</p>
+          {% else %}
+          <p class="entry-note empty-state">No notes recorded for this sighting.</p>
+          {% endif %}
+          <div class="carousel-meta">
+            {% if sighting.species_slugs %}<span class="species-chip carousel-species">{{ sighting.species_slugs[0] | replace("_", " ") | title }}</span>{% elif sighting.species %}<span class="species-chip carousel-species">{{ sighting.species }}</span>{% endif %}
+            {% if sighting.elevation_m is defined and sighting.elevation_m is not none %}<span class="elevation-chip">{{ sighting.elevation_m | int }} m</span>{% endif %}
+            {% if sighting.photo %}<span class="entry-photo-tag">Photo attached</span>{% endif %}
+          </div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="empty-state">No sightings were recorded during this trip. The wilderness keeps its own journal — and so will your next adventure.</p>
+    {% endif %}
+  </section>
+
+  {# --------------------------- Photo grid (only unattached / gallery photos) --- #}
+  {% if gallery_media %}
+  <section class="section">
+    <div class="section-head">
+      <p class="kicker">A gallery of the wild</p>
+      <h2>Selected Gallery</h2>
+    </div>
+    <div class="photo-grid">
+      {% for media in gallery_media %}
+      <div class="photo-tile" style="background-image: url('{{ media.data_uri }}'); background-size: cover; background-position: center;">
+        <div><p class="photo-tile-label" style="color: rgba(255,255,255,0.85);">{{ media.alt_text }}</p></div>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  {# ------------------------ Campfire attachments ------------------------- #}
+  {% if campfire_media %}
+  <section class="section">
+    <div class="section-head">
+      <p class="kicker">After the journey</p>
+      <h2>Campfire Memories</h2>
+      <p class="lede">Photos shared while reflecting on the trip.</p>
+    </div>
+    <div class="photo-grid">
+      {% for media in campfire_media %}
+      <div class="photo-tile" style="background-image: url('{{ media.data_uri }}'); background-size: cover; background-position: center;">
+        <div><p class="photo-tile-label" style="color: rgba(255,255,255,0.85);">{{ media.filename }}</p></div>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  {% if people_met_moments %}
+  <section class="section">
+    <div class="section-head">
+      <p class="kicker">Shared Paths</p>
+      <h2>People Met Along the Way</h2>
+      <p class="lede">The guides, porters, rangers, and fellow travelers whose paths crossed yours on the trail.</p>
+    </div>
+    <div class="people-met-strip">
+      {% for pm in people_met_moments %}
+      <div class="person-met-card">
+        <h4>{{ pm.person_name or "Trail Companion" }}</h4>
+        <p class="person-met-role">
+          {{ (pm.person_role or "fellow_traveler") | replace("_", " ") | title }}
+          {% if pm.provenance %} &middot; {{ pm.provenance }}{% endif %}
+          {% if pm.elevation_m is defined and pm.elevation_m is not none %} &middot; {{ pm.elevation_m | int }} m{% endif %}
+        </p>
+        {% if pm.note %}<p class="entry-note">{{ pm.note | nl2br }}</p>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  {% if reflections or ratings %}
+  <section class="section">
+    <div class="section-head">
+      <p class="kicker">Looking back</p>
+      <h2>Reflections</h2>
+    </div>
+    {% for reflection in reflections %}
+      {% if reflection.response %}<div class="memory"><p class="memory-text">{{ reflection.response | nl2br }}</p></div>{% endif %}
+    {% endfor %}
+    {% for rating in ratings %}
+      {% if rating.rating %}<p class="stat-note">Guest rating: {{ rating.rating }} / 5{% if rating.comment %} — {{ rating.comment }}{% endif %}</p>{% endif %}
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  {# ------------------------- Moments to remember ------------------------ #}
+  {% if memories %}
+  <section class="section">
+    <div class="section-head">
+      <p class="kicker">Echoes of the trip</p>
+      <h2>Moments to Remember</h2>
+      <p class="lede">A handful of memories your safari surfaced as the most vivid of the journey.</p>
+    </div>
+    {% for memory in memories %}
+    <div class="memory">
+      <p class="memory-text">{{ memory.content | nl2br }}</p>
+      <p class="memory-kind">{{ memory.source_kind | default("memory") }}</p>
+    </div>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  {# ------------------------------ Back page ------------------------------ #}
+  <section class="back-cover">
+    <p class="crest">Wanderlust<span class="dot"> · </span>Safaris</p>
+    <p class="crest-sub">Crafted by Wanderlust</p>
+    <hr class="farewell-rule">
+    <p class="farewell">
+      Until the next horizon calls — thank you for letting us be part of your story.
+      The savanna will be here, waiting, when you return.
+    </p>
+    <hr class="farewell-rule">
+    <p class="crafted-by">{{ case.client.name or "Guest" }} · A Safari Memoir</p>
+    <p class="footer-note">Generated {{ generated_at[:10] }} · v{{ case.memoir_version + 1 }}</p>
+  </section>
+
+</body>
+</html>

@@ -1,0 +1,40 @@
+{# Sent to the client by app/campfire.py::process_campfire_schedule() as the
+   email fallback for a delivered post-trip "campfire" reflection prompt
+   (logged-out/away clients have no other push mechanism). Expected context:
+   client_name, prompt_text, client_portal_link. #}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A moment to reflect on your safari</title>
+</head>
+<body style="margin:0;padding:0;background:#f4e9d8;font-family:ui-sans-serif,system-ui,sans-serif;color:#2c2117;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+    <tr>
+      <td align="center" style="padding:32px 16px;">
+        <table role="presentation" width="100%" style="max-width:560px;background:#fffaf1;border:1px solid #dfc8a0;border-radius:14px;overflow:hidden;">
+          <tr>
+            <td style="background:#a5661b;padding:24px 32px;color:#fff8ec;">
+              <h1 style="margin:0;font-size:20px;">A moment by the campfire, {{ client_name | default("friend") }}</h1>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:28px 32px;font-size:14px;line-height:1.6;">
+              <p style="margin-top:0;padding:14px;background:#fff2df;border-left:4px solid #a5661b;border-radius:6px;font-size:15px;">
+                {{ prompt_text | nl2br }}
+              </p>
+              <p>Whenever you're ready, share your thoughts back in your journey timeline —
+                 we'd love to hear from you.</p>
+              <p style="text-align:center;margin:24px 0;">
+                <a href="{{ client_portal_link }}" style="display:inline-block;font-weight:700;font-size:14px;color:#fff8ec;background:#a5661b;padding:12px 26px;border-radius:999px;text-decoration:none;">
+                  Continue your journey
+                </a>
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

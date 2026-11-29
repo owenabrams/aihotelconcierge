@@ -1,0 +1,66 @@
+flowchart TD
+  subgraph ENTRY["Entry points - one guest thread, any channel"]
+    W["Website / PWA enquiry"]
+    M["Email or WhatsApp message"]
+    O["OTA booking - Expedia / Booking.com via channel manager"]
+    D["Walk-in at front desk"]
+  end
+
+  W --> IR
+  M --> IR
+  O -->|"reservation.created webhook, no manual entry"| CF
+  D -->|"staff taps Walk-in, guest scans ID on own phone"| IH
+
+  IR["INQUIRY_RECEIVED - lead captured, consent, language"] --> COP
+  
+  subgraph AI_COPROCESSOR["Typed Decision Coprocessor & Variable Cost Telemetry (~150ms)"]
+    COP["Levanto AI Sage2 (Streaming Decision & Fast Extraction) + TypeSafe AI Jev"]
+    COP -->|"Hotel: Intent, Urgency, Policy Envelope"| QL
+    COP -->|"Safari: 150ms Party, Budget, Month, Wishlist & Catalogue Match"| ZU["Zuri Concierge - Instant Package Pitch & Comparison Cards"]
+  end
+
+  ZU -->|"package selected / confirmed"| QS
+  QL["QUALIFYING - intent split: room, group, conference, shuttle, tour-operator rate"]
+  QL -->|"serious buyer: dates + party + need"| QS
+  QL -->|"window shopper"| NU["NURTURE - low touch, value-add messages only"]
+  NU -->|"intent signal"| QS
+
+  QS["QUOTE_SENT - tokenized web + PDF quote via Resend, expiry clock"]
+  QS -->|"questions or change request"| NG
+  QS -->|"no reply, adaptive cadence exhausted"| DM["DORMANT - wake_at set, e.g. reach back next month"]
+  DM -->|"wake_at reached"| QS
+  QS -->|"guest accepts"| HD
+
+  NG["NEGOTIATING - dates, rooms, rate plan, inside AI envelope"]
+  NG -->|"beyond AI envelope"| AP
+  
+  subgraph ESCALATION_ENGINE["Multi-Property Authority Matrix & Dynamic SLA Clocks"]
+    AP["APPROVAL LADDER - Dynamic SLA Clock (e.g. 15m KHotels, 25m Serena)<br>L1 Reservations Mgr (<=12% / $150)<br>L2 GM Mr Kash (<=25% / $1,000)<br>L3 Owner (>25% / >$1,000)"]
+    AP -->|"approved, countered or declined"| NG
+    
+    NG -->|"returning guest asks for stacked concessions"| RE["TIER 2 RE-ESCALATION (GM Mr Kash)<br>Fresh 15-min SLA Timer • Zero Canned Looping"]
+    RE -->|"bundled package sign-off"| NG
+  end
+
+  NG -->|"guest accepts"| HD
+
+  HD["HELD - soft hold written to PMS, auto-expires"]
+  HD -->|"deposit paid or card guarantee"| CF
+  HD -->|"hold expired"| LS
+
+  CF["CONFIRMED - confirmation no., PMS reservation linked"]
+  CF -->|"auto, same webhook"| PA
+  CF -->|"guest cancels"| CX["CANCELLED - inventory released to PMS"]
+  CF -->|"arrival date passes, no check-in"| NS["NO_SHOW - front office approval"]
+
+  PA["PRE_ARRIVAL - vault: passport / ID / permit, diet, ETA, flight no., e-signature, shuttle"]
+  PA -->|"arrival day or staff check-in"| IH
+
+  IH["IN_HOUSE - offline PWA: service requests + memory journal"]
+  IH --> CO["CHECKED_OUT - folio settled in PMS"]
+  CO --> PS["POST_STAY - Campfire agent, memoir at +30 days, referral"]
+  PS -->|"referral or rebook"| IR
+
+  QS -->|"declined or lost"| LS
+  NG -->|"declined or lost"| LS
+  LS["CLOSED_LOST - lost-reason code mandatory"]

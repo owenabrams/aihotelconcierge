@@ -1,0 +1,287 @@
+/* Copyright 2026 Safari Client Onboarding
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Wanderlust design-system tokens (plan §Phase C Task 17). Shared CSS custom
+ * properties extracted from the approved mockups in
+ * /code/.plans/designs/wanderlust-*.html — purple primary, terracotta accents,
+ * Georgia display headings, 12px-radius cards, gold tribal dividers. Each
+ * portal keeps its own layout CSS and imports this via the `@wanderlust-tokens`
+ * Vite alias (see client-portal / ops-portal vite.config.ts).
+ */
+
+:root {
+  /* ── Brand palette ── */
+  --brand-purple: #4A235A;
+  --brand-purple-light: #6B3FA0;
+  --brand-terracotta: #C2653D;
+  --brand-gold: #C08A2D;
+  --brand-sage: #7d8f5e;
+  --brand-cream: #FBF7F0;
+  --brand-dark-indigo: #1A1A2E;
+
+  /* ── Typography ── */
+  --font-display: Georgia, "Times New Roman", serif;
+  --font-body: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-size-xs: 0.75rem;
+  --font-size-sm: 0.875rem;
+  --font-size-base: 1rem;
+  --font-size-lg: 1.125rem;
+  --font-size-xl: 1.25rem;
+  --font-size-2xl: 1.5rem;
+  --font-size-3xl: 2rem;
+
+  /* ── Spacing ── */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-12: 3rem;
+
+  /* ── Radii ──
+     --radius-card bumped 12px -> 16px app-wide per the Airbnb Minimalist +
+     Aura Design Language spec (.agents/AGENTS.md sec 2, "Container Radius:
+     Exactly 16px"). Every surface across all three portals that already
+     references var(--radius-card) picks this up automatically. */
+  --radius-sm: 6px;
+  --radius-card: 16px;
+  --radius-button: 10px;
+  --radius-full: 9999px;
+
+  /* ── Shadows ──
+     --shadow-card / --shadow-lg re-tuned to the spec's soft-elevation +
+     hover-lift pair (sec 2: rest 0 6px 16px @ 4% opacity, hover
+     0 10px 24px @ 8% opacity) instead of the old sharper drop shadows. */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-card: 0 6px 16px rgba(0, 0, 0, 0.04);
+  --shadow-md: 0 4px 6px rgba(0, 0, 0, 0.07), 0 2px 4px rgba(0, 0, 0, 0.06);
+  --shadow-lg: 0 10px 24px rgba(0, 0, 0, 0.08);
+
+  /* ── Aura Design Language ── (.agents/AGENTS.md sec 1 / sec 2) */
+  --aura-accent: #008489;
+  --aura-glow-opacity: 0.07;
+  --hover-lift: -2px;
+  --transition-lift: transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out;
+
+  /* ── Borders ── */
+  --border-thin: 1px solid;
+  --border-color: rgba(0, 0, 0, 0.08);
+  --border-color-accent: var(--brand-gold);
+  --border-color-hairline: #EBEBEB;
+
+  /* ── Semantic colours ── */
+  --color-primary: var(--brand-purple);
+  --color-primary-hover: var(--brand-purple-light);
+  --color-accent: var(--brand-terracotta);
+  --color-accent-soft: var(--brand-gold);
+  --color-bg: var(--brand-cream);
+  --color-surface: #FFFFFF;
+  --color-sidebar: var(--brand-dark-indigo);
+  --color-text: #1A1A1A;
+  --color-text-muted: #6B7280;
+  --color-text-inverse: #FFFFFF;
+  --color-success: #16A34A;
+  --color-warning: #D97706;
+  --color-danger: var(--brand-terracotta);
+
+  /* ── Airbnb DLS neutrals + status colours ──
+     Used by the ops-portal live map (`.ops-livemap-*`) and the
+     client-portal travel map / location-sharing bar. Kept as literal
+     hex-matched tokens (not aliased to --color-text-muted etc., whose
+     values differ) so substituting var() for a hardcoded hex is a
+     zero-visual-diff change. `--dls-status-live` / `--dls-status-off`
+     are the muted sage/tan pair used for "live"/"off" location-sharing
+     state per the Airbnb DLS convention of muted grays over saturated
+     colours for state (see ops-portal/src/utils.ts, CampfireChat.tsx). */
+  --dls-border: #DDDDDD;
+  --dls-border-soft: #EBEBEB;
+  --dls-surface-tint: #F6F5F2;
+  --dls-ink: #1C201C;
+  --dls-ink-muted: #717171;
+  --dls-status-live: #2E4229;
+  --dls-status-off: #9A8B72;
+
+  /* ── Button variants ── */
+  --btn-primary-bg: var(--brand-purple);
+  --btn-primary-text: #FFFFFF;
+  --btn-primary-hover-bg: var(--brand-purple-light);
+  --btn-secondary-bg: transparent;
+  --btn-secondary-text: var(--brand-purple);
+  --btn-secondary-border: var(--brand-purple);
+  --btn-destructive-bg: var(--brand-terracotta);
+  --btn-destructive-text: #FFFFFF;
+  --btn-ghost-bg: transparent;
+  --btn-ghost-text: var(--color-text);
+  --btn-ghost-hover-bg: rgba(0, 0, 0, 0.04);
+
+  /* ── Transition ── */
+  --transition-fast: 150ms ease;
+  --transition-base: 200ms ease;
+
+  /* ── Tribal divider ── */
+  --divider-tribal: repeating-linear-gradient(
+    90deg,
+    var(--brand-gold) 0px,
+    var(--brand-gold) 1px,
+    transparent 1px,
+    transparent 6px
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Utility classes                                                     */
+/* Lightweight, token-driven primitives. Each portal keeps its own     */
+/* layout/component CSS; these are shared building blocks only.        */
+/* ------------------------------------------------------------------ */
+
+/* Card surface — white panel with soft shadow and card radius */
+.wanderlust-card {
+  background: var(--color-surface);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  padding: var(--space-6);
+}
+
+/* Airbnb+Aura hover-lift primitive (.agents/AGENTS.md sec 2). Apply to any
+   card/tile that should lift on hover: adds the hairline border, the
+   transition, and the translateY(-2px) + deepened shadow on :hover. Opt-in
+   (not baked into .wanderlust-card itself) since some cards are
+   intentionally static (e.g. non-interactive summary panels). */
+.wanderlust-card-lift {
+  border: 1px solid var(--border-color-hairline);
+  transition: var(--transition-lift);
+}
+.wanderlust-card-lift:hover {
+  transform: translateY(var(--hover-lift));
+  box-shadow: var(--shadow-lg);
+}
+
+/* Aura ambient glow — subtle radial gradient behind a hero/header. Add
+   `position: relative` (or `position: relative; isolation: isolate;` if the
+   glow must sit under sibling content) to the container and place this as
+   a `::before`/`::after` pseudo, or apply the class directly to a
+   decorative absolutely-positioned div layered behind the real content. */
+.wanderlust-aura-glow {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    circle at 50% -20%,
+    color-mix(in srgb, var(--aura-accent) calc(var(--aura-glow-opacity) * 100%), transparent),
+    transparent 70%
+  );
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Shared button base — variant classes set their own colour tokens */
+.wanderlust-btn-primary,
+.wanderlust-btn-secondary,
+.wanderlust-btn-ghost,
+.wanderlust-btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  font-family: var(--font-body);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  line-height: 1.2;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-button);
+  cursor: pointer;
+  transition: background-color var(--transition-base), border-color var(--transition-base),
+    color var(--transition-base), box-shadow var(--transition-base);
+}
+.wanderlust-btn-primary:disabled,
+.wanderlust-btn-secondary:disabled,
+.wanderlust-btn-ghost:disabled,
+.wanderlust-btn-danger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Primary — solid purple, white text */
+.wanderlust-btn-primary {
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
+  border: var(--border-thin) transparent;
+}
+.wanderlust-btn-primary:hover:not(:disabled) {
+  background: var(--btn-primary-hover-bg);
+}
+
+/* Secondary — outlined, purple text on transparent */
+.wanderlust-btn-secondary {
+  background: var(--btn-secondary-bg);
+  color: var(--btn-secondary-text);
+  border: var(--border-thin) var(--btn-secondary-border);
+}
+.wanderlust-btn-secondary:hover:not(:disabled) {
+  background: rgba(74, 35, 90, 0.06);
+}
+
+/* Ghost — no border, subtle hover wash */
+.wanderlust-btn-ghost {
+  background: var(--btn-ghost-bg);
+  color: var(--btn-ghost-text);
+  border: var(--border-thin) transparent;
+}
+.wanderlust-btn-ghost:hover:not(:disabled) {
+  background: var(--btn-ghost-hover-bg);
+}
+
+/* Danger / destructive — solid terracotta, white text */
+.wanderlust-btn-danger {
+  background: var(--btn-destructive-bg);
+  color: var(--btn-destructive-text);
+  border: var(--border-thin) transparent;
+}
+.wanderlust-btn-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--brand-terracotta) 88%, #000);
+}
+
+/* Tribal divider — thin gold dashed rule evoking the mockup tribal motif */
+.wanderlust-divider {
+  height: 2px;
+  border: none;
+  margin: var(--space-6) 0;
+  background: var(--divider-tribal);
+}
+
+/* Badge — small uppercase status / tag pill */
+.wanderlust-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 1;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+  color: var(--color-text-muted);
+  border: var(--border-thin) var(--border-color);
+}
+
+/* Form input — cream surface, thin border, focus ring in primary */
+.wanderlust-input {
+  font-family: var(--font-body);
+  font-size: var(--font-size-base);
+  color: var(--color-text);
+  background: var(--color-bg);
+  border: var(--border-thin) var(--border-color);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2) var(--space-3);
+  outline: none;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+.wanderlust-input::placeholder {
+  color: var(--color-text-muted);
+}
+.wanderlust-input:focus {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px rgba(74, 35, 90, 0.12);
+}

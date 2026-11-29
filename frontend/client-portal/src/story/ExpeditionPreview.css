@@ -1,0 +1,156 @@
+.expedition-preview {
+  margin: 18px 16px 4px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: linear-gradient(135deg, #fcf9f1, #fff 58%);
+  box-shadow: var(--shadow-card);
+}
+
+.expedition-preview-heading {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.expedition-preview-heading h2 {
+  margin: 0;
+  font-size: 21px;
+}
+
+.expedition-preview-eyebrow {
+  margin: 0 0 4px;
+  color: var(--ink-faint);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.expedition-preview-status {
+  flex: none;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: var(--gold-tint);
+  color: var(--gold-deep);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.expedition-preview-summary,
+.expedition-preview-first-stay,
+.expedition-preview-route-note,
+.expedition-preview-keepsake,
+.expedition-preview-empty {
+  margin: 10px 0 0;
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.expedition-preview-first-stay {
+  padding: 10px;
+  border-left: 3px solid var(--brand-gold);
+  border-radius: 0 8px 8px 0;
+  background: #fff;
+  color: var(--ink);
+}
+
+.expedition-preview-details {
+  margin-top: 14px;
+  padding-top: 2px;
+  border-top: 1px solid var(--line);
+}
+
+.expedition-preview-days {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: itinerary;
+}
+
+.expedition-preview-days li {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  gap: 2px 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.expedition-preview-days li:last-child {
+  border-bottom: 0;
+}
+
+.expedition-preview-days span,
+.expedition-preview-days small {
+  color: var(--ink-faint);
+  font-size: 11px;
+}
+
+.expedition-preview-days strong {
+  min-width: 0;
+  font-size: 13px;
+}
+
+.expedition-preview-days small {
+  grid-column: 2;
+}
+
+.expedition-preview-route-note,
+.expedition-preview-keepsake {
+  font-size: 12px;
+}
+
+.expedition-preview-keepsake {
+  color: var(--green-deep);
+}
+
+.expedition-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 15px;
+}
+
+.expedition-preview-actions button {
+  min-height: 42px;
+  border-radius: 10px;
+  padding: 9px 12px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.expedition-preview-primary {
+  border: 1px solid var(--brand-purple);
+  background: var(--brand-purple);
+  color: #fff;
+}
+
+.expedition-preview-secondary {
+  border: 1px solid var(--brand-purple);
+  background: #fff;
+  color: var(--brand-purple);
+}
+
+.expedition-preview-link {
+  border: 0;
+  background: transparent;
+  color: var(--green-deep);
+}
+
+.expedition-preview-actions button:focus-visible {
+  outline: 3px solid var(--brand-gold);
+  outline-offset: 3px;
+}
+
+@media (min-width: 431px) {
+  .expedition-preview {
+    margin-left: 24px;
+    margin-right: 24px;
+  }
+}

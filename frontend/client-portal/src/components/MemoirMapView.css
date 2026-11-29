@@ -1,0 +1,5 @@
+/*
+ * The established memoir route now delegates its presentation to
+ * story/JourneyReplay.css. This file remains as the route-local style entry
+ * point so older imports do not need to know about the replay boundary.
+ */

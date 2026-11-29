@@ -1,0 +1,453 @@
+{
+  "catalogue_version": "2026-08-18",
+  "currency": "USD",
+  "policy": {
+    "deposit_pct": 30,
+    "max_auto_discount_pct": 10
+  },
+  "packages": [
+    {
+      "id": "tz-serengeti-budget-camping-6d",
+      "name": "Serengeti Budget Camping Safari",
+      "tier": "budget",
+      "duration_days": 6,
+      "parks": [
+        "Serengeti",
+        "Ngorongoro Crater",
+        "Lake Manyara"
+      ],
+      "lodges": [
+        {
+          "id": "lm-public-campsite",
+          "name": "Lake Manyara Public Campsite",
+          "nights": 1,
+          "park": "Lake Manyara"
+        },
+        {
+          "id": "serengeti-public-campsite",
+          "name": "Serengeti Public Campsite",
+          "nights": 3,
+          "park": "Serengeti"
+        },
+        {
+          "id": "ngorongoro-simba-campsite",
+          "name": "Ngorongoro Simba Campsite",
+          "nights": 1,
+          "park": "Ngorongoro Crater"
+        }
+      ],
+      "price_usd": 1450,
+      "price_basis": "per_person_sharing",
+      "seasonal_multipliers": {
+        "jul": 1.15,
+        "aug": 1.2,
+        "dec": 1.1,
+        "apr": 0.8,
+        "may": 0.75
+      },
+      "includes": [
+        "park fees",
+        "full board camping meals",
+        "4x4 with guide",
+        "airport transfers",
+        "camping equipment"
+      ],
+      "best_months": [
+        "jun",
+        "jul",
+        "aug",
+        "sep",
+        "oct",
+        "dec"
+      ],
+      "availability": {
+        "default_slots_per_month": 10
+      }
+    },
+    {
+      "id": "tz-serengeti-classic-7d",
+      "name": "Serengeti Classic",
+      "tier": "classic",
+      "duration_days": 7,
+      "parks": [
+        "Serengeti",
+        "Ngorongoro Crater",
+        "Tarangire"
+      ],
+      "lodges": [
+        {
+          "id": "tarangire-safari-lodge",
+          "name": "Tarangire Safari Lodge",
+          "nights": 1,
+          "park": "Tarangire"
+        },
+        {
+          "id": "ngorongoro-serena",
+          "name": "Ngorongoro Serena Safari Lodge",
+          "nights": 1,
+          "park": "Ngorongoro Crater"
+        },
+        {
+          "id": "serengeti-serena",
+          "name": "Serengeti Serena Safari Lodge",
+          "nights": 3,
+          "park": "Serengeti"
+        }
+      ],
+      "price_usd": 4850,
+      "price_basis": "per_person_sharing",
+      "seasonal_multipliers": {
+        "jul": 1.25,
+        "aug": 1.3,
+        "sep": 1.2,
+        "dec": 1.15,
+        "apr": 0.85,
+        "may": 0.8
+      },
+      "includes": [
+        "park fees",
+        "full board",
+        "4x4 with guide",
+        "airport transfers"
+      ],
+      "best_months": [
+        "jun",
+        "jul",
+        "aug",
+        "sep",
+        "oct"
+      ],
+      "availability": {
+        "default_slots_per_month": 6
+      }
+    },
+    {
+      "id": "tz-northern-circuit-luxury-9d",
+      "name": "Northern Circuit Luxury Explorer",
+      "tier": "luxury",
+      "duration_days": 9,
+      "parks": [
+        "Serengeti",
+        "Ngorongoro Crater",
+        "Tarangire",
+        "Lake Manyara"
+      ],
+      "lodges": [
+        {
+          "id": "manyara-tree-lodge",
+          "name": "andBeyond Lake Manyara Tree Lodge",
+          "nights": 1,
+          "park": "Lake Manyara"
+        },
+        {
+          "id": "tarangire-treetops",
+          "name": "Tarangire Treetops",
+          "nights": 1,
+          "park": "Tarangire"
+        },
+        {
+          "id": "ngorongoro-crater-lodge",
+          "name": "andBeyond Ngorongoro Crater Lodge",
+          "nights": 2,
+          "park": "Ngorongoro Crater"
+        },
+        {
+          "id": "singita-sasakwa",
+          "name": "Singita Sasakwa Lodge",
+          "nights": 4,
+          "park": "Serengeti"
+        }
+      ],
+      "price_usd": 11900,
+      "price_basis": "per_person_sharing",
+      "seasonal_multipliers": {
+        "jul": 1.3,
+        "aug": 1.35,
+        "sep": 1.25,
+        "dec": 1.4,
+        "jan": 1.2,
+        "apr": 0.75,
+        "may": 0.7
+      },
+      "includes": [
+        "park fees",
+        "full board",
+        "premium 4x4 with guide",
+        "airport transfers",
+        "private balloon safari option"
+      ],
+      "best_months": [
+        "jun",
+        "jul",
+        "aug",
+        "sep",
+        "oct",
+        "dec",
+        "jan"
+      ],
+      "availability": {
+        "default_slots_per_month": 4
+      }
+    },
+    {
+      "id": "ke-masai-mara-classic-6d",
+      "name": "Masai Mara Migration Classic",
+      "tier": "classic",
+      "duration_days": 6,
+      "parks": [
+        "Masai Mara",
+        "Lake Naivasha"
+      ],
+      "lodges": [
+        {
+          "id": "naivasha-sopa",
+          "name": "Lake Naivasha Sopa Resort",
+          "nights": 1,
+          "park": "Lake Naivasha"
+        },
+        {
+          "id": "mara-serena",
+          "name": "Mara Serena Safari Lodge",
+          "nights": 4,
+          "park": "Masai Mara"
+        }
+      ],
+      "price_usd": 4200,
+      "price_basis": "per_person_sharing",
+      "seasonal_multipliers": {
+        "jul": 1.3,
+        "aug": 1.35,
+        "sep": 1.3,
+        "oct": 1.1,
+        "apr": 0.8,
+        "may": 0.75
+      },
+      "includes": [
+        "park fees",
+        "full board",
+        "4x4 with guide",
+        "airport transfers",
+        "guided nature walk"
+      ],
+      "best_months": [
+        "jul",
+        "aug",
+        "sep",
+        "oct"
+      ],
+      "availability": {
+        "default_slots_per_month": 8
+      }
+    },
+    {
+      "id": "ke-masai-mara-luxury-8d",
+      "name": "Masai Mara Luxury Migration Camp",
+      "tier": "luxury",
+      "duration_days": 8,
+      "parks": [
+        "Masai Mara",
+        "Amboseli"
+      ],
+      "lodges": [
+        {
+          "id": "amboseli-tortilis",
+          "name": "Tortilis Camp Amboseli",
+          "nights": 2,
+          "park": "Amboseli"
+        },
+        {
+          "id": "mara-angama",
+          "name": "Angama Mara",
+          "nights": 5,
+          "park": "Masai Mara"
+        }
+      ],
+      "price_usd": 9800,
+      "price_basis": "per_person_sharing",
+      "seasonal_multipliers": {
+        "jul": 1.35,
+        "aug": 1.4,
+        "sep": 1.3,
+        "oct": 1.15,
+        "dec": 1.2,
+        "apr": 0.75,
+        "may": 0.7
+      },
+      "includes": [
+        "park fees",
+        "full board",
+        "premium 4x4 with guide",
+        "airport transfers",
+        "sundowner game drives"
+      ],
+      "best_months": [
+        "jul",
+        "aug",
+        "sep",
+        "oct",
+        "dec"
+      ],
+      "availability": {
+        "default_slots_per_month": 4
+      }
+    },
+    {
+      "id": "ug-bwindi-gorilla-classic-5d",
+      "name": "Bwindi Gorilla Trek Classic",
+      "tier": "classic",
+      "duration_days": 5,
+      "parks": [
+        "Bwindi Impenetrable Forest",
+        "Lake Mburo"
+      ],
+      "lodges": [
+        {
+          "id": "mburo-eagle-nest",
+          "name": "Mihingo Lodge",
+          "nights": 1,
+          "park": "Lake Mburo"
+        },
+        {
+          "id": "bwindi-gorilla-safari-lodge",
+          "name": "Bwindi Gorilla Safari Lodge",
+          "nights": 3,
+          "park": "Bwindi Impenetrable Forest"
+        }
+      ],
+      "price_usd": 5600,
+      "price_basis": "per_person_sharing",
+      "seasonal_multipliers": {
+        "jun": 1.15,
+        "jul": 1.2,
+        "aug": 1.2,
+        "sep": 1.15,
+        "dec": 1.15,
+        "apr": 0.85,
+        "nov": 0.85
+      },
+      "includes": [
+        "gorilla trekking permit",
+        "park fees",
+        "full board",
+        "4x4 with guide",
+        "airport transfers"
+      ],
+      "best_months": [
+        "jun",
+        "jul",
+        "aug",
+        "sep",
+        "dec",
+        "jan",
+        "feb"
+      ],
+      "availability": {
+        "default_slots_per_month": 3
+      },
+      "pre_departure_checklist_extras": [
+        {
+          "key": "gorilla_permit_confirmation",
+          "label": "Confirm your Uganda Wildlife Authority gorilla trekking permit"
+        }
+      ]
+    },
+    {
+      "id": "rw-volcanoes-luxury-4d",
+      "name": "Volcanoes Gorilla Luxury Escape",
+      "tier": "luxury",
+      "duration_days": 4,
+      "parks": [
+        "Volcanoes National Park"
+      ],
+      "lodges": [
+        {
+          "id": "bisate-lodge",
+          "name": "Bisate Lodge",
+          "nights": 3,
+          "park": "Volcanoes National Park"
+        }
+      ],
+      "price_usd": 8900,
+      "price_basis": "per_person_sharing",
+      "seasonal_multipliers": {
+        "jun": 1.15,
+        "jul": 1.2,
+        "aug": 1.2,
+        "dec": 1.2,
+        "apr": 0.85,
+        "nov": 0.85
+      },
+      "includes": [
+        "gorilla trekking permit",
+        "park fees",
+        "full board",
+        "premium 4x4 with guide",
+        "airport transfers"
+      ],
+      "best_months": [
+        "jun",
+        "jul",
+        "aug",
+        "sep",
+        "dec",
+        "jan",
+        "feb"
+      ],
+      "availability": {
+        "default_slots_per_month": 2
+      },
+      "pre_departure_checklist_extras": [
+        {
+          "key": "gorilla_permit_confirmation",
+          "label": "Confirm your Rwanda Development Board gorilla trekking permit"
+        }
+      ]
+    },
+    {
+      "id": "zz-zanzibar-beach-addon-4d",
+      "name": "Zanzibar Beach Add-On",
+      "tier": "classic",
+      "duration_days": 4,
+      "parks": [
+        "Zanzibar Coast"
+      ],
+      "lodges": [
+        {
+          "id": "zanzibar-white-sand-villa",
+          "name": "White Sand Luxury Villas & Spa",
+          "nights": 4,
+          "park": "Zanzibar Coast"
+        }
+      ],
+      "price_usd": 2100,
+      "price_basis": "per_person_sharing",
+      "seasonal_multipliers": {
+        "jul": 1.2,
+        "aug": 1.25,
+        "dec": 1.3,
+        "jan": 1.15,
+        "apr": 0.6,
+        "may": 0.6
+      },
+      "includes": [
+        "full board",
+        "airport transfers",
+        "spice tour",
+        "sunset dhow cruise"
+      ],
+      "best_months": [
+        "jun",
+        "jul",
+        "aug",
+        "sep",
+        "oct",
+        "dec",
+        "jan",
+        "feb"
+      ],
+      "availability": {
+        "default_slots_per_month": 12
+      }
+    }
+  ]
+}

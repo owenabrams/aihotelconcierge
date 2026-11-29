@@ -1,0 +1,218 @@
+/**
+ * Copyright 2026 Safari Client Onboarding
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Airbnb DLS Live Map Edit Toolbar.
+ * Floating frosted-glass dock for in-map trail & beat manipulation.
+ */
+
+.map-edit-toolbar-container {
+  position: absolute;
+  top: 86px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 95;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+  font-family: -apple-system, BlinkMacSystemFont, "Circular", "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  user-select: none;
+}
+
+.map-edit-pill-dock {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14), 0 2px 8px rgba(0, 0, 0, 0.06);
+  border-radius: 9999px;
+  padding: 6px 10px;
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.map-edit-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: #ffffff;
+  color: #222222;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 9999px;
+  padding: 7px 15px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+  transition: all 0.2s ease;
+}
+
+.map-edit-toggle-btn:hover {
+  background: #f7f7f7;
+  border-color: rgba(0, 0, 0, 0.2);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.08);
+}
+
+.map-edit-toggle-btn.is-active {
+  background: #ff385c;
+  color: #ffffff;
+  border-color: #ff385c;
+  box-shadow: 0 4px 14px rgba(255, 56, 92, 0.35);
+}
+
+.map-edit-active-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.map-edit-divider {
+  width: 1px;
+  height: 20px;
+  background: rgba(0, 0, 0, 0.12);
+  margin: 0 2px;
+}
+
+.map-edit-snap-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(0, 166, 153, 0.1);
+  color: #008489;
+  border: 1px solid rgba(0, 166, 153, 0.25);
+  border-radius: 9999px;
+  padding: 5px 11px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.map-edit-snap-badge:hover {
+  background: rgba(0, 166, 153, 0.18);
+  border-color: #00a699;
+}
+
+.map-edit-snap-badge.is-freeform {
+  background: rgba(113, 113, 113, 0.1);
+  color: #717171;
+  border-color: rgba(113, 113, 113, 0.2);
+}
+
+.map-edit-history-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  background: #ffffff;
+  color: #222222;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.map-edit-history-btn:hover:not(:disabled) {
+  background: #f7f7f7;
+  border-color: rgba(0, 0, 0, 0.2);
+  transform: scale(1.05);
+}
+
+.map-edit-history-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.map-edit-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.map-edit-status-pill.is-saved {
+  background: rgba(0, 138, 5, 0.1);
+  color: #008a05;
+}
+
+.map-edit-status-pill.is-saving {
+  background: rgba(192, 138, 45, 0.12);
+  color: #c08a2d;
+  animation: pulseSaving 1.4s infinite ease-in-out;
+}
+
+@keyframes pulseSaving {
+  0%, 100% { opacity: 0.8; }
+  50% { opacity: 1; }
+}
+
+.map-edit-done-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #222222;
+  color: #ffffff;
+  border: none;
+  border-radius: 9999px;
+  padding: 6px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+  transition: all 0.2s ease;
+}
+
+.map-edit-done-btn:hover {
+  background: #000000;
+  transform: translateY(-1px);
+}
+
+.map-edit-hint-toast {
+  position: absolute;
+  top: 50px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(34, 34, 34, 0.94);
+  color: #ffffff;
+  padding: 6px 16px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
+  backdrop-filter: blur(12px);
+  animation: fadeInHint 0.3s ease-out;
+  pointer-events: none;
+}
+
+@keyframes fadeInHint {
+  from { opacity: 0; transform: translate(-50%, -6px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+@media (max-width: 768px) {
+  .map-edit-toolbar-container {
+    top: 10px;
+    width: 95%;
+  }
+  .map-edit-pill-dock {
+    width: 100%;
+    justify-content: space-between;
+    overflow-x: auto;
+  }
+  .map-edit-hint-toast {
+    display: none;
+  }
+}

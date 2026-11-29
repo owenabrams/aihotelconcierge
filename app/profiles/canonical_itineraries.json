@@ -1,0 +1,625 @@
+{
+  "ke-masai-mara-classic-6d": {
+    "name": "Masai Mara Migration Classic",
+    "duration_days": 6,
+    "status": "published",
+    "days": [
+      {
+        "day_number": 1,
+        "headline": "Arrival in Nairobi & Flight to Masai Mara",
+        "location": "Masai Mara, Kenya",
+        "lodge_id": "mara-serena",
+        "meals": [
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Board a scenic bush flight from Nairobi over the Great Rift Valley into the heart of the Masai Mara National Reserve."
+      },
+      {
+        "day_number": 2,
+        "headline": "Full Day Big Five Game Drive",
+        "location": "Masai Mara National Reserve",
+        "lodge_id": "mara-serena",
+        "meals": [
+          "Breakfast",
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Search the sweeping savannah for prides of lions, leopards in acacia trees, cheetah coalitions, and vast herds of grazing plains game."
+      },
+      {
+        "day_number": 3,
+        "headline": "Mara River Crossing & Predator Tracking",
+        "location": "Mara River",
+        "lodge_id": "mara-serena",
+        "meals": [
+          "Breakfast",
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Position along the Mara River to witness wildebeest herds and hippo pools, tracking apex predators along their hunting corridors."
+      },
+      {
+        "day_number": 4,
+        "headline": "Sunrise Hot Air Balloon Safari",
+        "location": "Masai Mara",
+        "lodge_id": "mara-serena",
+        "meals": [
+          "Breakfast",
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Glide silently over the savannah at dawn in a hot air balloon followed by a champagne bush breakfast and afternoon game drive."
+      },
+      {
+        "day_number": 5,
+        "headline": "Maasai Cultural Village & Sunset Plains",
+        "location": "Maasai Community Conservancy",
+        "lodge_id": "mara-serena",
+        "meals": [
+          "Breakfast",
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Visit a traditional Maasai manyatta to learn ancient bush survival traditions and participate in sacred warrior customs."
+      },
+      {
+        "day_number": 6,
+        "headline": "Final Dawn Game Drive & Return to Nairobi",
+        "location": "Nairobi, Kenya",
+        "lodge_id": null,
+        "meals": [
+          "Breakfast"
+        ],
+        "description": "One last early morning game drive before your return flight to Nairobi for your onward travel connections."
+      }
+    ]
+  },
+  "ke-masai-mara-luxury-8d": {
+    "name": "Masai Mara Luxury Migration Camp",
+    "duration_days": 8,
+    "status": "published",
+    "days": [
+      {
+        "day_number": 1,
+        "headline": "Arrival in Nairobi & Flight to Amboseli Tortilis",
+        "location": "Amboseli National Park",
+        "lodge_id": "amboseli-tortilis",
+        "meals": [
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Morning flight from Nairobi to Amboseli, landing against the backdrop of Mount Kilimanjaro and checking into the award-winning Tortilis Camp."
+      },
+      {
+        "day_number": 2,
+        "headline": "Full-Day Amboseli Elephant Sanctuary Safari",
+        "location": "Amboseli National Park",
+        "lodge_id": "amboseli-tortilis",
+        "meals": [
+          "Breakfast",
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Marvel at legendary big tuskers walking across alkaline flats, with afternoon game drives through freshwater swamps filled with hippos and pelicans."
+      },
+      {
+        "day_number": 3,
+        "headline": "Private Air Charter to Angama Mara",
+        "location": "Masai Mara",
+        "lodge_id": "mara-angama",
+        "meals": [
+          "Breakfast",
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Fly privately into the Masai Mara and check into the sensational Angama Mara, cantilevered high above the Great Rift Valley with breathtaking views."
+      },
+      {
+        "day_number": 4,
+        "headline": "High-Plains Big Cat Tracking & Mara Triangle",
+        "location": "Masai Mara National Reserve",
+        "lodge_id": "mara-angama",
+        "meals": [
+          "Breakfast",
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Traverse the game-rich Mara Triangle with your private Maasai guide, tracking cheetah coalitions and viewing black-maned lions."
+      },
+      {
+        "day_number": 5,
+        "headline": "Dawn Hot Air Balloon Safari & Champagne Breakfast",
+        "location": "Masai Mara",
+        "lodge_id": "mara-angama",
+        "meals": [
+          "Breakfast",
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Float silently with the morning breeze above thousands of grazing animals as the sun paints the savannah golden, followed by a luxury bush breakfast."
+      },
+      {
+        "day_number": 6,
+        "headline": "Mara River Crossing Expedition & Wilderness Picnic",
+        "location": "Mara River",
+        "lodge_id": "mara-angama",
+        "meals": [
+          "Breakfast",
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Spend a full day positioned along the Mara River to witness wildebeest herds navigating turbulent waters and basking Nile crocodiles."
+      },
+      {
+        "day_number": 7,
+        "headline": "Guided Maasai Bush Walk & Stargazing Bush Dinner",
+        "location": "Masai Mara",
+        "lodge_id": "mara-angama",
+        "meals": [
+          "Breakfast",
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Engage all your senses on a guided walking safari, culminating in sundowners on Out of Africa hill and a private candlelit dinner under the African night sky."
+      },
+      {
+        "day_number": 8,
+        "headline": "Sunrise Bush Flight to Nairobi & Departure",
+        "location": "Nairobi, Kenya",
+        "lodge_id": null,
+        "meals": [
+          "Breakfast",
+          "Lunch"
+        ],
+        "description": "Final sunrise game drive before your scenic flight back to Wilson Airport, Nairobi, with day-room relaxation before your international flight."
+      }
+    ]
+  },
+  "rw-volcanoes-luxury-4d": {
+    "name": "Volcanoes Gorilla Luxury Escape",
+    "duration_days": 4,
+    "status": "published",
+    "days": [
+      {
+        "day_number": 1,
+        "headline": "Arrival in Kigali & Transfer to Bisate Lodge",
+        "location": "Volcanoes National Park, Rwanda",
+        "lodge_id": "bisate-lodge",
+        "meals": [
+          "Dinner"
+        ],
+        "description": "Arrive at Kigali International Airport, meet your private guide, and enjoy a scenic private transfer to Bisate Lodge nestled near Volcanoes National Park."
+      },
+      {
+        "day_number": 2,
+        "headline": "Mountain Gorilla Trekking in Volcanoes National Park",
+        "location": "Volcanoes National Park",
+        "lodge_id": "bisate-lodge",
+        "meals": [
+          "Breakfast",
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Early morning trek into the misty rainforest canopy to spend an awe-inspiring hour observing a habituated mountain gorilla family up close."
+      },
+      {
+        "day_number": 3,
+        "headline": "Golden Monkey Tracking & Cultural Heritage",
+        "location": "Volcanoes National Park",
+        "lodge_id": "bisate-lodge",
+        "meals": [
+          "Breakfast",
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Track the playful, endangered golden monkeys through the bamboo forests in the morning, followed by a guided visit to local conservation and reforestation initiatives."
+      },
+      {
+        "day_number": 4,
+        "headline": "Scenic Transfer to Kigali & Outbound Departure",
+        "location": "Kigali, Rwanda",
+        "lodge_id": null,
+        "meals": [
+          "Breakfast",
+          "Lunch"
+        ],
+        "description": "Enjoy a relaxed breakfast with panoramic volcano vistas before your scenic journey back to Kigali for city exploration and your evening international flight."
+      }
+    ]
+  },
+  "tz-northern-circuit-luxury-9d": {
+    "name": "Northern Circuit Luxury Explorer",
+    "duration_days": 9,
+    "status": "published",
+    "days": [
+      {
+        "day_number": 1,
+        "headline": "Arusha Arrival & Lake Manyara Tree Lodge",
+        "location": "Lake Manyara",
+        "lodge_id": "manyara-tree-lodge",
+        "meals": [
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Arrive in Arusha and transfer through the Great Rift Valley to andBeyond Lake Manyara Tree Lodge, hidden in an ancient mahogany forest."
+      },
+      {
+        "day_number": 2,
+        "headline": "Transfer to Tarangire Treetops & Baobab Plains",
+        "location": "Tarangire",
+        "lodge_id": "tarangire-treetops",
+        "meals": [
+          "Breakfast",
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Travel into Tarangire to stay in romantic treehouse suites built around ancient baobab trees at Tarangire Treetops, observing herds of elephants from your balcony."
+      },
+      {
+        "day_number": 3,
+        "headline": "Journey to andBeyond Ngorongoro Crater Lodge",
+        "location": "Ngorongoro Crater",
+        "lodge_id": "ngorongoro-crater-lodge",
+        "meals": [
+          "Breakfast",
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Ascend the crater highlands to check into the Versailles-meets-Maasai luxury of andBeyond Ngorongoro Crater Lodge perched right on the rim."
+      },
+      {
+        "day_number": 4,
+        "headline": "Crater Floor Big Five Safari & Private Butler Service",
+        "location": "Ngorongoro Crater",
+        "lodge_id": "ngorongoro-crater-lodge",
+        "meals": [
+          "Breakfast",
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Descend into the caldera for a private 6-hour safari among dense populations of black rhino and tuskers, returning to hot bubble baths drawn by your personal butler."
+      },
+      {
+        "day_number": 5,
+        "headline": "Scenic Flight to Singita Sasakwa Lodge in Serengeti",
+        "location": "Serengeti",
+        "lodge_id": "singita-sasakwa",
+        "meals": [
+          "Breakfast",
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Board a private flight into the Singita Grumeti Reserve and arrive at Singita Sasakwa Lodge, an Edwardian manor with uninterrupted views of the Serengeti."
+      },
+      {
+        "day_number": 6,
+        "headline": "Singita Grumeti Exclusive Big Cat Tracking",
+        "location": "Serengeti",
+        "lodge_id": "singita-sasakwa",
+        "meals": [
+          "Breakfast",
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Explore 350,000 acres of private conservancy with virtually no other vehicles, tracking lion prides, leopards, and rare bat-eared foxes."
+      },
+      {
+        "day_number": 7,
+        "headline": "Grumeti River Hippo Pools & Equestrian Safari Option",
+        "location": "Serengeti",
+        "lodge_id": "singita-sasakwa",
+        "meals": [
+          "Breakfast",
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Game drives along the Grumeti River, with the option for experienced riders to view wildlife on horseback through open plains."
+      },
+      {
+        "day_number": 8,
+        "headline": "Serengeti Sundowner & Private Wine Cellar Tasting",
+        "location": "Serengeti",
+        "lodge_id": "singita-sasakwa",
+        "meals": [
+          "Breakfast",
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "A celebratory day of wildlife viewing followed by private sommelier wine tastings from Singita award-winning collection and a bush dinner."
+      },
+      {
+        "day_number": 9,
+        "headline": "Bush Flight to Kilimanjaro & Farewell",
+        "location": "Kilimanjaro, Tanzania",
+        "lodge_id": null,
+        "meals": [
+          "Breakfast",
+          "Lunch"
+        ],
+        "description": "Final sunrise wildlife viewing before boarding your scenic bush flight directly to Kilimanjaro International Airport for your homeward journey."
+      }
+    ]
+  },
+  "tz-serengeti-budget-camping-6d": {
+    "name": "Serengeti Budget Camping Safari",
+    "duration_days": 6,
+    "status": "published",
+    "days": [
+      {
+        "day_number": 1,
+        "headline": "Arusha to Lake Manyara Game Drive",
+        "location": "Lake Manyara National Park",
+        "lodge_id": "lm-public-campsite",
+        "meals": [
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Drive from Arusha through the Great Rift Valley into Lake Manyara National Park. Spot pink flamingos, elephant herds, and baboons before pitching camp at Lake Manyara Public Campsite."
+      },
+      {
+        "day_number": 2,
+        "headline": "Ascent through Ngorongoro to Serengeti Plains",
+        "location": "Serengeti National Park",
+        "lodge_id": "serengeti-public-campsite",
+        "meals": [
+          "Breakfast",
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Climb the crater highlands and descend into the vast sea of golden grass that defines the Serengeti. Enjoy an afternoon game drive en route to your central campsite."
+      },
+      {
+        "day_number": 3,
+        "headline": "Full-Day Great Migration Tracking in Seronera",
+        "location": "Serengeti National Park",
+        "lodge_id": "serengeti-public-campsite",
+        "meals": [
+          "Breakfast",
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "A full day dedicated to tracking migratory herds of wildebeest and zebra across open savannah, alongside prides of lions and solitary leopards perched on granite kopjes."
+      },
+      {
+        "day_number": 4,
+        "headline": "Seronera Dawn Game Drive & Transfer to Ngorongoro Rim",
+        "location": "Ngorongoro Conservation Area",
+        "lodge_id": "ngorongoro-simba-campsite",
+        "meals": [
+          "Breakfast",
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Early morning wildlife drive in the Seronera valley, then travel toward Ngorongoro Crater, setting up camp on the high forested rim at Simba Campsite."
+      },
+      {
+        "day_number": 5,
+        "headline": "Ngorongoro Crater Floor Big Five Safari",
+        "location": "Ngorongoro Crater",
+        "lodge_id": "ngorongoro-simba-campsite",
+        "meals": [
+          "Breakfast",
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Descend 600 meters to the caldera floor for 6 breathtaking hours of game viewing among endangered black rhinos, giant tuskers, lion prides, and soda lake flamingos."
+      },
+      {
+        "day_number": 6,
+        "headline": "Lake Eyasi Cultural Encounter & Return to Arusha",
+        "location": "Arusha, Tanzania",
+        "lodge_id": null,
+        "meals": [
+          "Breakfast",
+          "Lunch"
+        ],
+        "description": "Visit the ancient Hadzabe hunter-gatherers near Lake Eyasi before your relaxed afternoon return drive to Arusha for your outbound travel."
+      }
+    ]
+  },
+  "tz-serengeti-classic-7d": {
+    "name": "Serengeti Classic",
+    "duration_days": 7,
+    "status": "published",
+    "days": [
+      {
+        "day_number": 1,
+        "headline": "Arusha to Tarangire National Park - Elephant Sanctuary",
+        "location": "Tarangire National Park",
+        "lodge_id": "tarangire-safari-lodge",
+        "meals": [
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Depart Arusha for Tarangire National Park, renowned for giant baobabs and northern Tanzania largest elephant population, arriving at Tarangire Safari Lodge."
+      },
+      {
+        "day_number": 2,
+        "headline": "Tarangire to Ngorongoro Crater Rim",
+        "location": "Ngorongoro Crater",
+        "lodge_id": "ngorongoro-serena",
+        "meals": [
+          "Breakfast",
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Morning wildlife drive along the Tarangire River followed by an afternoon scenic journey to the rim of Ngorongoro Crater, checking into Ngorongoro Serena Lodge."
+      },
+      {
+        "day_number": 3,
+        "headline": "Crater Floor Safari & Journey to Central Serengeti",
+        "location": "Serengeti National Park",
+        "lodge_id": "serengeti-serena",
+        "meals": [
+          "Breakfast",
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Descend into the caldera for a morning of Big Five tracking, then continue across the plains into the heart of the Serengeti to Serengeti Serena Safari Lodge."
+      },
+      {
+        "day_number": 4,
+        "headline": "Full-Day Seronera Valley Predator Safari",
+        "location": "Serengeti National Park",
+        "lodge_id": "serengeti-serena",
+        "meals": [
+          "Breakfast",
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Spend a full day exploring the wildlife-rich Seronera River valley with morning and afternoon game drives focused on resident lion prides and agile leopards."
+      },
+      {
+        "day_number": 5,
+        "headline": "Deep Northern Serengeti Plains & Kopjes Exploration",
+        "location": "Serengeti National Park",
+        "lodge_id": "serengeti-serena",
+        "meals": [
+          "Breakfast",
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Track migratory herds and search the ancient rock kopjes for cheetah coalitions and hyena clans during an extensive savannah safari."
+      },
+      {
+        "day_number": 6,
+        "headline": "Sunrise Balloon Safari & Sunset Game Drive",
+        "location": "Serengeti National Park",
+        "lodge_id": "serengeti-serena",
+        "meals": [
+          "Breakfast",
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Experience a magical dawn hot air balloon safari drifting over the herds, followed by a champagne bush breakfast and afternoon game viewing."
+      },
+      {
+        "day_number": 7,
+        "headline": "Scenic Bush Flight to Arusha & Outbound Connection",
+        "location": "Arusha, Tanzania",
+        "lodge_id": null,
+        "meals": [
+          "Breakfast",
+          "Lunch"
+        ],
+        "description": "Final dawn safari en route to Seronera airstrip for a scheduled scenic bush flight back to Arusha for your connecting international flights."
+      }
+    ]
+  },
+  "ug-bwindi-gorilla-classic-5d": {
+    "name": "Bwindi Gorilla Trek Classic",
+    "duration_days": 5,
+    "status": "published",
+    "days": [
+      {
+        "day_number": 1,
+        "headline": "Scenic Journey to Lake Mburo National Park",
+        "location": "Lake Mburo National Park",
+        "lodge_id": "mburo-eagle-nest",
+        "meals": [
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Depart Entebbe and cross the Equator into Lake Mburo National Park. Enjoy an afternoon boat safari or game drive observing zebras, impalas, and elands before settling at Mihingo Lodge."
+      },
+      {
+        "day_number": 2,
+        "headline": "Highland Transfer to Bwindi Impenetrable Forest",
+        "location": "Bwindi Impenetrable Forest",
+        "lodge_id": "bwindi-gorilla-safari-lodge",
+        "meals": [
+          "Breakfast",
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Travel through the terraced hills of Kigezi, the Switzerland of Africa, ascending into the ancient misty cloud forests of Bwindi Gorilla Safari Lodge."
+      },
+      {
+        "day_number": 3,
+        "headline": "Mountain Gorilla Trekking in Bwindi Rainforest",
+        "location": "Bwindi Impenetrable National Park",
+        "lodge_id": "bwindi-gorilla-safari-lodge",
+        "meals": [
+          "Breakfast",
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Venture on foot with expert UWA rangers through tangled vines and bamboo to spend a transformative hour with a habituated mountain gorilla family in the wild."
+      },
+      {
+        "day_number": 4,
+        "headline": "Batwa Forest Stewards Cultural Experience",
+        "location": "Bwindi Impenetrable National Park",
+        "lodge_id": "bwindi-gorilla-safari-lodge",
+        "meals": [
+          "Breakfast",
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Walk with the indigenous Batwa forest stewards to understand ancient hunter-gatherer survival skills, herbal medicine lore, and traditional folklore songs."
+      },
+      {
+        "day_number": 5,
+        "headline": "Return Scenic Drive to Entebbe & Departure",
+        "location": "Entebbe, Uganda",
+        "lodge_id": null,
+        "meals": [
+          "Breakfast",
+          "Lunch"
+        ],
+        "description": "Enjoy a relaxed breakfast over the canopy before your scenic journey back to Entebbe, arriving in time for your evening international flight."
+      }
+    ]
+  },
+  "zz-zanzibar-beach-addon-4d": {
+    "name": "Zanzibar Beach Add-On",
+    "duration_days": 4,
+    "status": "published",
+    "days": [
+      {
+        "day_number": 1,
+        "headline": "Arrival & Beachfront Welcome",
+        "location": "Paje Beach, Zanzibar",
+        "lodge_id": "zanzibar-white-sand-villa",
+        "meals": [
+          "Dinner"
+        ],
+        "description": "Arrive at Zanzibar International Airport and transfer to White Sand Luxury Villas & Spa on the pristine eastern coast."
+      },
+      {
+        "day_number": 2,
+        "headline": "Historic Stone Town & Spice Tour",
+        "location": "Stone Town, Zanzibar",
+        "lodge_id": "zanzibar-white-sand-villa",
+        "meals": [
+          "Breakfast",
+          "Dinner"
+        ],
+        "description": "Wander the UNESCO World Heritage streets of Stone Town and discover fragrant cloves, vanilla, and cinnamon at organic spice plantations."
+      },
+      {
+        "day_number": 3,
+        "headline": "Private Dhow Cruise & Coral Snorkeling",
+        "location": "Mnemba Atoll",
+        "lodge_id": "zanzibar-white-sand-villa",
+        "meals": [
+          "Breakfast",
+          "Lunch",
+          "Dinner"
+        ],
+        "description": "Sail on a handcrafted wooden dhow across turquoise waters to snorkel among dolphins and vibrant coral gardens."
+      },
+      {
+        "day_number": 4,
+        "headline": "Coastal Sunrise & Farewell Departure",
+        "location": "Zanzibar Coast",
+        "lodge_id": null,
+        "meals": [
+          "Breakfast"
+        ],
+        "description": "Wake up to an Indian Ocean sunrise, enjoy a leisurely breakfast, and transfer to the airport for your flight home."
+      }
+    ]
+  }
+}

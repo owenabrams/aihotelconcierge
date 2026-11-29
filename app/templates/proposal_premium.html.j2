@@ -1,0 +1,482 @@
+{# Premium client-facing safari proposal artifact — Skills/Nueform‑inspired
+   luxury design. Self-contained (inline CSS only, no external network/image
+   dependencies) so it renders beautifully as a standalone HTML artifact and
+   converts to PDF via WeasyPrint. Excludes all financial data (no prices,
+   no deposit, no seasonal adjustments). #}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ package_name | default("Your African Safari", true) }} — Safari Proposal</title>
+<style>
+  /* ── Tokens ─────────────────────────────────────────────── */
+  :root {
+    --cream:        #F6F5F2;
+    --cream-warm:   #F0EDE7;
+    --ink:          #1C201C;
+    --ink-soft:     #3A3D3A;
+    --muted:        #767873;
+    --gold:         #C08A2D;
+    --gold-dark:    #9E7522;
+    --terracotta:   #C2653D;
+    --terracotta-dark: #9E4F2F;
+    --sage:         #6B7F5D;
+    --card-bg:      #FFFFFF;
+    --card-line:    rgba(0,0,0,0.06);
+    --glass:        rgba(255,255,255,0.70);
+    --glass-line:   rgba(255,255,255,0.30);
+    --shadow-sm:    0 1px 3px rgba(0,0,0,0.04);
+    --shadow-md:    0 4px 14px rgba(0,0,0,0.06);
+    --shadow-lg:    0 8px 28px rgba(0,0,0,0.08);
+    --radius-lg:    18px;
+    --radius-md:    12px;
+    --radius-sm:    8px;
+  }
+
+  /* ── Reset ──────────────────────────────────────────────── */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  @page {
+    size: A4;
+    margin: 0;
+  }
+
+  body {
+    font-family: Georgia, "Times New Roman", serif;
+    color: var(--ink);
+    background: var(--cream);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* ── Page wrapper with grid lines ───────────────────────── */
+  .page {
+    position: relative;
+    max-width: 820px;
+    margin: 0 auto;
+    padding: 0 32px 48px;
+    min-height: 100vh;
+    background: var(--cream);
+    /* subtle vertical grid lines as per Skills reference */
+    background-image:
+      linear-gradient(to right, rgba(0,0,0,0.03) 1px, transparent 1px),
+      linear-gradient(to right, rgba(0,0,0,0.03) 1px, transparent 1px);
+    background-size: 33.333% 100%, 50% 100%;
+    background-position: left center, center center;
+  }
+
+  /* ── Cover hero ─────────────────────────────────────────── */
+  .cover {
+    position: relative;
+    margin: 0 -32px;
+    padding: 56px 48px 44px;
+    background: linear-gradient(160deg, #1B241A 0%, #2A3529 30%, #3A4638 70%, #2A3529 100%);
+    color: #FBF7F0;
+    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+    overflow: hidden;
+    box-shadow: 0 8px 28px rgba(0,0,0,0.08);
+  }
+  .cover::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(ellipse at 20% 80%, rgba(192,138,45,0.25) 0%, transparent 60%),
+      radial-gradient(ellipse at 80% 20%, rgba(194,101,61,0.18) 0%, transparent 50%);
+  }
+  /* visible lines overlay */
+  .cover::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(to right, rgba(255,255,255,0.04) 1px, transparent 1px),
+      linear-gradient(to right, rgba(255,255,255,0.04) 1px, transparent 1px);
+    background-size: 33.333% 100%, 50% 100%;
+    pointer-events: none;
+  }
+  .cover > * { position: relative; z-index: 2; }
+
+  .cover-eyebrow {
+    display: flex; align-items: center; gap: 5px;
+    font-family: ui-sans-serif, system-ui, sans-serif;
+    font-size: 10px; font-weight: 600; letter-spacing: 0.15em;
+    text-transform: uppercase; color: rgba(255,255,255,0.55);
+    margin-bottom: 16px;
+  }
+  .cover-eyebrow .dot {
+    width: 5px; height: 5px; border-radius: 50%;
+    background: var(--gold);
+  }
+  .cover h1 {
+    font-size: 36px; font-weight: 400; line-height: 1.12;
+    letter-spacing: -0.01em; margin-bottom: 10px;
+  }
+  .cover .subtitle {
+    font-family: ui-sans-serif, system-ui, sans-serif;
+    font-size: 14px; color: rgba(255,255,255,0.78);
+    line-height: 1.5; max-width: 440px; margin-bottom: 24px;
+  }
+  .cover .meta-row {
+    display: flex; flex-wrap: wrap; gap: 28px;
+    font-family: ui-sans-serif, system-ui, sans-serif;
+    font-size: 11px; letter-spacing: 0.06em;
+    text-transform: uppercase; font-weight: 600;
+    color: rgba(255,255,255,0.60);
+  }
+  .cover .meta-row span { display: flex; align-items: center; gap: 5px; }
+
+  /* ── Skeuomorphic glass card ────────────────────────────── */
+  .glass-card {
+    margin-top: -20px; position: relative; z-index: 10;
+    padding: 1px; border-radius: var(--radius-lg);
+    background: linear-gradient(145deg, rgba(0,0,0,0.06) 0%, rgba(0,0,0,0.01) 100%);
+    box-shadow: 0 8px 28px rgba(0,0,0,0.08);
+  }
+  .glass-card-inner {
+    border-radius: calc(var(--radius-lg) - 1px);
+    padding: 28px 32px;
+    background: linear-gradient(180deg, #FFFFFF 0%, #F8F7F4 100%);
+    box-shadow:
+      inset 0 2px 4px rgba(255,255,255,1),
+      inset 0 -1px 2px rgba(0,0,0,0.03);
+    position: relative; overflow: hidden;
+  }
+  /* top highlight edge */
+  .glass-card-inner::before {
+    content: "";
+    position: absolute; top: 0; left: 0; right: 0; height: 1px;
+    background: linear-gradient(to right, transparent, rgba(255,255,255,0.8), transparent);
+    opacity: 0.8;
+  }
+
+  /* ── Sections ───────────────────────────────────────────── */
+  section { margin-top: 32px; }
+
+  .section-label {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-family: ui-sans-serif, system-ui, sans-serif;
+    font-size: 10px; font-weight: 600; letter-spacing: 0.14em;
+    text-transform: uppercase; color: var(--muted);
+    margin-bottom: 14px;
+  }
+  .section-label::before {
+    content: ""; display: block; width: 4px; height: 4px;
+    border-radius: 50%; background: var(--gold);
+  }
+
+  h2.section-heading {
+    font-size: 22px; font-weight: 400; line-height: 1.2;
+    color: var(--ink); letter-spacing: -0.01em;
+    margin-bottom: 18px;
+  }
+
+  /* ── Itinerary timeline ─────────────────────────────────── */
+  .timeline { position: relative; padding-left: 20px; }
+  .timeline::before {
+    content: ""; position: absolute; left: 7px; top: 4px; bottom: 4px;
+    width: 1px; background: linear-gradient(to bottom, var(--gold), var(--sage));
+    opacity: 0.3;
+  }
+  .timeline-day {
+    position: relative; padding: 14px 0 14px 22px;
+    border-bottom: 1px solid var(--card-line);
+  }
+  .timeline-day:last-child { border-bottom: none; }
+  .timeline-day::before {
+    content: ""; position: absolute; left: -17px; top: 20px;
+    width: 9px; height: 9px; border-radius: 50%;
+    background: var(--gold); border: 2px solid var(--cream);
+    box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+  }
+  .timeline-day .day-label {
+    font-family: ui-sans-serif, system-ui, sans-serif;
+    font-size: 11px; font-weight: 600; letter-spacing: 0.05em;
+    text-transform: uppercase; color: var(--gold-dark);
+    margin-bottom: 3px;
+  }
+  .timeline-day .lodge {
+    font-size: 15px; font-weight: 400; color: var(--ink);
+  }
+  .timeline-day .park {
+    font-family: ui-sans-serif, system-ui, sans-serif;
+    font-size: 12px; color: var(--muted); margin-top: 3px;
+  }
+
+  /* ── Lodge cards ────────────────────────────────────────── */
+  .lodge-grid {
+    display: grid; grid-template-columns: repeat(3, 1fr);
+    gap: 14px;
+  }
+  .lodge-card {
+    border-radius: var(--radius-md); padding: 1px;
+    background: linear-gradient(145deg, rgba(0,0,0,0.08) 0%, rgba(0,0,0,0.02) 100%);
+    box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+    overflow: hidden;
+  }
+  .lodge-card-inner {
+    border-radius: calc(var(--radius-md) - 1px); padding: 20px;
+    background: linear-gradient(180deg, #FFFFFF 0%, #FBF9F6 100%);
+    box-shadow: inset 0 1px 3px rgba(255,255,255,1);
+    position: relative; overflow: hidden;
+  }
+  .lodge-card-inner::before {
+    content: ""; position: absolute; top: 0; left: 0; right: 0; height: 1px;
+    background: linear-gradient(to right, transparent, rgba(255,255,255,0.6), transparent);
+  }
+  .lodge-card .name {
+    font-size: 15px; font-weight: 400; color: var(--ink);
+    margin-bottom: 4px;
+  }
+  .lodge-card .meta {
+    font-family: ui-sans-serif, system-ui, sans-serif;
+    font-size: 11px; color: var(--muted); font-weight: 500;
+  }
+
+  /* ── Includes / excludes ────────────────────────────────── */
+  .two-col {
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 20px;
+  }
+  .two-col .card {
+    border-radius: var(--radius-md); padding: 1px;
+    background: linear-gradient(145deg, rgba(0,0,0,0.05) 0%, rgba(0,0,0,0.01) 100%);
+    box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+    overflow: hidden;
+  }
+  .two-col .card-inner {
+    border-radius: calc(var(--radius-md) - 1px); padding: 20px 24px;
+    background: linear-gradient(180deg, #FFFFFF 0%, #FBF9F6 100%);
+    box-shadow: inset 0 1px 2px rgba(255,255,255,1);
+  }
+  .two-col .card h4 {
+    font-size: 12px; font-weight: 600; letter-spacing: 0.08em;
+    text-transform: uppercase; color: var(--gold-dark);
+    margin-bottom: 12px;
+    font-family: ui-sans-serif, system-ui, sans-serif;
+  }
+  .two-col .card ul {
+    list-style: none; padding: 0;
+    font-family: ui-sans-serif, system-ui, sans-serif;
+    font-size: 13px; line-height: 1.8; color: var(--ink-soft);
+  }
+  .two-col .card li::before {
+    content: "•"; display: inline-block; width: 16px;
+    color: var(--gold); font-weight: 700;
+  }
+
+  /* ── Quote section ──────────────────────────────────────── */
+  .quote-section {
+    margin-top: 40px;
+    padding: 40px 32px;
+    text-align: center;
+    background: linear-gradient(180deg, var(--cream-warm), var(--cream));
+    border-radius: var(--radius-lg);
+    border: 1px solid rgba(0,0,0,0.04);
+    position: relative; overflow: hidden;
+  }
+  .quote-section::before {
+    content: ""; position: absolute; inset: 0;
+    background-image:
+      linear-gradient(to right, rgba(0,0,0,0.02) 1px, transparent 1px),
+      linear-gradient(to right, rgba(0,0,0,0.02) 1px, transparent 1px);
+    background-size: 33.333% 100%, 50% 100%;
+    pointer-events: none;
+  }
+  .quote-section h2 {
+    font-size: 24px; font-weight: 400; line-height: 1.3;
+    color: var(--ink); letter-spacing: -0.01em;
+    max-width: 540px; margin: 0 auto 20px;
+    position: relative; z-index: 2;
+  }
+  .quote-section .attribution {
+    font-family: ui-sans-serif, system-ui, sans-serif;
+    font-size: 12px; color: var(--muted); letter-spacing: 0.05em;
+    text-transform: uppercase; position: relative; z-index: 2;
+  }
+
+  /* ── CTA ────────────────────────────────────────────────── */
+  .cta-block {
+    margin-top: 36px; text-align: center;
+  }
+  a.cta-button {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-family: ui-sans-serif, system-ui, sans-serif;
+    font-weight: 600; font-size: 15px; letter-spacing: 0.03em;
+    color: #FBF7F0; text-decoration: none;
+    padding: 15px 34px; border-radius: 999px;
+    background: linear-gradient(135deg, var(--terracotta), var(--gold));
+    box-shadow:
+      0 4px 16px rgba(194,101,61,0.30),
+      inset 0 1px 1px rgba(255,255,255,0.3);
+    transition: box-shadow 0.3s ease;
+  }
+  a.cta-button:hover {
+    box-shadow:
+      0 6px 24px rgba(194,101,61,0.40),
+      inset 0 1px 1px rgba(255,255,255,0.3);
+  }
+  .cta-hint {
+    font-family: ui-sans-serif, system-ui, sans-serif;
+    font-size: 12px; color: var(--muted);
+    margin-top: 12px;
+  }
+
+  /* ── Footer ─────────────────────────────────────────────── */
+  footer {
+    margin-top: 44px; padding-top: 20px;
+    border-top: 1px solid rgba(0,0,0,0.06);
+    text-align: center;
+    font-family: ui-sans-serif, system-ui, sans-serif;
+    font-size: 11px; color: var(--muted);
+    letter-spacing: 0.04em;
+  }
+  footer .brand {
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 13px; color: var(--ink-soft);
+    margin-bottom: 4px;
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- ■ Cover hero -->
+  <header class="cover"{% if hero_image_url %} style="background-image: linear-gradient(160deg, rgba(27, 36, 26, 0.78) 0%, rgba(42, 53, 41, 0.66) 30%, rgba(58, 70, 56, 0.64) 70%, rgba(42, 53, 41, 0.82) 100%), url('{{ hero_image_url }}'); background-size: cover; background-position: center;"{% endif %}>
+    <div class="cover-eyebrow">
+      <span class="dot"></span> Tailored Safari Itinerary
+      <span class="dot"></span> {{ package.tier | default("classic") | capitalize }} Tier
+    </div>
+    <h1>{{ package_name | default("Your African Safari", true) }}</h1>
+    <p class="subtitle">
+      A hand-crafted journey through {{ package.parks | default([]) | join(", ") }},
+      curated for {{ client_name }}.
+    </p>
+    <div class="meta-row">
+      <span>{{ package.duration_days | default("—") }} Days</span>
+      <span>{{ itinerary | length }} Stops</span>
+      <span>{{ (stays | default([]) | length) or (package.lodges | default([]) | length) }} Lodges</span>
+      {% if package.travel_month %}
+      <span>{{ package.travel_month | capitalize }}</span>
+      {% endif %}
+    </div>
+  </header>
+
+  <!-- Glass card: at-a-glance summary -->
+  <div class="glass-card">
+    <div class="glass-card-inner">
+      <div class="section-label">Overview</div>
+      <h2 class="section-heading">Your {{ package.duration_days | default("") }}-Day Journey</h2>
+      <p style="font-family: ui-sans-serif, system-ui, sans-serif; font-size: 13px; color: var(--ink-soft); line-height: 1.7; max-width: 580px;">
+        From the moment you touch down, every detail is handled — private game drives,
+        hand-picked lodges, and expert guides who know the land like home.
+        {% if package.description %}
+        {{ package.description }}
+        {% endif %}
+      </p>
+      {% if assigned_specialist %}
+      <p style="font-family: ui-sans-serif, system-ui, sans-serif; font-size: 12px; color: var(--gold-dark); margin-top: 10px; font-weight: 600;">
+        Dedicated Safari Specialist: {{ assigned_specialist }}
+      </p>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Day-by-day itinerary -->
+  <section>
+    <div class="section-label">Itinerary</div>
+    <h2 class="section-heading">Day by Day</h2>
+    <div class="timeline">
+      {% for stop in itinerary %}
+      <div class="timeline-day">
+        <div class="day-label">{{ stop.day_range }}</div>
+        <div class="lodge">{{ stop.headline or stop.lodge_name or stop.park }}</div>
+        <div class="park">{{ stop.park }}{% if stop.lodge_name and stop.headline %} · {{ stop.lodge_name }}{% endif %}{% if stop.nights %} · {{ stop.nights }} night{{ "s" if stop.nights != 1 else "" }}{% endif %}</div>
+      </div>
+      {% else %}
+      <p style="font-family: ui-sans-serif, sans-serif; font-size: 13px; color: var(--muted);">Itinerary details to follow.</p>
+      {% endfor %}
+    </div>
+  </section>
+
+  <!-- Lodges -->
+  {% set lodge_cards = stays if (stays is defined and stays) else (package.lodges | default([])) %}
+  {% if lodge_cards | length > 0 %}
+  <section>
+    <div class="section-label">Accommodation</div>
+    <h2 class="section-heading">Where You'll Stay</h2>
+    <div class="lodge-grid">
+      {% for lodge in lodge_cards %}
+      {% set l_photo = lodge.lodge_hero_image_url | default(lodge.hero_image_url) %}
+      {% set l_name = lodge.lodge_name | default(lodge.name) %}
+      <div class="lodge-card">
+        <div class="lodge-card-inner"{% if l_photo %} style="background-image: linear-gradient(180deg, rgba(28, 32, 28, 0.18) 0%, rgba(28, 32, 28, 0.80) 100%), url('{{ l_photo }}'); background-size: cover; background-position: center; min-height: 150px; display: flex; flex-direction: column; justify-content: flex-end;"{% endif %}>
+          <div class="name"{% if l_photo %} style="color: #FFFFFF;"{% endif %}>{{ l_name }}</div>
+          <div class="meta"{% if l_photo %} style="color: rgba(255,255,255,0.88);"{% endif %}>{{ lodge.park }} · {{ lodge.nights }} night{{ "s" if lodge.nights != 1 else "" }}</div>
+          {% if lodge.description %}
+          <div class="meta" style="margin-top: 6px; font-weight: 400;{% if l_photo %} color: rgba(255,255,255,0.85);{% endif %}">{{ lodge.description }}</div>
+          {% endif %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  <!-- Includes & Excludes -->
+  <section>
+    <div class="section-label">Details</div>
+    <h2 class="section-heading">What's Included</h2>
+    <div class="two-col">
+      <div class="card">
+        <div class="card-inner">
+          <h4>Included</h4>
+          <ul>
+            {% for item in (includes_display if (includes_display is defined and includes_display) else includes) %}
+            <li>{{ item }}</li>
+            {% else %}
+            <li>Ask your safari concierge for full details.</li>
+            {% endfor %}
+          </ul>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-inner">
+          <h4>Not Included</h4>
+          <ul>
+            {% for item in (excludes_display if (excludes_display is defined and excludes_display) else excludes) %}
+            <li>{{ item }}</li>
+            {% else %}
+            <li>International flights, visas, and travel insurance.</li>
+            {% endfor %}
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Quote / personal touch -->
+  <section class="quote-section">
+    <h2>"The continent rewards those who arrive with open eyes and an unhurried heart. We've designed this journey to give you both."</h2>
+    <div class="attribution">— Your Safari Team</div>
+  </section>
+
+  <!-- CTA (no pricing) -->
+  <section class="cta-block">
+    <a class="cta-button" href="{{ accept_url }}">Reserve Your Safari</a>
+    <p class="cta-hint">Secure your dates &amp; begin the journey.</p>
+  </section>
+
+  <!-- Footer -->
+  <footer>
+    <div class="brand">{{ company_name | default("Big Ten Safaris", true) }}</div>
+    Itinerary version {{ version }} · Prepared {{ generated_at }}
+    {% if maps_places %}
+    <br>Place information provided by Google Maps.
+    {% endif %}
+  </footer>
+
+</div><!-- /page -->
+</body>
+</html>

@@ -1,0 +1,383 @@
+{# Printable Safari Folio Statement & Receipt. Rendered by app/folio.py.
+   Quiet-luxury editorial style with zero raw Unicode emojis. #}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Safari Folio &amp; Receipt — {{ booking_ref }}</title>
+<style>
+  @page {
+    size: A4;
+    margin: 15mm 14mm;
+  }
+  :root {
+    --cream: #faf8f5;
+    --card: #ffffff;
+    --forest: #1f3320;
+    --olive: #4b5d31;
+    --coral: #d93b50;
+    --amber: #8a5610;
+    --ink: #222222;
+    --muted: #666159;
+    --line: #e5ded0;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 0;
+    background: var(--cream);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .sheet {
+    max-width: 820px;
+    margin: 0 auto;
+    padding: 24px 20px 44px;
+  }
+  .header-bar {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 20px 22px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px;
+  }
+  .brand-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .brand-logo {
+    max-height: 40px;
+    max-width: 140px;
+    object-fit: contain;
+    border-radius: 6px;
+  }
+  .brand-title {
+    margin: 0;
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 20px;
+    color: var(--forest);
+  }
+  .brand-sub {
+    font-size: 11.5px;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+  .status-block {
+    text-align: right;
+  }
+  .status-pill {
+    display: inline-block;
+    padding: 5px 12px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .status-paid_in_full { background: #e8f5ee; color: #165e38; border: 1px solid #b5dec6; }
+  .status-deposit_paid, .status-partially_paid { background: #eef3fb; color: #1d4ed8; border: 1px solid #c7d9f8; }
+  .status-balance_due_extras, .status-unpaid { background: #fff1f3; color: #b42338; border: 1px solid #fbc4cd; }
+  .ref-line {
+    font-size: 11.5px;
+    color: var(--muted);
+    margin-top: 6px;
+  }
+  .meta-grid {
+    margin-top: 14px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 14px 18px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px 16px;
+  }
+  .meta-item span {
+    display: block;
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    font-weight: 700;
+  }
+  .meta-item strong {
+    font-size: 13px;
+    color: var(--ink);
+  }
+  .kpi-row {
+    margin-top: 14px;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .kpi-box {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 13px 14px;
+  }
+  .kpi-box.due {
+    border-color: #f3c4cc;
+    background: #fff8f9;
+  }
+  .kpi-box.clear {
+    border-color: #b5dec6;
+    background: #f5fbf7;
+  }
+  .kpi-box span {
+    display: block;
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+    font-weight: 700;
+  }
+  .kpi-box strong {
+    display: block;
+    margin-top: 4px;
+    font-size: 17px;
+    color: var(--forest);
+  }
+  .kpi-box.due strong { color: var(--coral); }
+  .panel {
+    margin-top: 18px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    overflow: hidden;
+  }
+  .panel-head {
+    padding: 13px 18px;
+    border-bottom: 1px solid var(--line);
+    background: #fcfaf6;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .panel-head h2 {
+    margin: 0;
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 15.5px;
+    color: var(--forest);
+  }
+  .panel-head span {
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  th, td {
+    text-align: left;
+    padding: 11px 16px;
+    border-bottom: 1px solid #f0ece3;
+    vertical-align: top;
+    font-size: 12.5px;
+  }
+  th {
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+    background: #fdfcf9;
+    font-weight: 700;
+  }
+  tr:last-child td { border-bottom: none; }
+  .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .pill {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+  }
+  .pill-open { background: #fff4e5; color: #9a5508; }
+  .pill-settled, .pill-confirmed { background: #e8f5ee; color: #165e38; }
+  .pill-voided { background: #f2f1ef; color: #717171; }
+  .row-voided td { color: #8c877f; text-decoration: line-through; }
+  .subnote { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; text-decoration: none; }
+  .empty-row { text-align: center; color: var(--muted); padding: 18px; }
+  .footer {
+    margin-top: 20px;
+    padding: 14px 18px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    font-size: 11.5px;
+    color: var(--muted);
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  @media print {
+    body { background: #ffffff; }
+    .sheet { padding: 0; max-width: none; }
+  }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <header class="header-bar">
+    <div class="brand-row">
+      {% if logo_url %}
+      <img src="{{ logo_url }}" alt="{{ company_name }}" class="brand-logo">
+      {% endif %}
+      <div>
+        <h1 class="brand-title">{{ company_name }} — Safari Folio &amp; Receipt</h1>
+        <div class="brand-sub">Itemized Tour Package, Extra Costs &amp; Installment Statement</div>
+      </div>
+    </div>
+    <div class="status-block">
+      <span class="status-pill status-{{ folio.status }}">{{ status_label }}</span>
+      <div class="ref-line">Ref: {{ booking_ref }} · Issued {{ issued_at }}</div>
+    </div>
+  </header>
+
+  <section class="meta-grid" aria-label="Traveler and journey summary">
+    <div class="meta-item">
+      <span>Primary Traveler</span>
+      <strong>{{ client_name }}</strong>
+    </div>
+    <div class="meta-item">
+      <span>Contact Email</span>
+      <strong>{{ client_email or "Not provided" }}</strong>
+    </div>
+    <div class="meta-item">
+      <span>Phone / WhatsApp</span>
+      <strong>{{ client_phone or "Not provided" }}</strong>
+    </div>
+    <div class="meta-item">
+      <span>Safari Package</span>
+      <strong>{{ package_name }}{% if duration_days %} ({{ duration_days }} days){% endif %}</strong>
+    </div>
+    <div class="meta-item">
+      <span>Departure Date &amp; Party</span>
+      <strong>{{ travel_date or "Flexible / TBD" }}{% if party_size %} · {{ party_size }} guests{% endif %}</strong>
+    </div>
+    <div class="meta-item">
+      <span>Journey Stage / Due Date</span>
+      <strong>{{ current_step }}{% if balance_due_date %} · Balance due {{ balance_due_date }}{% endif %}</strong>
+    </div>
+  </section>
+
+  <section class="kpi-row" aria-label="Financial totals">
+    <div class="kpi-box">
+      <span>Package Total</span>
+      <strong>{{ package_total_fmt }}</strong>
+    </div>
+    <div class="kpi-box">
+      <span>Extra Costs</span>
+      <strong>{{ extras_total_fmt }}</strong>
+    </div>
+    <div class="kpi-box">
+      <span>Paid to Date</span>
+      <strong>{{ paid_total_fmt }}</strong>
+    </div>
+    <div class="kpi-box {{ 'clear' if folio.balance_due_cents == 0 else 'due' }}">
+      <span>Balance Due</span>
+      <strong>{{ balance_due_fmt }}</strong>
+    </div>
+  </section>
+
+  <section class="panel" aria-label="Itemized charges">
+    <div class="panel-head">
+      <h2>Itemized Package &amp; Extra Costs</h2>
+      <span>Grand Total: {{ grand_total_fmt }} ({{ folio.currency }})</span>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Item &amp; Category</th>
+          <th>Stage</th>
+          <th>Status</th>
+          <th class="num">Amount</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>{{ travel_date or issued_at[:10] }}</td>
+          <td>
+            <strong>{{ package_name }}</strong>
+            <span class="subnote">Confirmed safari expedition contract</span>
+          </td>
+          <td>BOOKING</td>
+          <td><span class="pill pill-settled">Contracted</span></td>
+          <td class="num">{{ package_total_fmt }}</td>
+        </tr>
+        {% for row in extra_rows %}
+        <tr class="{{ 'row-voided' if row.status == 'voided' else '' }}">
+          <td>{{ row.date_fmt }}</td>
+          <td>
+            <strong>{{ row.title }}</strong>
+            <span class="subnote">{{ row.category_label }}{% if row.description %} — {{ row.description }}{% endif %}</span>
+            {% if row.status == 'voided' and row.void_reason %}
+            <span class="subnote">Voided reason: {{ row.void_reason }}</span>
+            {% endif %}
+          </td>
+          <td>{{ row.stage }}</td>
+          <td><span class="pill pill-{{ row.status }}">{{ row.status }}</span></td>
+          <td class="num">{{ row.amount_fmt }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  <section class="panel" aria-label="Payments received">
+    <div class="panel-head">
+      <h2>Verified Payments &amp; Installments</h2>
+      <span>{{ folio.installment_count }} installment(s) · Total Paid {{ paid_total_fmt }}</span>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Installment Kind</th>
+          <th>Method / Provider</th>
+          <th>Reference</th>
+          <th>Status</th>
+          <th class="num">Amount</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if payment_rows %}
+          {% for pay in payment_rows %}
+          <tr>
+            <td>{{ pay.date_fmt }}</td>
+            <td><strong>{{ pay.kind_label }}</strong></td>
+            <td>{{ pay.method_label }}</td>
+            <td>{{ pay.reference or pay.checkout_session_id }}</td>
+            <td><span class="pill pill-{{ pay.status }}">{{ pay.status }}</span></td>
+            <td class="num">{{ pay.amount_fmt }}</td>
+          </tr>
+          {% endfor %}
+        {% else %}
+          <tr>
+            <td colspan="6" class="empty-row">No confirmed payments recorded yet.</td>
+          </tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </section>
+
+  <footer class="footer">
+    <div>
+      Statement Case ID: {{ case_id }} · Currency: {{ folio.currency }}.
+      {% if support_email %}Support: {{ support_email }}.{% endif %}
+    </div>
+    <div>Verified ledger issued by {{ company_name }}.</div>
+  </footer>
+</div>
+</body>
+</html>

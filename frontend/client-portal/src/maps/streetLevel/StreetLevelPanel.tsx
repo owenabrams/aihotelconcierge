@@ -1,0 +1,182 @@
+/**
+ * Copyright 2026 Safari Client Onboarding
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Street-Level & Trail Photogrammetry Panel.
+ *
+ * Provides a 360°/panoramic trail viewer for ground-level inspection,
+ * with compass bearing sync and one-click jump into 3D cockpit mode.
+ */
+
+import { useState, useEffect } from "react";
+import type { ReactElement } from "react";
+import type { TrailImageNode } from "./registry";
+import { fetchTrailNodes } from "./registry";
+
+type Props = {
+  currentLat: number;
+  currentLng: number;
+  isOpen: boolean;
+  onClose: () => void;
+  onSyncBearing?: (compassAngle: number) => void;
+  onJumpCockpitAtLocation?: (lat: number, lng: number, heading: number) => void;
+  caseId?: string | null;
+  expeditionId?: string | null;
+  activeBeatTitle?: string | null;
+};
+
+export function StreetLevelPanel({
+  currentLat,
+  currentLng,
+  isOpen,
+  onClose,
+  onSyncBearing,
+  onJumpCockpitAtLocation,
+  caseId,
+  expeditionId,
+  activeBeatTitle,
+}: Props): ReactElement | null {
+  const [nodes, setNodes] = useState<TrailImageNode[]>([]);
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [syncBearingEnabled, setSyncBearingEnabled] = useState(true);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setLoading(true);
+    fetchTrailNodes(currentLat, currentLng, null, {
+      caseId: caseId ?? undefined,
+      missionId: expeditionId ?? undefined,
+      activeBeatTitle: activeBeatTitle ?? undefined,
+    })
+      .then((items) => {
+        setNodes(items);
+        setCurrentIndex(0);
+      })
+      .finally(() => setLoading(false));
+  }, [isOpen, currentLat, currentLng, caseId, expeditionId, activeBeatTitle]);
+
+  const activeNode = nodes[currentIndex] ?? null;
+
+  useEffect(() => {
+    if (activeNode && syncBearingEnabled && onSyncBearing) {
+      onSyncBearing(activeNode.compassAngle);
+    }
+  }, [activeNode, syncBearingEnabled, onSyncBearing]);
+
+  if (!isOpen) return null;
+
+  function handlePrev() {
+    if (nodes.length === 0) return;
+    setCurrentIndex((prev) => (prev > 0 ? prev - 1 : nodes.length - 1));
+  }
+
+  function handleNext() {
+    if (nodes.length === 0) return;
+    setCurrentIndex((prev) => (prev < nodes.length - 1 ? prev + 1 : 0));
+  }
+
+  return (
+    <div className="street-level-panel" role="dialog" aria-label="Bush Trail Street Level Viewer">
+      <div className="street-level-header">
+        <div className="street-level-title">
+          <span className="street-badge">
+            {activeNode?.dayNum ? `DAY ${activeNode.dayNum} BEAT` : "TRAIL CAM"}
+          </span>
+          <strong>{activeNode ? activeNode.locationName : "Locating Trail Node..."}</strong>
+          {activeNode?.beatTitle && (
+            <div className="street-beat-link" style={{ fontSize: "11px", color: "#60a5fa", marginTop: "2px", fontWeight: 500 }}>
+              ✦ Linked to Beat: {activeNode.beatTitle}
+            </div>
+          )}
+        </div>
+        <button
+          type="button"
+          className="street-close-btn"
+          onClick={onClose}
+          aria-label="Close street level view"
+        >
+          ✕
+        </button>
+      </div>
+
+      <div className="street-image-viewport">
+        {loading && <div className="street-loading">Streaming photogrammetry frames...</div>}
+        {activeNode && !loading && (
+          <img
+            src={activeNode.imageUrl}
+            alt={activeNode.caption}
+            className="street-frame-img"
+          />
+        )}
+        {activeNode && (
+          <div className="street-bearing-tag">
+            HEADING: {activeNode.compassAngle}°
+          </div>
+        )}
+      </div>
+
+      {activeNode && (
+        <div className="street-meta-body">
+          <p className="street-caption">{activeNode.caption}</p>
+          <div className="street-telemetry-row">
+            <span>COORD: {activeNode.latitude.toFixed(4)}, {activeNode.longitude.toFixed(4)}</span>
+            <span>TAGS: {activeNode.tags.join(" · ")}</span>
+          </div>
+        </div>
+      )}
+
+      <div className="street-controls-bar">
+        <div className="street-nav-group">
+          <button
+            type="button"
+            className="street-btn"
+            onClick={handlePrev}
+            title="Previous track node"
+          >
+            ◀ PREV
+          </button>
+          <span className="street-counter">
+            {nodes.length > 0 ? `${currentIndex + 1} / ${nodes.length}` : "0 / 0"}
+          </span>
+          <button
+            type="button"
+            className="street-btn"
+            onClick={handleNext}
+            title="Next track node"
+          >
+            NEXT ▶
+          </button>
+        </div>
+
+        <div className="street-action-group">
+          <label className="street-sync-toggle">
+            <input
+              type="checkbox"
+              checked={syncBearingEnabled}
+              onChange={(e) => setSyncBearingEnabled(e.target.checked)}
+            />
+            SYNC HEADING
+          </label>
+
+          {activeNode && onJumpCockpitAtLocation && (
+            <button
+              type="button"
+              className="street-jump-btn"
+              onClick={() => {
+                onJumpCockpitAtLocation(
+                  activeNode.latitude,
+                  activeNode.longitude,
+                  activeNode.compassAngle,
+                );
+                onClose();
+              }}
+            >
+              RIDE 1.8M COCKPIT
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

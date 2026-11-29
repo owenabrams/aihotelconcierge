@@ -1,0 +1,243 @@
+/**
+ * Copyright 2026 Safari Client Onboarding
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { describe, expect, it } from "vitest";
+import {
+  buildArcLengthPath,
+  computeBeatFlightDurationSec,
+  computeCruiseFlightEnvelope,
+  computeCruiseSpeedMps,
+  computeFirstPersonCockpitPose,
+  computeMilestoneSpeedFactor,
+  computeStoryCorridorCameraPose,
+  computeThirdPersonChasePose,
+  degToRad,
+  easeAltitudeLift,
+  easeLookAngles,
+  haversineMetersLngLat,
+  sampleArcLengthPath,
+  sampleLookAheadBearingRad,
+  shortestAngleDeltaRad,
+  slewAngleRad,
+  type CameraPoseRad,
+  type LngLat,
+} from "../camera/journeyCameraMath";
+import { createCraftMarkerSvg, sliceTrailByDistance } from "../trails/progressiveTrail";
+
+describe("journeyCameraMath", () => {
+  it("deduplicates sub-0.5m jitter and samples constant distance along uneven vertex density", () => {
+    // Cluster 6 points tightly in the first ~10m, then one huge sparse segment ~11.1 km East
+    const raw: LngLat[] = [
+      [34.8, -2.3],
+      [34.800001, -2.3], // ~0.11m duplicate (<0.5m) -> dropped
+      [34.800015, -2.3], // ~1.6m -> kept
+      [34.800016, -2.3], // ~0.11m duplicate (<0.5m) -> dropped
+      [34.80005, -2.3], // ~3.9m -> kept
+      [34.9, -2.3], // ~11.1 km East
+    ];
+
+    const path = buildArcLengthPath(raw);
+    expect(path.coords.length).toBe(4);
+    expect(path.totalLengthM).toBeGreaterThan(10_500);
+
+    // Sampling at 25%, 50%, 75% moves linearly in real-world meters despite clustered vertices
+    const s25 = sampleArcLengthPath(path, path.totalLengthM * 0.25);
+    const s50 = sampleArcLengthPath(path, path.totalLengthM * 0.5);
+    const s75 = sampleArcLengthPath(path, path.totalLengthM * 0.75);
+
+    const leg1M = haversineMetersLngLat(path.coords[0], s25.coord);
+    const leg2M = haversineMetersLngLat(s25.coord, s50.coord);
+    const leg3M = haversineMetersLngLat(s50.coord, s75.coord);
+
+    expect(leg1M).toBeCloseTo(path.totalLengthM * 0.25, -1);
+    expect(leg2M).toBeCloseTo(path.totalLengthM * 0.25, -1);
+    expect(leg3M).toBeCloseTo(path.totalLengthM * 0.25, -1);
+
+    const bearing = sampleLookAheadBearingRad(path, path.totalLengthM * 0.5, 400);
+    expect(bearing).not.toBeNull();
+    // Moving East along equator => bearing ~ 90 deg (PI/2)
+    expect(bearing!).toBeCloseTo(Math.PI / 2, 1);
+  });
+
+  it("computes shortest-arc heading delta and rate-limited slew across 350deg -> 10deg", () => {
+    const from = degToRad(350);
+    const to = degToRad(10);
+    const delta = shortestAngleDeltaRad(from, to);
+    expect(delta).toBeCloseTo(degToRad(20), 6);
+
+    const slewed = slewAngleRad(from, to, degToRad(5));
+    expect(slewed).toBeCloseTo(degToRad(355), 6);
+
+    const arrived = slewAngleRad(degToRad(355), to, degToRad(20));
+    expect(arrived).toBeCloseTo(to, 6);
+  });
+
+  it("enforces hard minimum ground clearance immediately while rate-limiting gentle vertical glides", () => {
+    // Smooth descent/ascent when safely above hard floor is bounded by maxRateMps * dt
+    const steppedUp = easeAltitudeLift(1500, 1400, 180, 85, 40, 0.5); // target 1580, max step 20
+    expect(steppedUp).toBeCloseTo(1520, 6);
+
+    // Sudden mountain cliff spike pushes groundFloor + minSafety above 1520 => immediately snaps to safe floor
+    const cliffSafe = easeAltitudeLift(1520, 1500, 180, 85, 40, 0.5); // hardFloor = 1585
+    expect(cliffSafe).toBe(1585);
+  });
+
+  it("calibrates beat flight duration by leg distance instead of capping at 2.8s", () => {
+    const shortSec = computeBeatFlightDurationSec(1000, 1);
+    const longSec = computeBeatFlightDurationSec(36_000, 1);
+    const halfSpeedLongSec = computeBeatFlightDurationSec(36_000, 0.5);
+
+    expect(shortSec).toBeCloseTo(3.8, 2);
+    expect(longSec).toBeGreaterThan(8.0);
+    expect(longSec).toBeLessThanOrEqual(10.5);
+    expect(halfSpeedLongSec).toBeCloseTo(16.0, 2);
+
+    // Realistic scenic bush-plane speed (capped <= 360 m/s at 1.0x, never 2400 m/s)
+    expect(computeCruiseSpeedMps(68_000, 1)).toBeCloseTo(68_000 / 220, 1);
+    expect(computeCruiseSpeedMps(600_000, 1)).toBe(360);
+    const fastChaseEnv = computeCruiseFlightEnvelope(360, "chase");
+    expect(fastChaseEnv.craftAglM).toBe(520);
+    expect(360 / (fastChaseEnv.craftAglM + fastChaseEnv.heightAboveCraftM)).toBeLessThanOrEqual(0.45);
+    const cockpitEnv = computeCruiseFlightEnvelope(120, "cockpit");
+    expect(cockpitEnv.craftAglM).toBeGreaterThanOrEqual(160);
+    expect(cockpitEnv.standoffDistM).toBe(0);
+
+    expect(computeMilestoneSpeedFactor(null, 1.5, 0)).toBe(0);
+    expect(computeMilestoneSpeedFactor(1000, 0, 2.0)).toBeCloseTo(1.0, 3);
+    expect(computeMilestoneSpeedFactor(100, 0, 2.0)).toBeLessThan(0.6);
+  });
+
+  it("computes third-person chase behind craft with banking roll and smooth cockpit look", () => {
+    // Craft flying due North (heading = 0) at lat -2, lng 35, alt 2000m
+    const chase = computeThirdPersonChasePose({
+      craftLng: 35.0,
+      craftLat: -2.0,
+      craftAltM: 2000,
+      headingRad: 0,
+      turnRateRadPerSec: 0.25,
+      standoffDistM: 640,
+      heightAboveCraftM: 250,
+      pitchDeg: -21,
+    });
+
+    // Standoff behind craft flying North => camera sits South (lat < -2.0) and higher
+    expect(chase.lat).toBeLessThan(-2.0);
+    expect(chase.lng).toBeCloseTo(35.0, 5);
+    expect(chase.altM).toBe(2250);
+    expect(chase.rollRad).toBeLessThan(0);
+    expect(Math.abs(chase.rollRad!)).toBeLessThanOrEqual(0.12);
+
+    const cockpit = computeFirstPersonCockpitPose({
+      craftLng: 35.0,
+      craftLat: -2.0,
+      craftAltM: 2000,
+      headingRad: 0,
+      lookYawDeg: 30,
+      lookPitchDeg: -5,
+    });
+    expect(cockpit.lat).toBeGreaterThan(-2.0);
+    expect(cockpit.headingRad).toBeCloseTo(degToRad(30), 5);
+    expect(cockpit.rollRad).toBe(0);
+
+    const smoothedLook = easeLookAngles({ yawDeg: 0, pitchDeg: 0 }, { yawDeg: 20, pitchDeg: -10 }, 60, 60);
+    expect(smoothedLook.yawDeg).toBeCloseTo(20 * (1 - Math.exp(-1)), 4);
+  });
+
+  it("glides monotonically with gentle zenith arc and outer-space clamping in computeStoryCorridorCameraPose", () => {
+    const fromPose: CameraPoseRad = {
+      lng: 34.8,
+      lat: -2.35,
+      altM: 4200,
+      headingRad: degToRad(20),
+      pitchRad: degToRad(-42),
+      rollRad: 0,
+    };
+    const toPose: CameraPoseRad = {
+      lng: 35.05,
+      lat: -1.55,
+      altM: 2400,
+      headingRad: degToRad(195),
+      pitchRad: degToRad(-28),
+      rollRad: 0,
+    };
+
+    const atStart = computeStoryCorridorCameraPose({
+      fromPose,
+      toPose,
+      craftGroundM: 1400,
+      rawT: 0,
+      legDistanceM: 40_000,
+    });
+    expect(atStart).toEqual(fromPose);
+
+    const atMid = computeStoryCorridorCameraPose({
+      fromPose,
+      toPose,
+      craftGroundM: 1450,
+      rawT: 0.5,
+      legDistanceM: 120_000,
+    });
+    // Lifts gently to panoramic zenith over a 120km leg while looking cleanly downward
+    expect(atMid.altM).toBeGreaterThan(10_000);
+    expect(atMid.altM).toBeLessThanOrEqual(45_000);
+    expect(atMid.pitchRad).toBeLessThanOrEqual(degToRad(-14));
+    expect(atMid.rollRad).toBe(0);
+
+    // Outer-space high altitude & skyward pitch on entry are clamped cleanly
+    const spaceGuard = computeStoryCorridorCameraPose({
+      fromPose: { lng: 33.1, lat: 0.5, altM: 450_000, headingRad: 0, pitchRad: degToRad(15), rollRad: 0.5 },
+      toPose,
+      craftGroundM: 1200,
+      rawT: 0,
+      legDistanceM: 10_000,
+    });
+    expect(spaceGuard.altM).toBeLessThanOrEqual(42_000);
+    expect(spaceGuard.pitchRad).toBeLessThanOrEqual(degToRad(-14));
+    expect(spaceGuard.rollRad).toBe(0);
+
+    const atEnd = computeStoryCorridorCameraPose({
+      fromPose,
+      toPose,
+      craftGroundM: 1430,
+      rawT: 1,
+      legDistanceM: 40_000,
+    });
+    expect(atEnd).toEqual(toPose);
+  });
+});
+
+describe("progressiveTrail", () => {
+  it("slices visited ribbon & trailing comet cleanly and generates emoji-free craft SVG", () => {
+    const path = buildArcLengthPath([
+      [34.8, -2.3],
+      [34.82, -2.3],
+      [34.85, -2.3],
+      [34.9, -2.3],
+    ]);
+
+    const atZero = sliceTrailByDistance(path, 0, 800);
+    expect(atZero.revealDistM).toBe(0);
+    expect(atZero.progress).toBe(0);
+    expect(atZero.visitedCoords.length).toBe(1);
+    expect(atZero.cometCoords.length).toBe(1);
+
+    const midDist = path.totalLengthM * 0.6;
+    const atMid = sliceTrailByDistance(path, midDist, 1200);
+    expect(atMid.visitedCoords.length).toBeGreaterThanOrEqual(2);
+    expect(atMid.cometCoords.length).toBeGreaterThanOrEqual(2);
+    const cometSpan = haversineMetersLngLat(
+      atMid.cometCoords[0],
+      atMid.cometCoords[atMid.cometCoords.length - 1],
+    );
+    expect(cometSpan).toBeCloseTo(1200, -1);
+    expect(atMid.headHeadingRad).toBeCloseTo(Math.PI / 2, 1);
+
+    const planeUri = createCraftMarkerSvg("plane");
+    const vehicleUri = createCraftMarkerSvg("vehicle");
+    expect(planeUri.startsWith("data:image/svg+xml;charset=UTF-8,")).toBe(true);
+    expect(vehicleUri.startsWith("data:image/svg+xml;charset=UTF-8,")).toBe(true);
+    expect(planeUri).not.toEqual(vehicleUri);
+  });
+});

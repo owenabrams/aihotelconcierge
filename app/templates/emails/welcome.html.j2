@@ -1,0 +1,37 @@
+{# Welcome email sent by send_welcome (app/tools/state_tools.py) right after
+   capture_lead succeeds. Expected context: client_name, party_size (optional). #}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Welcome to your safari journey</title>
+</head>
+<body style="margin:0;padding:0;background:#f4e9d8;font-family:Georgia,'Times New Roman',serif;color:#2c2117;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+    <tr>
+      <td align="center" style="padding:32px 16px;">
+        <table role="presentation" width="100%" style="max-width:560px;background:#fffaf1;border:1px solid #dfc8a0;border-radius:14px;overflow:hidden;">
+          <tr>
+            <td style="background:linear-gradient(135deg,#c98a2c,#e8734a);padding:28px 32px;color:#fff8ec;">
+              <h1 style="margin:0;font-size:24px;">Welcome, {{ client_name | default("there") }}!</h1>
+              <p style="margin:8px 0 0;font-family:ui-sans-serif,system-ui,sans-serif;font-size:14px;opacity:0.95;">
+                Thank you for reaching out about your African safari.
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:28px 32px;font-size:15px;line-height:1.6;">
+              <p>We've received your inquiry and your safari concierge is already looking into the
+                best packages for you{% if party_size %} for a party of {{ party_size }}{% endif %}.</p>
+              <p>In the meantime, feel free to reply with any preferences — travel dates, budget,
+                must-see parks, or the kind of experience you're after (classic lodges, luxury camps,
+                or budget camping).</p>
+              <p style="margin-top:24px;">Safe travels ahead,<br>The Safari Onboarding Team</p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

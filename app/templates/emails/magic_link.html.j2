@@ -1,0 +1,32 @@
+{# Transactional Identity Platform sign-in link. Expected context: magic_link. #}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Your secure safari sign-in link</title>
+</head>
+<body style="margin:0;padding:0;background:#f4e9d8;font-family:Georgia,'Times New Roman',serif;color:#2c2117;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+    <tr>
+      <td align="center" style="padding:32px 16px;">
+        <table role="presentation" width="100%" style="max-width:560px;background:#fffaf1;border:1px solid #dfc8a0;border-radius:14px;overflow:hidden;">
+          <tr>
+            <td style="background:linear-gradient(135deg,#c98a2c,#e8734a);padding:28px 32px;color:#fff8ec;">
+              <h1 style="margin:0;font-size:22px;">Sign in to your safari journey</h1>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:28px 32px;font-size:15px;line-height:1.6;">
+              <p>Use the secure link below to continue your safari journey.</p>
+              <p style="text-align:center;margin:28px 0;">
+                <a href="{{ magic_link }}" style="display:inline-block;font-family:ui-sans-serif,system-ui,sans-serif;font-weight:700;font-size:15px;color:#fff8ec;background:linear-gradient(135deg,#c98a2c,#e8734a);padding:12px 28px;border-radius:999px;text-decoration:none;">Sign in securely</a>
+              </p>
+              <p>If you did not request this link, you can safely ignore this email.</p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
