@@ -1131,7 +1131,7 @@ _LANDING_HTML_PART2 = """
 
       <article class="dls-card overflow-hidden bg-white flex flex-col">
         <div class="h-44 relative overflow-hidden bg-slate-200">
-          <img src="https://khotels.ug/images/all-images/rooftop-k-hotels-entebbe-uganda-12.webp" alt="KHotels Lakeside Swimming Pool and Sundeck" class="w-full h-full object-cover">
+          <img src="https://images.unsplash.com/photo-1540541338287-41700207dee6?auto=format&fit=crop&w=1200&q=80" alt="KHotels Lakeside Swimming Pool and Sundeck" class="w-full h-full object-cover">
           <span class="absolute top-3 left-3 px-2.5 py-0.5 rounded-full text-[10px] font-mono-tech font-bold bg-black/75 text-white">DAY PASS $20</span>
         </div>
         <div class="p-4 space-y-1 flex-1">
@@ -1924,7 +1924,7 @@ _LANDING_HTML_PART3 = """
         description: 'Elevated 48m² luxury suite featuring panoramic Lake Victoria views, chaise longue reading alcove, mini lounge entry, bath robes, iron board, mini bar, coffee set, and personal safe.',
         images: [
           { url: 'https://khotels.ug/images/all-images/junior-lake-suite-studio-compressor.webp', caption: 'Junior Lake Suite & Chaise Longue' },
-          { url: 'https://khotels.ug/images/all-images/rooftop-k-hotels-entebbe-uganda-7.webp', caption: 'Elevated Lounge & Executive Desk' },
+          { url: 'https://khotels.ug/images/all-images/lakeview-image.webp', caption: 'Elevated Lounge & Executive Desk' },
           { url: 'https://images.unsplash.com/photo-1540541338287-41700207dee6?auto=format&fit=crop&w=1200&q=80', caption: 'Panoramic Lake Victoria Sundeck' }
         ],
         components: [
@@ -4164,8 +4164,7 @@ def build_hotel_landing_html(
             ("https://khotels.ug/images/all-images/room-image.webp", room_std_img),
             ("https://khotels.ug/images/all-images/room4.webp", room_bath_img),
             ("https://khotels.ug/images/all-images/lakeview-image.webp", hero_img),
-            ("https://khotels.ug/images/all-images/rooftop-k-hotels-entebbe-uganda-7.webp", hero_img),
-            ("https://khotels.ug/images/all-images/rooftop-k-hotels-entebbe-uganda-12.webp", wellness_pool_img),
+            ("https://images.unsplash.com/photo-1540541338287-41700207dee6?auto=format&fit=crop&w=1200&q=80", wellness_pool_img),
             ("https://khotels.ug/images/all-images/conference-hall-841.webp", conf_img),
             ("https://khotels.ug/images/all-images/dinning.webp", dining_img),
             ("https://khotels.ug/images/all-images/gym.webp", wellness_gym_img),

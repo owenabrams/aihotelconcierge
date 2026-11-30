@@ -622,7 +622,7 @@ async def ensure_hotel_seed_data(
             "images_json": json.dumps([
                 {"url": _rimg("https://khotels.ug/images/classic-room-images/classic-lake-suite-10-k-hotels-entebbe-uganda.webp", "photo-1578683010236-d716f9a3f461"), "caption": "Classic Lake Suite overlooking Lake Victoria", "is_primary": True},
                 {"url": _rimg("https://khotels.ug/images/all-images/lakeview-image.webp", "photo-1520250497591-112f2f40a3f4"), "caption": "Lake Victoria view and terrace", "is_primary": False},
-                {"url": _rimg("https://khotels.ug/images/all-images/rooftop-k-hotels-entebbe-uganda-12.webp", "photo-1549399542-7e3f8b79c341"), "caption": "Lakeside terrace panorama", "is_primary": False},
+                {"url": _rimg("https://images.unsplash.com/photo-1540541338287-41700207dee6?auto=format&fit=crop&w=1200&q=80", "photo-1549399542-7e3f8b79c341"), "caption": "Lakeside terrace panorama", "is_primary": False},
             ]),
             "total_rooms": 1,
             "allotment_rooms": 1,
@@ -657,7 +657,7 @@ async def ensure_hotel_seed_data(
             "images_json": json.dumps([
                 {"url": _rimg("https://khotels.ug/images/all-images/junior-lake-suite-studio-compressor.webp", "photo-1591088398332-8a7791972843"), "caption": "Junior Lake Suite with panoramic views", "is_primary": True},
                 {"url": _rimg("https://khotels.ug/images/all-images/lakeview-image.webp", "photo-1631049307264-da0ec9d70304"), "caption": "Spacious mini lounge entry with Lake Victoria view", "is_primary": False},
-                {"url": _rimg("https://khotels.ug/images/all-images/rooftop-k-hotels-entebbe-uganda-7.webp", "photo-1540541338287-41700207dee6"), "caption": "Signature lakeside sunset vista", "is_primary": False},
+                {"url": _rimg("https://khotels.ug/images/all-images/lakeview-image.webp", "photo-1540541338287-41700207dee6"), "caption": "Signature lakeside sunset vista", "is_primary": False},
             ]),
             "total_rooms": 1,
             "allotment_rooms": 1,
@@ -794,7 +794,7 @@ async def ensure_hotel_seed_data(
         {
             "id": "img_jr_lake_lounge",
             "room_type_id": "room_khotels_jr_lake",
-            "url": _rimg("https://khotels.ug/images/all-images/rooftop-k-hotels-entebbe-uganda-7.webp", "photo-1540541338287-41700207dee6"),
+            "url": _rimg("https://khotels.ug/images/all-images/lakeview-image.webp", "photo-1540541338287-41700207dee6"),
             "caption": "Spacious mini lounge entry with bath robes & amenities",
             "alt_text": "Junior lake suite living area",
             "is_primary": False,
