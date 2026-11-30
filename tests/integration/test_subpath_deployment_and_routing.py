@@ -169,9 +169,43 @@ def test_mime_types_and_dom_media_shim_registered() -> None:
         "HTMLSourceElement",
         "setAttribute",
         "MutationObserver",
+        "pushState",
+        "replaceState",
+        "auxclick",
+        "submit",
+        "window.navigation",
         "docs",
     ):
         assert token in shim, f"Missing {token} in client subpath shim"
+
+
+def test_no_unguarded_root_navigation_or_origin_paths_in_codebase() -> None:
+    """Ensure no Python template or frontend module emits unprefixed root JS redirects or origin URLs."""
+    banned = [
+        ("location_root_assign", re.compile(r"""(?:window\.)?location(?:\.href\s*=|\.(?:assign|replace)\s*\()\s*[`'"](?:/(?!aihotelconcierge(?:/|$)|/))""")),
+        ("origin_plus_root_path", re.compile(r"""window\.location\.origin\s*\+\s*[`'"]/(?:hotel|safari|client|ops|admin|api|media|static|hub|docs)""")),
+        ("origin_tpl_root_path", re.compile(r"""\$\{\{?window\.location\.origin\}?\}/(?:hotel|safari|client|ops|admin|api|media|static|hub|docs)""")),
+        ("history_root_state", re.compile(r"""history\.(?:pushState|replaceState)\([^)]*,\s*[`'"](?:/(?!aihotelconcierge(?:/|$)|/))""")),
+    ]
+    roots = (
+        pathlib.Path("app"),
+        pathlib.Path("frontend/client-portal/src"),
+        pathlib.Path("frontend/ops-portal/src"),
+        pathlib.Path("frontend/admin-portal/src"),
+    )
+    offenders: list[str] = []
+    for root in roots:
+        for file_path in sorted(root.rglob("*")):
+            if not file_path.is_file() or file_path.suffix not in (".py", ".ts", ".tsx", ".js", ".jsx"):
+                continue
+            if any(part in ("static", "__pycache__", "__tests__") for part in file_path.parts):
+                continue
+            txt = file_path.read_text(encoding="utf-8", errors="ignore")
+            for lineno, line in enumerate(txt.splitlines(), 1):
+                for label, rx in banned:
+                    if rx.search(line):
+                        offenders.append(f"{file_path}:{lineno} [{label}] {line.strip()[:120]}")
+    assert not offenders, "Found unguarded root subpath navigation/URLs:\n" + "\n".join(offenders)
 
 
 def test_new_deployment_files_have_zero_raw_emojis() -> None:

@@ -4154,8 +4154,11 @@ def build_hotel_landing_html(
         except Exception:
             pass
 
+        from app.settings import get_settings
+
         wa_text = urllib.parse.quote(f"Hello {prop_name} Concierge, I am checking availability for a suite.")
-        guest_qr_target = urllib.parse.quote(f"https://codetales.co/hotel/{prop_slug}/guest", safe="")
+        public_root = (get_settings().PUBLIC_BASE_URL or "https://codetales.co").rstrip("/")
+        guest_qr_target = urllib.parse.quote(f"{public_root}/hotel/{prop_slug}/guest", safe="")
         media_replacements = (
             ("https://khotels.ug/images/classic-room-images/classic-lake-suite-10-k-hotels-entebbe-uganda.webp", room_lake_img),
             ("https://khotels.ug/images/all-images/classic-twin-room-2-k-hotels-entebbe-uganda.webp", room_std_img),

@@ -14148,10 +14148,11 @@ async def create_walkin_stay_endpoint(body: WalkinCreateBody) -> dict[str, Any]:
         except Exception as exc:
             logger.warning("Walk-in booking voucher email skipped for %s: %s", walkin_ref, exc)
 
+        base_pfx = normalize_base_path(get_settings().APP_BASE_PATH)
         checkin_url = (
-            f"/hotel/guest?ref={walkin_ref}"
+            f"{base_pfx}/hotel/guest?ref={walkin_ref}"
             if resolved_prop_id == "prop_khotels_entebbe"
-            else f"/hotel/{prop_slug}/guest?property_id={resolved_prop_id}&ref={walkin_ref}"
+            else f"{base_pfx}/hotel/{prop_slug}/guest?property_id={resolved_prop_id}&ref={walkin_ref}"
         )
 
         return {
