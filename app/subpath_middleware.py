@@ -14,6 +14,7 @@ import json
 import re
 from collections.abc import Callable
 from typing import Any
+from urllib.parse import urlsplit
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -135,11 +136,23 @@ def rewrite_html_for_base_path(html: str, base_path: str) -> str:
     return rewritten
 
 
-def _rewrite_location_value(raw_loc: str, base_path: str) -> str:
+def _rewrite_location_value(raw_loc: str, base_path: str, request_host: str = "") -> str:
     if not raw_loc or not base_path:
         return raw_loc
-    if raw_loc.startswith(("//", "http://", "https://")):
+    if raw_loc.startswith("//"):
         return raw_loc
+    if raw_loc.startswith(("http://", "https://")):
+        parsed = urlsplit(raw_loc)
+        if not request_host or parsed.netloc.lower() != request_host.lower():
+            return raw_loc
+        path = parsed.path or "/"
+        if path != base_path and not path.startswith(base_path + "/"):
+            path = f"{base_path}{path}"
+        if parsed.query:
+            path = f"{path}?{parsed.query}"
+        if parsed.fragment:
+            path = f"{path}#{parsed.fragment}"
+        return path
     if not raw_loc.startswith("/"):
         return raw_loc
     if raw_loc == base_path or raw_loc.startswith(base_path + "/"):
@@ -165,6 +178,11 @@ class SubpathPrefixMiddleware:
             return
 
         new_scope: dict[str, Any] = dict(scope)
+        request_host = ""
+        for hk, hv in scope.get("headers") or []:
+            if hk.lower() == b"host":
+                request_host = hv.decode("latin-1").strip()
+                break
         path = new_scope.get("path") or "/"
         if path == base_path:
             new_scope["path"] = "/"
@@ -194,7 +212,9 @@ class SubpathPrefixMiddleware:
                     k_low = k.lower()
                     if k_low == b"location":
                         loc_str = v.decode("latin-1")
-                        loc_new = _rewrite_location_value(loc_str, base_path)
+                        loc_new = _rewrite_location_value(
+                            loc_str, base_path, request_host=request_host
+                        )
                         updated_headers.append((k, loc_new.encode("latin-1")))
                     else:
                         if k_low == b"content-type":

@@ -13,6 +13,7 @@ from app.db import _normalize_database_url, create_all_tables
 from app.fast_api_app import app
 from app.settings import Settings, get_settings
 from app.subpath_middleware import (
+    _rewrite_location_value,
     normalize_base_path,
     rewrite_html_for_base_path,
 )
@@ -122,6 +123,33 @@ async def test_subpath_middleware_routes_hub_hotels_safari_and_json_apis() -> No
             assert hz.json()["status"] == "ok"
     finally:
         settings.APP_BASE_PATH = prev_base_path
+
+
+def test_location_rewriter_handles_same_host_and_external_redirects() -> None:
+    """Verify Starlette same-host absolute redirects are converted to subpath paths while external URLs stay intact."""
+    host = "aihotelconcierge-api.onrender.com"
+    assert (
+        _rewrite_location_value(f"https://{host}/ops/", "/aihotelconcierge", request_host=host)
+        == "/aihotelconcierge/ops/"
+    )
+    assert (
+        _rewrite_location_value(
+            f"https://{host}/client/?outfitter=bigtensafaris#hero",
+            "/aihotelconcierge",
+            request_host=host,
+        )
+        == "/aihotelconcierge/client/?outfitter=bigtensafaris#hero"
+    )
+    assert (
+        _rewrite_location_value(
+            f"https://{host}/aihotelconcierge/admin/",
+            "/aihotelconcierge",
+            request_host=host,
+        )
+        == "/aihotelconcierge/admin/"
+    )
+    ext = "https://checkout.stripe.com/c/pay/cs_123"
+    assert _rewrite_location_value(ext, "/aihotelconcierge", request_host=host) == ext
 
 
 def test_new_deployment_files_have_zero_raw_emojis() -> None:
