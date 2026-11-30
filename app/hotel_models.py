@@ -132,7 +132,7 @@ class RoomTypeORM(Base):
     view_type: Mapped[str | None] = mapped_column(
         String(64), nullable=True
     )  # "City View", "Lake View", "Garden View"
-    description: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
     base_rate_usd: Mapped[float] = mapped_column(Float, nullable=False, default=180.0)
     price_single_usd: Mapped[float] = mapped_column(Float, nullable=False, default=180.0)
     price_double_usd: Mapped[float] = mapped_column(Float, nullable=False, default=180.0)
@@ -194,7 +194,7 @@ class HotelFacilityPackageORM(Base):
     daily_quota: Mapped[int | None] = mapped_column(Integer, nullable=True)
     allotment_label: Mapped[str | None] = mapped_column(String(120), nullable=True)
     linked_room_type_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
-    description: Mapped[str | None] = mapped_column(String(1500), nullable=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
     images_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     hotspots_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     components_json: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -478,7 +478,7 @@ class ApprovalRequestORM(Base):
         String(64), nullable=True
     )  # "approved", "countered", "declined"
     resolved_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    notes: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     closure_receipt_sent: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False
     )
@@ -515,7 +515,7 @@ class ScheduledActionORM(Base):
         String(128), unique=True, nullable=False
     )
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    last_error: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow
     )
@@ -645,8 +645,8 @@ class OtaBookingLogORM(Base):
     num_adults: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     num_children: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     payout_total_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
-    raw_email_subject: Mapped[str] = mapped_column(String(500), nullable=False)
-    raw_email_snippet: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    raw_email_subject: Mapped[str] = mapped_column(Text, nullable=False)
+    raw_email_snippet: Mapped[str | None] = mapped_column(Text, nullable=True)
     processing_status: Mapped[str] = mapped_column(
         String(32), nullable=False, default="created"
     )  # "created", "duplicate_ignored", "failed"
@@ -958,7 +958,7 @@ class GuestServiceRequestORM(Base):
         String(32), nullable=False, default="f_and_b"
     )  # "f_and_b" | "housekeeping" | "maintenance" | "transport" | "front_desk"
     request_title: Mapped[str] = mapped_column(String(255), nullable=False)
-    requested_items: Mapped[str] = mapped_column(String(1000), nullable=False)
+    requested_items: Mapped[str] = mapped_column(Text, nullable=False)
     item_available: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     alternative_offered: Mapped[str | None] = mapped_column(String(500), nullable=True)
     amount_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
@@ -1146,7 +1146,7 @@ class FlightArrivalTrackingORM(Base):
         String(64), nullable=False, default="+256 702 112233"
     )
     terminal_gate: Mapped[str] = mapped_column(String(32), nullable=False, default="EBB Terminal 1 Arrivals")
-    notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
@@ -1184,7 +1184,7 @@ class RoomHousekeepingStatusORM(Base):
     assigned_attendant_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
     inspected_by_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
     last_cleaned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
     )
@@ -1216,7 +1216,7 @@ class FolioChargeRecordORM(Base):
     department: Mapped[str] = mapped_column(
         String(32), nullable=False, default="f_and_b"
     )  # "accommodation", "f_and_b", "spa", "transport", "conference", "laundry", "mini_bar"
-    description: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
     amount_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     amount_ugx: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     exchange_rate: Mapped[float] = mapped_column(Float, nullable=False, default=3750.0)
@@ -1436,7 +1436,7 @@ class HotelStkPushTransactionORM(Base):
     guest_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     channel: Mapped[str] = mapped_column(String(32), nullable=False, default="guest_checkout")  # "guest_checkout" | "ops_desk"
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending_pin")  # "pending_pin" | "completed" | "failed" | "cancelled"
-    prompt_message: Mapped[str] = mapped_column(String(512), nullable=False)
+    prompt_message: Mapped[str] = mapped_column(Text, nullable=False)
     cashier_staff_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     cashier_pin_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     pos_bank: Mapped[str | None] = mapped_column(String(32), nullable=True)  # "absa" | "equity"
@@ -1444,5 +1444,5 @@ class HotelStkPushTransactionORM(Base):
     slip_reference: Mapped[str | None] = mapped_column(String(128), nullable=True)
     initiated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    error_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    error_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 

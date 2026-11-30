@@ -165,7 +165,13 @@ async def ensure_facility_seed(session: Any, prop_id: str) -> None:
         for row in existing_rows:
             if row.code not in by_code or not row.images_json:
                 continue
-            if use_unsplash and "khotels.ug" in row.images_json:
+            if (
+                "rooftop-k-hotels-entebbe-uganda-12.webp" in row.images_json
+                or "rooftop-k-hotels-entebbe-uganda-7.webp" in row.images_json
+            ):
+                row.images_json = json.dumps(by_code[row.code])
+                dirty = True
+            elif use_unsplash and "khotels.ug" in row.images_json:
                 row.images_json = json.dumps(by_code[row.code])
                 dirty = True
             elif not use_unsplash and "images.unsplash.com" in row.images_json:

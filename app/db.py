@@ -22,6 +22,7 @@ concurrency on `save()`.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import uuid
@@ -230,6 +231,7 @@ async def create_all_tables(database_url: str | None = None) -> None:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         await conn.run_sync(_add_missing_columns)
+        await conn.run_sync(_widen_postgres_text_columns)
         await conn.run_sync(_create_additive_indexes)
     await _backfill_country_columns(engine)
     await _backfill_itinerary_columns(engine)
@@ -380,6 +382,39 @@ def _add_missing_columns(conn) -> None:
         if column_name in existing_columns:
             continue
         conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {ddl_type}"))
+
+
+_POSTGRES_TEXT_WIDENINGS: tuple[tuple[str, str], ...] = (
+    ("hotel_room_types", "description"),
+    ("hotel_facility_packages", "description"),
+    ("hotel_approval_requests", "notes"),
+    ("hotel_scheduled_actions", "last_error"),
+    ("hotel_ota_booking_logs", "raw_email_subject"),
+    ("hotel_ota_booking_logs", "raw_email_snippet"),
+    ("hotel_guest_service_requests", "requested_items"),
+    ("hotel_flight_arrival_tracking", "notes"),
+    ("hotel_room_housekeeping_status", "notes"),
+    ("hotel_folio_charges", "description"),
+    ("hotel_stk_push_transactions", "prompt_message"),
+    ("hotel_stk_push_transactions", "error_reason"),
+)
+
+
+def _widen_postgres_text_columns(conn) -> None:
+    """Widen legacy VARCHAR(N) columns on PostgreSQL to unbounded TEXT (idempotent)."""
+    if conn.dialect.name != "postgresql":
+        return
+    inspector = sa_inspect(conn)
+    existing_tables = set(inspector.get_table_names())
+    for table_name, column_name in _POSTGRES_TEXT_WIDENINGS:
+        if table_name not in existing_tables:
+            continue
+        cols_by_name = {col["name"]: col for col in inspector.get_columns(table_name)}
+        col = cols_by_name.get(column_name)
+        if col is None:
+            continue
+        if getattr(col.get("type"), "length", None) is not None:
+            conn.execute(text(f"ALTER TABLE {table_name} ALTER COLUMN {column_name} TYPE TEXT"))
 
 
 def _create_additive_indexes(conn) -> None:
@@ -984,6 +1019,204 @@ async def seed_structured_map_examples(session: AsyncSession, company_id: str) -
             vocabulary_version="2026-08-01",
         ))
         inserted += 1
+    if inserted:
+        await session.commit()
+    return inserted
+
+
+_CURATED_LODGE_HERO_OVERRIDES: dict[str, str] = {
+    "lm-public-campsite": "/client/landing/zebra-plains-800.webp",
+    "serengeti-public-campsite": "/client/landing/migration-crossing-800.webp",
+    "ngorongoro-simba-campsite": "/client/landing/summit-clouds-800.webp",
+    "tarangire-safari-lodge": "/client/landing/desert-elephants-800.webp",
+    "ngorongoro-serena": "/client/landing/crater-lake-800.webp",
+    "serengeti-serena": "/client/landing/cheetah-family-800.webp",
+    "manyara-tree-lodge": "/client/landing/uganda-poster-800.webp",
+    "tarangire-treetops": "/client/landing/desert-elephants-800.webp",
+    "ngorongoro-crater-lodge": "/client/landing/summit-clouds-800.webp",
+    "singita-sasakwa": "/client/landing/balloon-canopy-800.webp",
+    "arusha-coffee-lodge": "/client/landing/crater-lake-800.webp",
+    "highlands-ngorongoro": "/client/landing/summit-clouds-800.webp",
+    "four-seasons-serengeti": "/client/landing/lion-pride-800.webp",
+    "sayari-camp-mara": "/client/landing/balloon-sky-800.webp",
+    "naivasha-sopa": "/client/landing/jinja-nile-calm-kayak-800.webp",
+    "mara-serena": "/client/landing/lion-pride-800.webp",
+    "mara-angama": "/client/landing/balloon-canopy-800.webp",
+    "amboseli-tortilis": "/client/landing/desert-elephants-800.webp",
+    "mburo-eagle-nest": "/client/landing/lodge-mihingo-kopje-800.webp",
+    "mweya-safari-lodge": "/client/landing/kazinga-hippos-800.webp",
+    "bwindi-gorilla-safari-lodge": "/client/landing/lodge-bwindi-forest-villa-800.webp",
+    "birdnest-resort-bunyonyi": "/client/landing/lake-bunyonyi-800.webp",
+    "bisate-lodge": "/client/landing/volcanoes-virunga-bisate-800.webp",
+    "zanzibar-white-sand-villa": "/client/landing/zanzibar-beach-800.webp",
+    "lodge-explorers-river-camp": "/client/landing/jinja-bujagali-camp-800.webp",
+    "lodge-the-haven-jinja": "/client/landing/jinja-bungee-gorge-800.webp",
+    "lodge-wildwaters-island": "/client/landing/jinja-source-nile-boat-800.webp",
+    "rwenzori-nyakalengija": "/client/landing/rwenzori-trail-sun-800.webp",
+    "rwenzori-nyabitaba-hut": "/client/landing/rwenzori-boardwalk-800.webp",
+    "rwenzori-john-matte-hut": "/client/landing/rwenzori-giant-lobelia-800.webp",
+    "rwenzori-bujuku-hut": "/client/landing/rwenzori-lake-800.webp",
+    "rwenzori-elena-hut": "/client/landing/rwenzori-glacier-800.webp",
+    "elgon-mbale-gateway": "/client/landing/mbale-wanale-ridge-800.webp",
+    "elgon-sipi-falls-lodge": "/client/landing/elgon-sipi-lodge-800.webp",
+    "elgon-kapkwai-camp": "/client/landing/uganda-poster-800.webp",
+    "elgon-mude-cave-camp": "/client/landing/summit-group-800.webp",
+}
+
+_CURATED_POI_HERO_OVERRIDES: dict[str, str] = {
+    "map-example-lion-pride": "/client/landing/lion-pride-800.webp",
+    "map-example-elephant-herd": "/client/landing/desert-elephants-800.webp",
+    "map-example-migration-corridor": "/client/landing/migration-crossing-800.webp",
+    "poi-seronera-balloon": "/client/landing/balloon-canopy-800.webp",
+    "poi-mara-river-crossing-4": "/client/landing/migration-crossing-800.webp",
+    "poi-ngorongoro-caldera-floor": "/client/landing/crater-lake-800.webp",
+    "poi-tarangire-baobab-river": "/client/landing/desert-elephants-800.webp",
+    "poi-manyara-groundwater": "/client/landing/zebra-plains-800.webp",
+    "poi-zanzibar-mnemba-atoll": "/client/landing/zanzibar-beach-800.webp",
+    "poi-masai-mara-talek": "/client/landing/cheetah-family-800.webp",
+    "poi-amboseli-kilimanjaro-marsh": "/client/landing/desert-elephants-800.webp",
+    "poi-naivasha-crescent": "/client/landing/zebra-plains-800.webp",
+    "poi-volcanoes-kinigi": "/client/landing/volcanoes-virunga-bisate-800.webp",
+    "poi-mburo-kopjes": "/client/landing/lodge-mihingo-kopje-800.webp",
+    "poi-kazinga-hippos": "/client/landing/kazinga-hippos-800.webp",
+    "poi-bwindi-rushaga-gorillas": "/client/landing/gorilla-silverback-800.webp",
+    "poi-bunyonyi-cranes": "/client/landing/lake-bunyonyi-800.webp",
+    "poi-nile-itanda-bad-place": "/client/landing/jinja-itanda-falls-800.webp",
+    "poi-nile-overtime-rapid": "/client/landing/nile-rafting-800.webp",
+    "poi-rwenzori-bigo-bog": "/client/landing/rwenzori-giant-lobelia-800.webp",
+    "poi-rwenzori-margherita-peak": "/client/landing/rwenzori-glacier-800.webp",
+    "poi-elgon-sipi-falls": "/client/landing/sipi-falls-cascade-800.webp",
+    "poi-elgon-wagagai-peak": "/client/landing/summit-group-800.webp",
+}
+
+
+def _curated_media_id(prefix: str, entity_id: str) -> str:
+    raw = f"media_seed_{prefix}_{entity_id}"
+    if len(raw) <= 64:
+        return raw
+    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12]
+    return f"media_seed_{prefix}_{entity_id[:36]}_{digest}"[:64]
+
+
+async def ensure_curated_catalogue_media(session: AsyncSession, company_id: str) -> int:
+    """Seed curated hero `MediaAssetORM` rows for packages, lodges, and POIs lacking any media.
+
+    Respects soft-deleted assets (checks all rows regardless of `is_active`) so
+    intentional operator deletions are never resurrected on restart.
+    """
+    from app.tools.safari_media import curated_lodge_photo_url, curated_package_photo_url
+
+    existing_rows = (
+        await session.execute(
+            select(MediaAssetORM.entity_type, MediaAssetORM.entity_id).where(
+                MediaAssetORM.entity_type.in_(("package", "lodge", "point_of_interest")),
+            )
+        )
+    ).all()
+    existing_pairs = {(etype, eid) for etype, eid in existing_rows}
+
+    inserted = 0
+
+    packages = (
+        await session.execute(select(TourPackageORM).where(TourPackageORM.company_id == company_id))
+    ).scalars().all()
+    for pkg in packages:
+        if ("package", pkg.id) in existing_pairs:
+            continue
+        media_id = _curated_media_id("pkg", pkg.id)
+        if await session.get(MediaAssetORM, media_id) is not None:
+            continue
+        hero_url = curated_package_photo_url(
+            package_id=pkg.id,
+            name=pkg.name,
+            parks=list(pkg.parks or []),
+            country=pkg.country or "",
+        )
+        session.add(
+            MediaAssetORM(
+                id=media_id,
+                company_id=company_id,
+                entity_type="package",
+                entity_id=pkg.id,
+                asset_kind="hero",
+                usage="package_hero",
+                storage_url=hero_url,
+                alt_text=pkg.name,
+                sort_order=0,
+                is_active=True,
+            )
+        )
+        existing_pairs.add(("package", pkg.id))
+        inserted += 1
+
+    lodges = (
+        await session.execute(select(LodgeORM).where(LodgeORM.company_id == company_id))
+    ).scalars().all()
+    for idx, lodge in enumerate(lodges):
+        if ("lodge", lodge.id) in existing_pairs:
+            continue
+        media_id = _curated_media_id("lodge", lodge.id)
+        if await session.get(MediaAssetORM, media_id) is not None:
+            continue
+        hero_url = _CURATED_LODGE_HERO_OVERRIDES.get(lodge.id) or curated_lodge_photo_url(
+            lodge.name,
+            lodge.park or "",
+            index=idx,
+        )
+        session.add(
+            MediaAssetORM(
+                id=media_id,
+                company_id=company_id,
+                entity_type="lodge",
+                entity_id=lodge.id,
+                asset_kind="hero",
+                usage="lodge_hero",
+                storage_url=hero_url,
+                alt_text=lodge.name,
+                sort_order=0,
+                is_active=True,
+            )
+        )
+        existing_pairs.add(("lodge", lodge.id))
+        inserted += 1
+
+    pois = (
+        await session.execute(select(PointOfInterestORM).where(PointOfInterestORM.company_id == company_id))
+    ).scalars().all()
+    for poi in pois:
+        if ("point_of_interest", poi.id) in existing_pairs:
+            continue
+        media_id = _curated_media_id("poi", poi.id)
+        if await session.get(MediaAssetORM, media_id) is not None:
+            continue
+        haystack = f"{poi.id} {poi.name} {poi.park or ''}".lower()
+        hero_url = _CURATED_POI_HERO_OVERRIDES.get(poi.id)
+        if not hero_url:
+            if "bwindi" in haystack or "gorilla" in haystack:
+                hero_url = "/client/landing/gorilla-silverback-800.webp"
+            elif "entebbe" in haystack or "victoria" in haystack or "kampala" in haystack:
+                hero_url = "/client/landing/lake-bunyonyi-800.webp"
+            elif "serengeti" in haystack or "lion" in haystack:
+                hero_url = "/client/landing/lion-pride-800.webp"
+            else:
+                hero_url = curated_package_photo_url(name=poi.name, parks=[poi.park or ""])
+        session.add(
+            MediaAssetORM(
+                id=media_id,
+                company_id=company_id,
+                entity_type="point_of_interest",
+                entity_id=poi.id,
+                asset_kind="hero",
+                usage="poi_primary",
+                storage_url=hero_url,
+                alt_text=poi.name,
+                sort_order=0,
+                is_active=True,
+            )
+        )
+        existing_pairs.add(("point_of_interest", poi.id))
+        inserted += 1
+
     if inserted:
         await session.commit()
     return inserted
@@ -1733,6 +1966,7 @@ class CaseRepository:
 __all__ = [
     "CaseRepository",
     "create_all_tables",
+    "ensure_curated_catalogue_media",
     "ensure_default_company",
     "ephemeral_session_scope",
     "get_engine",

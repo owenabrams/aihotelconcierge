@@ -16250,7 +16250,15 @@ def render_hotel_guest_page(property_id: str = "prop_khotels_entebbe") -> str:
             require_registration_card: true,
           }})
         }});
-        const data = await res.json();
+        const rawBody = await res.text();
+        let data = {{}};
+        if (rawBody) {{
+          try {{
+            data = JSON.parse(rawBody);
+          }} catch (_parseErr) {{
+            data = {{ detail: `Server returned an unexpected response (HTTP ${{res.status}}). Please retry in a moment.` }};
+          }}
+        }}
         if (!res.ok) {{
           throw new Error(data.detail || 'Could not confirm digital check-in');
         }}

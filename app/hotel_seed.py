@@ -673,6 +673,21 @@ async def ensure_hotel_seed_data(
             try:
                 parsed_seas = json.loads(existing_rt.seasonal_rates_json)
                 if isinstance(parsed_seas, dict) and parsed_seas.get("_admin_customized"):
+                    if existing_rt.images_json and (
+                        "rooftop-k-hotels-entebbe-uganda-12.webp" in existing_rt.images_json
+                        or "rooftop-k-hotels-entebbe-uganda-7.webp" in existing_rt.images_json
+                    ):
+                        existing_rt.images_json = (
+                            existing_rt.images_json
+                            .replace(
+                                "https://khotels.ug/images/all-images/rooftop-k-hotels-entebbe-uganda-12.webp",
+                                "https://images.unsplash.com/photo-1540541338287-41700207dee6?auto=format&fit=crop&w=1200&q=80",
+                            )
+                            .replace(
+                                "https://khotels.ug/images/all-images/rooftop-k-hotels-entebbe-uganda-7.webp",
+                                "https://khotels.ug/images/all-images/lakeview-image.webp",
+                            )
+                        )
                     continue
             except Exception:
                 pass

@@ -242,6 +242,7 @@ from app.checklist import checklist_progress
 from app.db import (
     CaseRepository,
     create_all_tables,
+    ensure_curated_catalogue_media,
     ensure_default_company,
     ensure_canonical_package_itineraries,
     get_session_factory,
@@ -541,10 +542,6 @@ async def _lifespan(app: FastAPI):
         ensured_itineraries = await ensure_canonical_package_itineraries(session)
         if ensured_itineraries:
             logger.info("Ensured canonical itineraries for %d packages", ensured_itineraries)
-        # Load the active DB-backed discovery projection. It deliberately
-        # includes preliminary packages, while proposal creation separately
-        # enforces published, authored itineraries.
-        await refresh_db_catalogue(default_company.id, session)
         # Seed every active company's editable campfire prompt schedule (once,
         # if it has zero rows) so an existing deployment's admins get the
         # current 5 hardcoded prompts as their starting editable set instead
@@ -558,9 +555,13 @@ async def _lifespan(app: FastAPI):
             await seed_campfire_prompt_definitions_for_company(session, company_id)
             await seed_company_faq_for_company(session, company_id)
             await seed_structured_map_examples(session, company_id)
+            await ensure_curated_catalogue_media(session, company_id)
             await seed_website_landing_for_company(session, company_id)
             from app.hotel_seed import ensure_hotel_seed_data
             await ensure_hotel_seed_data(session, company_id)
+        # Load the active DB-backed discovery projection after curated media
+        # is ensured so package and lodge hero URLs populate immediately.
+        await refresh_db_catalogue(default_company.id, session)
     app.state.services = AppServices()
     # Durable memoir worker delivery: use Cloud Tasks when configured, otherwise
     # the fail-closed DB-claim polling fallback (unchanged local/test behavior).
@@ -12787,14 +12788,19 @@ async def submit_guest_checkin_endpoint(
                 logger.warning("Best-effort room stamp skipped during digital check-in for %s: %s", stay.ota_confirmation_no, stamp_err)
         # Preserve in-house status if already physically checked_in; otherwise validate state progression
         target_status = "checked_in" if curr_status == "checked_in" else "pre_arrival_checked_in"
-        await HotelDomainService.transition_stay_status(
-            session=session,
-            property_id=stay.property_id,
-            stay_ref_or_id=stay.id,
-            target_status=target_status,
-            actor="client:digital_checkin",
-            reason="Guest submitted digital pre-arrival check-in",
-        )
+        try:
+            await HotelDomainService.transition_stay_status(
+                session=session,
+                property_id=stay.property_id,
+                stay_ref_or_id=stay.id,
+                target_status=target_status,
+                actor="client:digital_checkin",
+                reason="Guest submitted digital pre-arrival check-in",
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
         await session.commit()
 
         email_dispatched = False
@@ -20967,6 +20973,7 @@ async def admin_create_company(
             await seed_campfire_prompt_definitions_for_company(session, company.id)
             await seed_company_faq_for_company(session, company.id)
             await seed_structured_map_examples(session, company.id)
+            await ensure_curated_catalogue_media(session, company.id)
             await seed_website_landing_for_company(session, company.id)
         except IntegrityError as exc:
             raise HTTPException(
