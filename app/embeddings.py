@@ -13,8 +13,9 @@
 # limitations under the License.
 """Embedding generation and semantic search for post-trip memories.
 
-Uses Vertex AI text-embedding-004 for 768-dim embeddings. Falls back gracefully
-on SQLite (log warning, return empty results for search).
+Uses Google GenAI SDK (`google.genai.Client`) with `gemini-embedding-001`
+(768-dim output via `output_dimensionality`) for semantic embeddings. Falls
+back gracefully when credentials are unavailable or on SQLite.
 """
 
 from __future__ import annotations
@@ -22,51 +23,60 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+import os
 from collections.abc import Sequence
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-# try importing vertexai — it may not be available in all environments
-try:
-    from vertexai.language_models import TextEmbeddingInput, TextEmbeddingModel
-
-    _HAS_VERTEX = True
-except ImportError:
-    _HAS_VERTEX = False
-
 from app.db import CaseRepository
+from app.settings import get_settings
 from app.state_schema import CaseEmbeddingORM, SafariCase, _new_id, _utcnow
 
 logger = logging.getLogger(__name__)
 
-EMBEDDING_MODEL = "text-embedding-004"
+EMBEDDING_MODEL = "gemini-embedding-001"
 EMBEDDING_DIM = 768
 CHUNK_MAX_CHARS = 1000
 CHUNK_OVERLAP = 100
 EMBED_BATCH_SIZE = 50
 
 
+def _has_genai_credentials() -> bool:
+    """Return True when Vertex AI ADC/runtime or a Gemini API key is configured."""
+    settings = get_settings()
+    adc_path = (
+        os.getenv("GOOGLE_APPLICATION_CREDENTIALS")
+        or settings.GOOGLE_APPLICATION_CREDENTIALS
+        or ""
+    )
+    adc_exists = bool(adc_path and os.path.exists(adc_path))
+    vertex_ready = bool(
+        settings.GOOGLE_GENAI_USE_VERTEXAI
+        and settings.GOOGLE_CLOUD_PROJECT
+        and (adc_exists or os.getenv("K_SERVICE"))
+    )
+    api_key_ready = bool(
+        settings.GOOGLE_API_KEY or os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
+    )
+    return vertex_ready or api_key_ready
+
+
 def get_embedding_client():
-    """Return a TextEmbeddingModel or None if Vertex AI is unavailable.
+    """Return a `google.genai.Client` or None if GenAI/Vertex credentials are unavailable.
 
     "Unavailable" covers both the SDK being absent and no usable GCP
-    credentials/project being configured (e.g. the local SQLite/test
-    environment), so callers degrade to zero-vector fallbacks instead of
-    crashing. Mirrors the offline-safe probe in ``app.agent_engine_app``.
+    credentials/project being configured (e.g. local SQLite/test runs),
+    so callers degrade to zero-vector fallbacks instead of crashing.
     """
-    if not _HAS_VERTEX:
-        logger.warning("Vertex AI not available — embeddings disabled")
+    if not _has_genai_credentials():
+        logger.warning("GenAI/Vertex AI credentials unavailable — embeddings disabled")
         return None
-    from google.cloud.aiplatform import initializer
-
     try:
-        # Probing the project property triggers google.auth.default(); if no
-        # credentials/project are configured it raises before we construct a
-        # model that could never call the API anyway.
-        initializer.global_config.project
-        return TextEmbeddingModel.from_pretrained(EMBEDDING_MODEL)
+        from google import genai  # noqa: PLC0415
+
+        return genai.Client()
     except Exception:
-        logger.warning("Vertex AI credentials unavailable — embeddings disabled")
+        logger.warning("Could not initialize google.genai.Client — embeddings disabled")
         return None
 
 
@@ -151,13 +161,23 @@ async def embed_batch(texts: list[str]) -> list[list[float]]:
         vectors: list[list[float]] = []
         for start in range(0, len(texts), EMBED_BATCH_SIZE):
             batch = texts[start : start + EMBED_BATCH_SIZE]
-            results = await asyncio.to_thread(
-                client.get_embeddings, [TextEmbeddingInput(t) for t in batch]
-            )
+            if hasattr(client, "models"):
+                from google.genai import types  # noqa: PLC0415
+
+                response = await asyncio.to_thread(
+                    client.models.embed_content,
+                    model=EMBEDDING_MODEL,
+                    contents=batch,
+                    config=types.EmbedContentConfig(output_dimensionality=EMBEDDING_DIM),
+                )
+                results = response.embeddings or []
+            else:
+                # Backward-compatible test/mock duck-typing for legacy `.get_embeddings`
+                results = await asyncio.to_thread(client.get_embeddings, batch)
             vectors.extend(list(r.values) for r in results)
         return vectors
     except Exception:
-        logger.exception("embed_batch: Vertex AI call failed — returning zero vectors")
+        logger.exception("embed_batch: GenAI/Vertex call failed — returning zero vectors")
         return [[0.0] * EMBEDDING_DIM for _ in texts]
 
 

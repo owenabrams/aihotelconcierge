@@ -17612,6 +17612,7 @@ async def ai_and_pipeline_readiness_endpoint(
     import os
     from app.admin_repo import AdminRepository
     from app.agent_models import get_effective_fast_model_id, get_effective_reasoning_model_id
+    from app.embeddings import EMBEDDING_DIM, EMBEDDING_MODEL, embed_text
     from app.hotel_models import PropertyORM
     from app.safari_coordinator.agent import root_agent
 
@@ -17642,10 +17643,26 @@ async def ai_and_pipeline_readiness_endpoint(
             dec = await clf.classify("Do you have a room available this Friday?", context={"probe": True})
             live_probe_result["classifier_evaluator"] = dec.evaluator
             live_probe_result["classifier_latency_ms"] = round(dec.latency_ms, 1)
-            live_probe_result["network_egress_ok"] = dec.evaluator in ("jev_systemone", "gemini_fast")
+            live_probe_result["network_egress_ok"] = dec.evaluator in (
+                "jev_systemone",
+                "sage2_levanto",
+                "gemini_fast",
+            )
         except Exception as exc:
             live_probe_result["network_egress_ok"] = False
             live_probe_result["error"] = str(exc)
+
+        try:
+            vec = await embed_text("Bwindi gorilla safari memory")
+            live_probe_result["embeddings_model"] = EMBEDDING_MODEL
+            live_probe_result["embeddings_dim"] = len(vec)
+            live_probe_result["embeddings_ok"] = (
+                len(vec) == EMBEDDING_DIM and any(abs(x) > 1e-9 for x in vec)
+            )
+        except Exception as exc:
+            live_probe_result["embeddings_model"] = EMBEDDING_MODEL
+            live_probe_result["embeddings_ok"] = False
+            live_probe_result["embeddings_error"] = str(exc)
 
     overall_ready = (vertex_configured or api_key_configured) and len(sub_agent_names) >= 6 and len(active_props) >= 1
     return {
@@ -17657,6 +17674,7 @@ async def ai_and_pipeline_readiness_endpoint(
             "credentials_ready": vertex_configured or api_key_configured,
             "agent_model_fast": fast_model_id,
             "agent_model_reasoning": reasoning_model_id,
+            "embeddings_model": EMBEDDING_MODEL,
             "jev_coprocessor_configured": jev_configured,
         },
         "safari_agents": {
