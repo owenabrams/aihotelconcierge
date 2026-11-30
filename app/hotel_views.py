@@ -18805,7 +18805,7 @@ def render_hotel_checkout_page(
       return fallbackVal;
     }};
 
-    const targetRef = getParam('ref', getParam('stay_ref', '{display_ref}'));
+    let targetRef = getParam('ref', getParam('stay_ref', '{display_ref}'));
     let selectedRoomId = getParam('room_id', '');
     let selectedRoomCode = getParam('room_code', '{sel_room_code}');
     let selectedRoomName = getParam('room_name', '{sel_room_name}');
@@ -18935,7 +18935,8 @@ def render_hotel_checkout_page(
         total: totalStay.toFixed(2),
         deposit: depositAmt.toFixed(2)
       }});
-      return `/hotel/guest?${{qs.toString()}}`;
+      const rel = `/hotel/${{PROP_SLUG}}/guest?${{qs.toString()}}`;
+      return window.__prefixAppPath ? window.__prefixAppPath(rel) : rel;
     }}
 
     function syncCheckoutDisplayState() {{

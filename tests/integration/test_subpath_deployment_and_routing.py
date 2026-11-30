@@ -117,6 +117,12 @@ async def test_subpath_middleware_routes_hub_hotels_safari_and_json_apis() -> No
                     assert 'href="/aihotelconcierge/docs"' in r.text
                     assert 'href="/docs"' not in r.text
 
+            chk = await client.get("/aihotelconcierge/hotel/khotels/checkout")
+            assert chk.status_code == 200
+            assert "let targetRef =" in chk.text
+            assert "const targetRef =" not in chk.text
+            assert "window.__prefixAppPath(rel)" in chk.text
+
             # 4. JSON APIs stay pure JSON without HTML injection
             api_res = await client.get("/aihotelconcierge/api/properties/prop_khotels_entebbe/landing")
             assert api_res.status_code == 200
