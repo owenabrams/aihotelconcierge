@@ -88,6 +88,7 @@ import html
 import json
 import logging
 import math
+import mimetypes
 import os
 import re
 import statistics
@@ -426,6 +427,20 @@ from app.website_schema import (
 from app.website_service import WebsiteService, content_etag
 
 logger = logging.getLogger(__name__)
+
+# Minimal slim container images (e.g., python:3.11-slim) often lack /etc/mime.types entries
+# for modern web images, fonts, and 3D assets; register them explicitly before mounts.
+for _mime_type, _mime_ext in (
+    ("image/webp", ".webp"),
+    ("image/avif", ".avif"),
+    ("image/svg+xml", ".svg"),
+    ("font/woff2", ".woff2"),
+    ("font/woff", ".woff"),
+    ("model/gltf-binary", ".glb"),
+    ("model/gltf+json", ".gltf"),
+    ("application/manifest+json", ".webmanifest"),
+):
+    mimetypes.add_type(_mime_type, _mime_ext)
 
 _STATIC_ROOT = Path(__file__).resolve().parent / "static"
 

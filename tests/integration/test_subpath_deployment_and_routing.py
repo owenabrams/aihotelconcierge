@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import mimetypes
 import pathlib
 import re
 
@@ -14,6 +15,7 @@ from app.fast_api_app import app
 from app.settings import Settings, get_settings
 from app.subpath_middleware import (
     _rewrite_location_value,
+    build_client_subpath_shim,
     normalize_base_path,
     rewrite_html_for_base_path,
 )
@@ -111,6 +113,9 @@ async def test_subpath_middleware_routes_hub_hotels_safari_and_json_apis() -> No
                 assert r.status_code == 200, path
                 assert 'var BP="/aihotelconcierge"' in r.text
                 assert not RAW_EMOJI_PATTERN.search(r.text)
+                if path == "/aihotelconcierge/hotel":
+                    assert 'href="/aihotelconcierge/docs"' in r.text
+                    assert 'href="/docs"' not in r.text
 
             # 4. JSON APIs stay pure JSON without HTML injection
             api_res = await client.get("/aihotelconcierge/api/properties/prop_khotels_entebbe/landing")
@@ -150,6 +155,23 @@ def test_location_rewriter_handles_same_host_and_external_redirects() -> None:
     )
     ext = "https://checkout.stripe.com/c/pay/cs_123"
     assert _rewrite_location_value(ext, "/aihotelconcierge", request_host=host) == ext
+
+
+def test_mime_types_and_dom_media_shim_registered() -> None:
+    """Verify web image/3D MIME types and runtime DOM src/srcset rewriting hooks are present."""
+    assert mimetypes.guess_type("hero.webp")[0] == "image/webp"
+    assert mimetypes.guess_type("safari.glb")[0] == "model/gltf-binary"
+
+    shim = build_client_subpath_shim("/aihotelconcierge")
+    for token in (
+        "pfxSrcset",
+        "HTMLImageElement",
+        "HTMLSourceElement",
+        "setAttribute",
+        "MutationObserver",
+        "docs",
+    ):
+        assert token in shim, f"Missing {token} in client subpath shim"
 
 
 def test_new_deployment_files_have_zero_raw_emojis() -> None:

@@ -6584,7 +6584,8 @@ Special request: Late night airport shuttle pickup from Entebbe Airport</textare
     async function openOtaBridgeSetupModal() {{
       const box = document.getElementById('otaWebhookUrlBox');
       if (box) {{
-        box.value = `${{window.location.origin}}/api/properties/${{PROP_SLUG}}/webhooks/resend/inbound`;
+        const defaultWebhookPath = `/api/properties/${{PROP_SLUG}}/webhooks/resend/inbound`;
+        box.value = `${{window.location.origin}}${{window.__prefixAppPath ? window.__prefixAppPath(defaultWebhookPath) : defaultWebhookPath}}`;
       }}
       document.getElementById('otaBridgeSetupModal').classList.remove('hidden');
       try {{
@@ -6603,7 +6604,7 @@ Special request: Late night airport shuttle pickup from Entebbe Airport</textare
             document.getElementById('cfgResendTestTo').value = cfg.gm_escalation_email || '';
           }}
           if (box && cfg.property_webhook_path) {{
-            box.value = `${{window.location.origin}}${{cfg.property_webhook_path}}`;
+            box.value = `${{window.location.origin}}${{window.__prefixAppPath ? window.__prefixAppPath(cfg.property_webhook_path) : cfg.property_webhook_path}}`;
           }}
           const rBadge = document.getElementById('otaResendStatusBadge');
           if (rBadge) {{
@@ -14889,7 +14890,8 @@ def render_hotel_guest_page(property_id: str = "prop_khotels_entebbe") -> str:
         qs.set('subtotal', b.payout_total_usd.toFixed(2));
         qs.set('deposit', (Math.round(b.payout_total_usd * 0.3 * 100) / 100).toFixed(2));
       }}
-      window.location.href = `/hotel/checkout?${{qs.toString()}}`;
+      const checkoutPath = `/hotel/checkout?${{qs.toString()}}`;
+      window.location.href = window.__prefixAppPath ? window.__prefixAppPath(checkoutPath) : checkoutPath;
     }}
 
     function getRemainingDirectStayBalance(bookingObj) {{
@@ -15732,7 +15734,8 @@ def render_hotel_guest_page(property_id: str = "prop_khotels_entebbe") -> str:
       // Auto-route to dedicated checkout if deposit payment is requested without prior confirmation
       if (hasDepositIntent && !isConfirmed) {{
         const depVal = params.get('deposit') || params.get('amount') || '';
-        window.location.href = `/hotel/${{PROP_SLUG}}/checkout?ref=${{encodeURIComponent(ref)}}&deposit=${{encodeURIComponent(depVal)}}`;
+        const depCheckoutPath = `/hotel/${{PROP_SLUG}}/checkout?ref=${{encodeURIComponent(ref)}}&deposit=${{encodeURIComponent(depVal)}}`;
+        window.location.href = window.__prefixAppPath ? window.__prefixAppPath(depCheckoutPath) : depCheckoutPath;
         return;
       }}
 
@@ -15817,7 +15820,10 @@ def render_hotel_guest_page(property_id: str = "prop_khotels_entebbe") -> str:
         if (currentBookingRef) {{
           try {{ localStorage.setItem(`last_stay_ref_${{PROP_ID}}`, currentBookingRef); }} catch (_e) {{}}
         }}
-        window._activeGuestResumeUrl = booking.resume_url || `${{window.location.origin}}/hotel/${{PROP_SLUG}}/guest?ref=${{encodeURIComponent(currentBookingRef || ref)}}`;
+        const fallbackGuestPath = `/hotel/${{PROP_SLUG}}/guest?ref=${{encodeURIComponent(currentBookingRef || ref)}}`;
+        window._activeGuestResumeUrl = (booking.resume_url
+          ? (window.__prefixAppPath ? window.__prefixAppPath(booking.resume_url) : booking.resume_url)
+          : `${{window.location.origin}}${{window.__prefixAppPath ? window.__prefixAppPath(fallbackGuestPath) : fallbackGuestPath}}`);
         const copyBtn = document.getElementById('guestCopyStayLinkBtn');
         if (copyBtn && currentBookingRef) copyBtn.classList.remove('hidden');
 
@@ -17659,12 +17665,16 @@ def render_hotel_walkin_page(property_id: str = "prop_khotels_entebbe") -> str:
         
         document.getElementById('generatedRef').textContent = data.ota_confirmation_no;
         document.getElementById('generatedGuest').textContent = data.guest_name;
-        document.getElementById('guestLinkBtn').href = data.checkin_url;
+        const guestCheckinHref = window.__prefixAppPath ? window.__prefixAppPath(data.checkin_url) : data.checkin_url;
+        document.getElementById('guestLinkBtn').href = guestCheckinHref;
 
         // Render QR Code using standard QR service
-        const targetUrl = window.location.origin + data.checkin_url;
+        const targetUrl = (guestCheckinHref && guestCheckinHref.startsWith('http')) ? guestCheckinHref : (window.location.origin + guestCheckinHref);
+        const qrImgSrc = window.__prefixAppPath
+          ? window.__prefixAppPath(`/api/qr.svg?size=160&data=${{encodeURIComponent(targetUrl)}}`)
+          : `/api/qr.svg?size=160&data=${{encodeURIComponent(targetUrl)}}`;
         document.getElementById('qrPlaceholder').innerHTML = `
-          <img src="/api/qr.svg?size=160&data=${{encodeURIComponent(targetUrl)}}" alt="QR Code" class="w-40 h-40">
+          <img src="${{qrImgSrc}}" alt="QR Code" class="w-40 h-40">
         `;
 
         document.getElementById('qrResultCard').classList.remove('hidden');
@@ -19530,7 +19540,10 @@ def render_hotel_checkout_page(
         try {{
           localStorage.setItem(`last_stay_ref_${{PROP_ID}}`, targetRef);
         }} catch (_e) {{}}
-        window._checkoutResumeUrl = payData.resume_url || `${{window.location.origin}}/hotel/${{PROP_SLUG}}/guest?ref=${{encodeURIComponent(targetRef)}}`;
+        const checkoutGuestRel = `/hotel/${{PROP_SLUG}}/guest?ref=${{encodeURIComponent(targetRef)}}`;
+        window._checkoutResumeUrl = (payData.resume_url
+          ? (window.__prefixAppPath ? window.__prefixAppPath(payData.resume_url) : payData.resume_url)
+          : `${{window.location.origin}}${{window.__prefixAppPath ? window.__prefixAppPath(checkoutGuestRel) : checkoutGuestRel}}`);
         ['continueToPreArrivalBtn', 'modalPreArrivalBtn'].forEach(btnId => {{
           const el = document.getElementById(btnId);
           if (el && window._checkoutResumeUrl) el.href = window._checkoutResumeUrl;
@@ -19625,7 +19638,8 @@ def render_hotel_checkout_page(
     }}
 
     function copyCheckoutStayLink() {{
-      const link = window._checkoutResumeUrl || `${{window.location.origin}}/hotel/${{PROP_SLUG}}/guest?ref=${{encodeURIComponent(targetRef)}}`;
+      const checkoutFallbackRel = `/hotel/${{PROP_SLUG}}/guest?ref=${{encodeURIComponent(targetRef)}}`;
+      const link = window._checkoutResumeUrl || `${{window.location.origin}}${{window.__prefixAppPath ? window.__prefixAppPath(checkoutFallbackRel) : checkoutFallbackRel}}`;
       navigator.clipboard?.writeText(link).catch(() => {{}});
       const msg = document.getElementById('checkoutResumeLinkMsg');
       if (msg) {{

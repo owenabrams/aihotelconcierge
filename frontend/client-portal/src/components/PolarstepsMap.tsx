@@ -192,7 +192,7 @@ const OSM_ATTRIBUTION =
   'Tiles &copy; <a href="https://www.esri.com/">Esri</a> &mdash; Esri, DeLorme, NAVTEQ, TomTom, Intermap, iPC, USGS, FAO, NPS, NRCAN, GeoBase, Kadaster NL, Ordnance Survey, Esri Japan, METI';
 const PROXY_TILE_URL =
   typeof window !== "undefined"
-    ? `${window.location.origin}/api/map-tile/mapbox/{z}/{x}/{y}`
+    ? `${window.location.origin}${(window as unknown as { __APP_BASE_PATH__?: string }).__APP_BASE_PATH__ || ""}/api/map-tile/mapbox/{z}/{x}/{y}`
     : "/api/map-tile/mapbox/{z}/{x}/{y}";
 const MAPBOX_ATTRIBUTION =
   '© <a href="https://www.mapbox.com/about/maps/">Mapbox</a> ' +

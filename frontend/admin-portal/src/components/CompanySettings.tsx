@@ -197,7 +197,7 @@ export function CompanySettings({
   // back to a placeholder while the slug hasn't loaded yet so the input
   // never renders truly empty.
   const shareableLink = companySlug
-    ? `${window.location.origin}/client/?outfitter=${encodeURIComponent(companySlug)}`
+    ? `${window.location.origin}${(window as unknown as { __APP_BASE_PATH__?: string }).__APP_BASE_PATH__ || ""}/client/?outfitter=${encodeURIComponent(companySlug)}`
     : "Loading…";
 
   async function handleCopyShareLink() {

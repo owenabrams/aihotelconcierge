@@ -3392,7 +3392,8 @@ _LANDING_HTML_PART3 = """
 
       const qs = new URLSearchParams(checkoutContext);
       const targetSlug = ACTIVE_HOTEL_SLUG || 'khotels-entebbe';
-      window.location.href = `/hotel/${targetSlug}/checkout?${qs.toString()}`;
+      const checkoutPath = `/hotel/${targetSlug}/checkout?${qs.toString()}`;
+      window.location.href = window.__prefixAppPath ? window.__prefixAppPath(checkoutPath) : checkoutPath;
     }
 
     function inquireActiveEdition() {
@@ -3517,7 +3518,8 @@ _LANDING_HTML_PART3 = """
     function switchLandingHotel(slugOrId) {
       if (!slugOrId) return;
       const cleanSlug = slugOrId.replace(/^prop_/, '');
-      window.location.href = `/hotel/${cleanSlug}`;
+      const targetHotelPath = `/hotel/${cleanSlug}`;
+      window.location.href = window.__prefixAppPath ? window.__prefixAppPath(targetHotelPath) : targetHotelPath;
     }
 
     function updateTelemetryClock() {
@@ -3619,8 +3621,10 @@ _LANDING_HTML_PART3 = """
             if (qrWalk) qrWalk.href = `/hotel/${prop.slug}/walkin`;
             const qrImg = document.getElementById('qrPassImage');
             if (qrImg) {
-              const fullGuestUrl = `${window.location.origin}/hotel/${prop.slug}/guest?ref=latest`;
-              qrImg.src = `/api/qr.svg?size=160&data=${encodeURIComponent(fullGuestUrl)}`;
+              const guestRel = `/hotel/${prop.slug}/guest?ref=latest`;
+              const fullGuestUrl = `${window.location.origin}${window.__prefixAppPath ? window.__prefixAppPath(guestRel) : guestRel}`;
+              const qrRel = `/api/qr.svg?size=160&data=${encodeURIComponent(fullGuestUrl)}`;
+              qrImg.src = window.__prefixAppPath ? window.__prefixAppPath(qrRel) : qrRel;
             }
           }
 

@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 _APP_PREFIX_RE_GROUP = (
-    r"api|hotel|safari|client|ops|admin|media|static|internal|health|healthz|readyz|hub"
+    r"api|hotel|safari|client|ops|admin|media|static|internal|health|healthz|readyz|hub|docs|openapi\.json|redoc"
 )
 
 # Match root-relative href/src/action attributes referencing internal app paths
@@ -41,7 +41,7 @@ def normalize_base_path(raw: str | None) -> str:
 
 
 def build_client_subpath_shim(base_path: str) -> str:
-    """Return a lightweight inline script that prefixes runtime fetch/SSE/link calls."""
+    """Return a lightweight inline script that prefixes runtime fetch/DOM/media/link calls."""
     norm = normalize_base_path(base_path)
     if not norm:
         return ""
@@ -52,7 +52,7 @@ def build_client_subpath_shim(base_path: str) -> str:
         f"var BP={bp_json};"
         "if(!BP||window.__APP_BASE_PATH__===BP)return;"
         "window.__APP_BASE_PATH__=BP;"
-        "var APPS=/^\\/(?:api|hotel|safari|client|ops|admin|media|static|internal|health|healthz|readyz|hub)(?:[/?#]|$)/i;"
+        "var APPS=/^\\/(?:api|hotel|safari|client|ops|admin|media|static|internal|health|healthz|readyz|hub|docs|openapi\\.json|redoc)(?:[/?#]|$)/i;"
         "function pfx(u){"
         "if(typeof u!=='string')return u;"
         "if(u.indexOf(BP+'/')===0||u===BP)return u;"
@@ -66,7 +66,27 @@ def build_client_subpath_shim(base_path: str) -> str:
         "}catch(_e){}"
         "return u;"
         "}"
+        "function pfxSrcset(v){"
+        "if(typeof v!=='string'||!v)return v;"
+        "return v.split(',').map(function(part){"
+        "var tr=part.trim();"
+        "if(!tr)return part;"
+        "var m=tr.match(/^(\\S+)([\\s\\S]*)$/);"
+        "return m?(pfx(m[1])+m[2]):part;"
+        "}).join(', ');"
+        "}"
+        "function pfxCssUrls(v){"
+        "if(typeof v!=='string'||v.indexOf('url(')===-1)return v;"
+        "return v.replace(/url\\(\\s*(['\"]?)(\\/[^)'\"\\s]+)\\1\\s*\\)/gi,function(_m,q,u){"
+        "return 'url('+q+pfx(u)+q+')';"
+        "});"
+        "}"
         "window.__prefixAppPath=pfx;"
+        "window.__appUrl=function(u){"
+        "var p=pfx(u);"
+        "if(typeof p==='string'&&p.charAt(0)==='/')return window.location.origin+p;"
+        "return p;"
+        "};"
         "if(typeof window.fetch==='function'){"
         "var _origFetch=window.fetch.bind(window);"
         "window.fetch=function(input,init){"
@@ -96,6 +116,77 @@ def build_client_subpath_shim(base_path: str) -> str:
         "window.open=function(url,name,specs){"
         "return _origWinOpen.call(window,typeof url==='string'?pfx(url):url,name,specs);"
         "};"
+        "}"
+        "if(typeof Element!=='undefined'&&Element.prototype.setAttribute){"
+        "var _origSetAttr=Element.prototype.setAttribute;"
+        "Element.prototype.setAttribute=function(name,val){"
+        "var low=typeof name==='string'?name.toLowerCase():'';"
+        "if(typeof val==='string'){"
+        "if(low==='src'||low==='href'||low==='poster'||low==='action'){val=pfx(val);}"
+        "else if(low==='srcset'){val=pfxSrcset(val);}"
+        "else if(low==='style'){val=pfxCssUrls(val);}"
+        "}"
+        "return _origSetAttr.call(this,name,val);"
+        "};"
+        "}"
+        "function patchProp(proto,prop,fn){"
+        "try{"
+        "if(!proto)return;"
+        "var d=Object.getOwnPropertyDescriptor(proto,prop);"
+        "if(!d||!d.set||!d.get||d.configurable===false)return;"
+        "Object.defineProperty(proto,prop,{"
+        "configurable:true,enumerable:d.enumerable,"
+        "get:function(){return d.get.call(this);},"
+        "set:function(v){return d.set.call(this,typeof v==='string'?fn(v):v);}"
+        "});"
+        "}catch(_e){}"
+        "}"
+        "if(typeof HTMLImageElement!=='undefined'){patchProp(HTMLImageElement.prototype,'src',pfx);patchProp(HTMLImageElement.prototype,'srcset',pfxSrcset);}"
+        "if(typeof HTMLSourceElement!=='undefined'){patchProp(HTMLSourceElement.prototype,'src',pfx);patchProp(HTMLSourceElement.prototype,'srcset',pfxSrcset);}"
+        "if(typeof HTMLVideoElement!=='undefined'){patchProp(HTMLVideoElement.prototype,'src',pfx);patchProp(HTMLVideoElement.prototype,'poster',pfx);}"
+        "if(typeof HTMLAudioElement!=='undefined'){patchProp(HTMLAudioElement.prototype,'src',pfx);}"
+        "if(typeof HTMLIFrameElement!=='undefined'){patchProp(HTMLIFrameElement.prototype,'src',pfx);}"
+        "if(typeof HTMLAnchorElement!=='undefined'){patchProp(HTMLAnchorElement.prototype,'href',pfx);}"
+        "if(typeof HTMLLinkElement!=='undefined'){patchProp(HTMLLinkElement.prototype,'href',pfx);}"
+        "if(typeof HTMLScriptElement!=='undefined'){patchProp(HTMLScriptElement.prototype,'src',pfx);}"
+        "if(typeof HTMLFormElement!=='undefined'){patchProp(HTMLFormElement.prototype,'action',pfx);}"
+        "if(typeof CSSStyleDeclaration!=='undefined'){"
+        "if(CSSStyleDeclaration.prototype.setProperty){"
+        "var _origSetProp=CSSStyleDeclaration.prototype.setProperty;"
+        "CSSStyleDeclaration.prototype.setProperty=function(p,v,pri){"
+        "return _origSetProp.call(this,p,typeof v==='string'?pfxCssUrls(v):v,pri);"
+        "};"
+        "}"
+        "patchProp(CSSStyleDeclaration.prototype,'backgroundImage',pfxCssUrls);"
+        "patchProp(CSSStyleDeclaration.prototype,'background',pfxCssUrls);"
+        "}"
+        "function rewriteEl(el){"
+        "if(!el||el.nodeType!==1)return;"
+        "['src','href','poster','action'].forEach(function(a){"
+        "var cur=el.getAttribute&&el.getAttribute(a);"
+        "if(cur){var nxt=pfx(cur);if(nxt!==cur)el.setAttribute(a,nxt);}"
+        "});"
+        "var ss=el.getAttribute&&el.getAttribute('srcset');"
+        "if(ss){var nss=pfxSrcset(ss);if(nss!==ss)el.setAttribute('srcset',nss);}"
+        "var st=el.getAttribute&&el.getAttribute('style');"
+        "if(st&&st.indexOf('url(')!==-1){var nst=pfxCssUrls(st);if(nst!==st)el.setAttribute('style',nst);}"
+        "}"
+        "if(typeof MutationObserver!=='undefined'&&document.documentElement){"
+        "var _obs=new MutationObserver(function(muts){"
+        "for(var i=0;i<muts.length;i++){"
+        "var added=muts[i].addedNodes;"
+        "for(var j=0;j<added.length;j++){"
+        "var n=added[j];"
+        "if(!n||n.nodeType!==1)continue;"
+        "rewriteEl(n);"
+        "if(n.querySelectorAll){"
+        "var desc=n.querySelectorAll('[src],[srcset],[href],[poster],[action],[style]');"
+        "for(var k=0;k<desc.length;k++)rewriteEl(desc[k]);"
+        "}"
+        "}"
+        "}"
+        "});"
+        "_obs.observe(document.documentElement,{childList:true,subtree:true});"
         "}"
         "document.addEventListener('click',function(ev){"
         "var t=ev.target&&ev.target.closest?ev.target.closest('a[href]'):null;"
@@ -143,7 +234,17 @@ def _rewrite_location_value(raw_loc: str, base_path: str, request_host: str = ""
         return raw_loc
     if raw_loc.startswith(("http://", "https://")):
         parsed = urlsplit(raw_loc)
-        if not request_host or parsed.netloc.lower() != request_host.lower():
+        loc_hostname = (parsed.hostname or "").lower()
+        allowed_hosts = {
+            h.strip().split(":", 1)[0].lower()
+            for h in request_host.split(",")
+            if h.strip()
+        }
+        is_same_host = bool(
+            loc_hostname
+            and (loc_hostname in allowed_hosts or loc_hostname.endswith(".onrender.com"))
+        )
+        if not is_same_host:
             return raw_loc
         path = parsed.path or "/"
         if path != base_path and not path.startswith(base_path + "/"):
@@ -178,11 +279,14 @@ class SubpathPrefixMiddleware:
             return
 
         new_scope: dict[str, Any] = dict(scope)
-        request_host = ""
+        host_candidates: list[str] = []
         for hk, hv in scope.get("headers") or []:
-            if hk.lower() == b"host":
-                request_host = hv.decode("latin-1").strip()
-                break
+            hk_low = hk.lower()
+            if hk_low in (b"host", b"x-forwarded-host"):
+                val = hv.decode("latin-1").strip()
+                if val:
+                    host_candidates.append(val)
+        request_host = ",".join(host_candidates)
         path = new_scope.get("path") or "/"
         if path == base_path:
             new_scope["path"] = "/"
