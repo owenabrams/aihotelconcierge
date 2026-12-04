@@ -9697,53 +9697,78 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
     }}
 
     // Slide-Over Guest Dossier Drawer Functions
-    async function openDossier(refOrId, fallbackRef = null) {{
+    async function openDossier(refOrId, fallbackRef = null, notifId = null) {{
       try {{
-        let res = await fetch(`/api/guests/dossier/${{encodeURIComponent(refOrId)}}`);
-        if (!res.ok && fallbackRef && fallbackRef !== refOrId) {{
-          res = await fetch(`/api/guests/dossier/${{encodeURIComponent(fallbackRef)}}`);
+        const candidates = [refOrId, fallbackRef, notifId].filter(
+          (v, idx, arr) => v && String(v).trim() && arr.indexOf(v) === idx
+        );
+        if (!candidates.length) throw new Error('Missing dossier reference');
+
+        let res = null;
+        let lastErrText = '';
+        for (const candidate of candidates) {{
+          const qs = new URLSearchParams();
+          if (typeof PROP_ID !== 'undefined' && PROP_ID) qs.set('property_id', PROP_ID);
+          if (fallbackRef && fallbackRef !== candidate) qs.set('fallback_ref', String(fallbackRef));
+          if (notifId && notifId !== candidate) qs.set('notif_id', String(notifId));
+          const url = `/api/guests/dossier/${{encodeURIComponent(String(candidate))}}?${{qs.toString()}}`;
+          const attempt = await fetch(url);
+          if (attempt.ok) {{
+            res = attempt;
+            break;
+          }}
+          lastErrText = `HTTP ${{attempt.status}}`;
         }}
-        if (!res.ok) throw new Error('Dossier not found');
+        if (!res || !res.ok) throw new Error(lastErrText || 'Dossier not found');
         currentDossierData = await res.json();
         const d = currentDossierData;
 
+        const setText = (id, val) => {{
+          const el = document.getElementById(id);
+          if (el) el.textContent = val;
+        }};
+
         // Populate Header
-        document.getElementById('dossierGuestName').textContent = d.guest_name;
-        document.getElementById('dossierRefSubtitle').textContent = `Ref: ${{d.ref_code}}`;
+        setText('dossierGuestName', d.guest_name || 'Valued Guest');
+        setText('dossierRefSubtitle', `Ref: ${{d.ref_code || refOrId}}`);
         const tempBadge = document.getElementById('dossierTempBadge');
-        if (d.lead_temperature === 'hot') {{
-          tempBadge.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-50 text-[#FF385C] border border-rose-200';
-          tempBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-[#FF385C] mr-1.5 live-dot"></span>HIGH PRIORITY (${{d.conversion_probability}}%)`;
-        }} else if (d.lead_temperature === 'warm') {{
-          tempBadge.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200';
-          tempBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-500 mr-1.5"></span>PRIORITY LEAD (${{d.conversion_probability}}%)`;
-        }} else {{
-          tempBadge.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 text-[#717171] border border-[#DDDDDD]';
-          tempBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-slate-400 mr-1.5"></span>STANDARD (${{d.conversion_probability}}%)`;
+        if (tempBadge) {{
+          if (d.lead_temperature === 'hot') {{
+            tempBadge.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-50 text-[#FF385C] border border-rose-200';
+            tempBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-[#FF385C] mr-1.5 live-dot"></span>HIGH PRIORITY (${{d.conversion_probability || 0}}%)`;
+          }} else if (d.lead_temperature === 'warm') {{
+            tempBadge.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200';
+            tempBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-500 mr-1.5"></span>PRIORITY LEAD (${{d.conversion_probability || 0}}%)`;
+          }} else {{
+            tempBadge.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 text-[#717171] border border-[#DDDDDD]';
+            tempBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-slate-400 mr-1.5"></span>STANDARD (${{d.conversion_probability || 0}}%)`;
+          }}
         }}
 
         // Contact info
-        document.getElementById('dossierChannelBadge').textContent = d.source_channel;
-        document.getElementById('dossierEmail').textContent = d.guest_email || 'No email on record';
+        setText('dossierChannelBadge', d.source_channel || 'Direct');
+        setText('dossierEmail', d.guest_email || 'No email on record');
         const phoneEl = document.getElementById('dossierPhone');
         const waLink = document.getElementById('dossierWhatsAppLink');
         const resolvedWaHref = d.whatsapp_url || formatWhatsAppHref(d.guest_phone, `Hello ${{d.guest_name}}`);
-        if (d.guest_phone) {{
-          phoneEl.textContent = d.guest_phone;
-          waLink.href = resolvedWaHref || '#';
-          waLink.target = resolvedWaHref ? '_blank' : '';
-          waLink.classList.remove('text-[#717171]', 'pointer-events-none', 'cursor-default');
-          waLink.classList.add('text-emerald-600', 'hover:text-emerald-700');
-        }} else {{
-          phoneEl.textContent = 'Not recorded';
-          waLink.href = '#';
-          waLink.removeAttribute('target');
-          waLink.classList.remove('text-emerald-600', 'hover:text-emerald-700');
-          waLink.classList.add('text-[#717171]', 'pointer-events-none', 'cursor-default');
+        if (phoneEl && waLink) {{
+          if (d.guest_phone) {{
+            phoneEl.textContent = d.guest_phone;
+            waLink.href = resolvedWaHref || '#';
+            waLink.target = resolvedWaHref ? '_blank' : '';
+            waLink.classList.remove('text-[#717171]', 'pointer-events-none', 'cursor-default');
+            waLink.classList.add('text-emerald-600', 'hover:text-emerald-700');
+          }} else {{
+            phoneEl.textContent = 'Not recorded';
+            waLink.href = '#';
+            waLink.removeAttribute('target');
+            waLink.classList.remove('text-emerald-600', 'hover:text-emerald-700');
+            waLink.classList.add('text-[#717171]', 'pointer-events-none', 'cursor-default');
+          }}
         }}
 
         // Qualification notes & Explainable Jev Lead Score Breakdown
-        document.getElementById('dossierQualificationNotes').textContent = d.qualification_notes || 'Lead evaluated by Jev System One.';
+        setText('dossierQualificationNotes', d.qualification_notes || 'Lead evaluated by Jev System One.');
         const scoreBdEl = document.getElementById('dossierScoreBreakdown');
         if (scoreBdEl) {{
           const bdList = d.lead_score_breakdown || [];
@@ -9916,23 +9941,37 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
         }}
 
         // Deposit amount & button
-        document.getElementById('dossierDepositAmount').textContent = `${{formatMoney(d.deposit_amount_usd || 0)}} (30%)`;
+        setText('dossierDepositAmount', `${{formatMoney(d.deposit_amount_usd || 0)}} (30%)`);
 
-        // Guest Registration Card section
-        populateDossierRegCard(d);
+        // Guest Registration Card section (isolated so auxiliary widget issues never block drawer)
+        try {{
+          populateDossierRegCard(d);
+        }} catch (regErr) {{
+          console.warn('[openDossier] populateDossierRegCard skipped:', regErr);
+        }}
 
         // Room Change & Upgrade Requests section
-        populateDossierRoomChangeRequests(d);
+        try {{
+          populateDossierRoomChangeRequests(d);
+        }} catch (rcErr) {{
+          console.warn('[openDossier] populateDossierRoomChangeRequests skipped:', rcErr);
+        }}
 
         // Automatically load Dual-Folio Routing (Master vs Personal Split)
-        loadDossierFolios(d.ref_code || refOrId);
+        try {{
+          loadDossierFolios(d.ref_code || refOrId);
+        }} catch (folioErr) {{
+          console.warn('[openDossier] loadDossierFolios skipped:', folioErr);
+        }}
 
         // Show Drawer
-        document.getElementById('dossierBackdrop').classList.remove('opacity-0', 'pointer-events-none');
-        document.getElementById('dossierDrawer').classList.remove('translate-x-full');
+        document.getElementById('dossierBackdrop')?.classList.remove('opacity-0', 'pointer-events-none');
+        document.getElementById('dossierDrawer')?.classList.remove('translate-x-full');
         document.body.classList.add('drawer-open');
       }} catch (err) {{
-        showToast(`Could not load guest dossier for ${{refOrId}}`, false);
+        console.error('[openDossier] failed:', refOrId, err);
+        const detail = err && err.message ? ` (${{err.message}})` : '';
+        showToast(`Could not load guest dossier for ${{refOrId}}${{detail}}`, false);
       }}
     }}
 
@@ -12574,7 +12613,7 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
       toast.querySelector('[aria-label="Dismiss notification"]')?.addEventListener('click', dismiss);
       toast.querySelector('.toast-open-btn')?.addEventListener('click', () => {{
         dismiss();
-        if (dossierTarget) openDossier(dossierTarget, dossierFallback);
+        if (dossierTarget) openDossier(dossierTarget, dossierFallback, n.id);
       }});
       toast.querySelector('.toast-ack-btn')?.addEventListener('click', async () => {{
         await acknowledgeOpsNotification(n.id);
@@ -12616,7 +12655,7 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
                   window.focus();
                   const t = top.dossier_ref || top.approval_id || top.stay_ref || top.id;
                   const fb = (t === top.approval_id ? top.stay_ref : top.approval_id) || top.id;
-                  if (t) openDossier(t, fb);
+                  if (t) openDossier(t, fb, top.id);
                 }};
               }} catch (_e) {{}}
             }}
@@ -12645,12 +12684,12 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
       const dlg = document.getElementById('opsNotificationsDialog');
       if (dlg && dlg.open) dlg.close();
       if (!n) {{
-        openDossier(notifId);
+        openDossier(notifId, null, notifId);
         return;
       }}
       const primaryRef = n.dossier_ref || n.approval_id || n.stay_ref || n.id;
       const fallbackRef = (primaryRef === n.approval_id ? n.stay_ref : n.approval_id) || n.id;
-      openDossier(primaryRef, fallbackRef);
+      openDossier(primaryRef, fallbackRef, n.id);
     }}
 
     function renderOpsNotificationsList() {{

@@ -346,4 +346,83 @@ describe("Proposal UX, Compact Rail, 4-Rail Payment & Round Safari Mode Orb", ()
     expect(html).toContain("1/2 confirmed");
     expect(html).toContain("Gorilla trekking permit confirmation");
   });
+
+  it("keeps Curated Safari Ideas images distinct and moves readiness items to categorized Pre-Departure Readiness cards", () => {
+    const preDepWithFourItems: SafariCase = {
+      ...sampleCase,
+      current_step: "PRE_DEPARTURE",
+      latest_matches: [],
+      checklist: [
+        {
+          key: "visa",
+          label: "Confirm visa / entry requirements for your destination",
+          status: "done",
+          required: true,
+          note: null,
+          updated_at: null,
+          updated_by: null,
+        },
+        {
+          key: "vaccinations",
+          label: "Confirm required vaccinations and any health prep",
+          status: "done",
+          required: true,
+          note: null,
+          updated_at: null,
+          updated_by: null,
+        },
+        {
+          key: "insurance",
+          label: "Purchase travel insurance covering your trip dates",
+          status: "pending",
+          required: true,
+          note: null,
+          updated_at: null,
+          updated_by: null,
+        },
+        {
+          key: "flight_details",
+          label: "Share your international flight details with us",
+          status: "pending",
+          required: true,
+          note: null,
+          updated_at: null,
+          updated_by: null,
+        },
+      ],
+    };
+
+    const html = renderToStaticMarkup(
+      createElement(SafariModeView, {
+        safariCase: preDepWithFourItems,
+        proposalToken: "tok-1",
+        companyName: "Big Ten Safaris",
+        orbMode: "idle",
+        unread: false,
+        onOpenChat: vi.fn(),
+        onSendChatText: vi.fn(),
+        onCaseUpdated: vi.fn(),
+        onOpenGlobe: vi.fn(),
+        onExitSafariMode: vi.fn(),
+        onOpenProposal: vi.fn(),
+      }),
+    );
+
+    expect(html).toContain("Curated Safari Ideas");
+    const stripSection = html.split('class="sm-strip-grid"')[1] ?? "";
+    expect(stripSection).not.toContain("Confirm visa / entry requirements");
+    expect(stripSection).not.toContain("Pending readiness item");
+
+    const imgSrcMatches = Array.from(stripSection.matchAll(/<img src="([^"]+)"/g)).map((m) => m[1]);
+    expect(imgSrcMatches.length).toBe(4);
+    expect(new Set(imgSrcMatches).size).toBe(4);
+
+    const reqSection = html.split('data-component-id="card-sm-requirements"')[1]?.split("</section>")[0] ?? "";
+    expect(reqSection).toContain('data-req-category="visa"');
+    expect(reqSection).toContain('data-req-category="health"');
+    expect(reqSection).toContain('data-req-category="insurance"');
+    expect(reqSection).toContain('data-req-category="flight"');
+    expect(reqSection).toContain("Ready");
+    expect(reqSection).toContain("Ask Zuri");
+  });
 });

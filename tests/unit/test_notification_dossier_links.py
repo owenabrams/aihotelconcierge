@@ -15,6 +15,7 @@ from app.hotel_models import (
     ApprovalRequestORM,
     GuestServiceRequestORM,
     HotelStaffNotificationORM,
+    OtaBookingLogORM,
 )
 from app.hotel_seed import ensure_hotel_seed_data
 from app.services.hotel_notification_service import dispatch_staff_notification, serialize_notification
@@ -130,5 +131,119 @@ async def test_unknown_dossier_ref_still_returns_404_and_ops_html_uses_openNotif
         assert ops_res.status_code == 200
         html = ops_res.text
         assert "function openNotificationDossier(" in html
-        assert "encodeURIComponent(refOrId)" in html
+        assert "encodeURIComponent(String(candidate))" in html
         assert "openNotificationDossier(decodeURIComponent(" in html
+
+        import re
+        import subprocess
+        import tempfile
+
+        scripts = re.findall(
+            r"<script\b(?![^>]*\bsrc=)[^>]*>(.*?)</script>",
+            html,
+            re.DOTALL | re.IGNORECASE,
+        )
+        assert len(scripts) >= 1
+        for js in scripts:
+            with tempfile.NamedTemporaryFile("w", suffix=".js", delete=True) as tf:
+                tf.write(js)
+                tf.flush()
+                proc = subprocess.run(["node", "--check", tf.name], capture_output=True, text=True)
+                assert proc.returncode == 0, proc.stderr
+
+
+@pytest.mark.asyncio
+async def test_slash_stay_ref_alert_only_and_null_numeric_fields_resolve_dossier():
+    """Verify slash-containing stay_refs, alert-only notifications, and nullable numeric fields never fail dossier loading."""
+    await create_all_tables()
+    settings = get_settings()
+    suffix = uuid.uuid4().hex[:8]
+    slash_ref = f"KHE/2026/{suffix}"
+    null_ref = f"NULL-STAY-{suffix}"
+
+    async with session_scope() as session:
+        await ensure_hotel_seed_data(session, settings.DEFAULT_COMPANY_ID)
+
+        # 1. Alert-only notification with stay_ref=None and approval_id=None
+        alert_only = await dispatch_staff_notification(
+            session,
+            "prop_khotels_entebbe",
+            category="escalation",
+            severity="high",
+            title=f"VIP Arrival Notice {suffix}",
+            message="Guest landing early at EBB.",
+            stay_ref=None,
+            approval_id=None,
+            source_channel="Front Desk",
+            notify_email=False,
+            commit=False,
+        )
+
+        # 2. Stay with slash in confirmation ref and Notification referencing it (without approval_id)
+        session.add(
+            OtaBookingLogORM(
+                id=f"ota_slash_{suffix}",
+                property_id="prop_khotels_entebbe",
+                source_channel="direct_concierge",
+                ota_confirmation_no=slash_ref,
+                guest_name="Slash Ref Guest",
+                check_in_date="2026-12-10",
+                check_out_date="2026-12-12",
+                room_type_name="Classic Lake Suite",
+                num_adults=None,
+                num_children=None,
+                payout_total_usd=None,
+                raw_email_subject="Direct Concierge Booking",
+                raw_email_snippet="Slash ref test",
+                processing_status=None,
+            )
+        )
+        slash_notif = await dispatch_staff_notification(
+            session,
+            "prop_khotels_entebbe",
+            category="ota_inbound",
+            severity="normal",
+            title=f"Direct Ref {slash_ref}",
+            message="Slash confirmation check",
+            stay_ref=slash_ref,
+            approval_id=None,
+            source_channel="direct_concierge",
+            notify_email=False,
+            commit=False,
+        )
+
+        # 3. Approval with value_at_risk_usd=None (must not TypeError against 0)
+        appr_null_id = f"appr_null_{suffix}"
+        session.add(
+            ApprovalRequestORM(
+                id=appr_null_id,
+                property_id="prop_khotels_entebbe",
+                case_id=null_ref,
+                request_type="custom",
+                requested_by="AI Concierge",
+                current_tier=None,
+                current_assignee_role="Front Desk",
+                current_assignee_name="Alice Namubiru",
+                guest_name="Null Numeric Guest",
+                requested_terms="Early check-in request",
+                value_at_risk_usd=None,
+                status="pending",
+                due_at=datetime.now(timezone.utc),
+            )
+        )
+        await session.commit()
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        res_alert = await client.get(f"/api/guests/dossier/{alert_only['id']}")
+        assert res_alert.status_code == 200, res_alert.text
+        assert res_alert.json()["guest_name"] == f"VIP Arrival Notice {suffix}"
+
+        res_slash = await client.get(
+            f"/api/guests/dossier/{slash_ref}?notif_id={slash_notif['id']}&property_id=prop_khotels_entebbe"
+        )
+        assert res_slash.status_code == 200, res_slash.text
+        assert res_slash.json()["guest_name"] == "Slash Ref Guest"
+
+        res_null = await client.get(f"/api/guests/dossier/{appr_null_id}")
+        assert res_null.status_code == 200, res_null.text
+        assert res_null.json()["guest_name"] == "Null Numeric Guest"

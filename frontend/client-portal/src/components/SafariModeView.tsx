@@ -15,7 +15,7 @@ import { ThinkingOrb } from "thinking-orbs";
 import type { OrbState } from "thinking-orbs";
 
 import { getDestinationWeather } from "../api";
-import { resolveCardImageUrl } from "../lib/safariGraphics";
+import { CURATED_SAFARI_IMAGES, resolveCardImageUrl } from "../lib/safariGraphics";
 import type {
   CaseEnvelope,
   ChecklistItem,
@@ -89,6 +89,83 @@ function WeatherConditionIcon({ icon }: { icon: string }): ReactElement {
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <circle cx="12" cy="12" r="4" fill="rgba(255, 224, 130, 0.35)" />
       <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+    </svg>
+  );
+}
+
+type ReadinessCategory =
+  | "visa"
+  | "health"
+  | "insurance"
+  | "flight"
+  | "permit"
+  | "packing"
+  | "general";
+
+function classifyReadinessItem(item: ChecklistItem): ReadinessCategory {
+  const hay = `${item.key} ${item.label}`.toLowerCase();
+  if (/visa|passport|entry|border/.test(hay)) return "visa";
+  if (/vaccin|health|yellow\s*fever|malaria|medical/.test(hay)) return "health";
+  if (/insur|evac|policy/.test(hay)) return "insurance";
+  if (/flight|arrival|airport|ebb|transfer|eta/.test(hay)) return "flight";
+  if (/permit|gorilla|chimp|trek/.test(hay)) return "permit";
+  if (/pack|gear|luggage|boot|bag/.test(hay)) return "packing";
+  return "general";
+}
+
+function ReadinessCategoryIcon({ category }: { category: ReadinessCategory }): ReactElement {
+  if (category === "visa") {
+    return (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <rect x="4" y="3" width="16" height="18" rx="2" />
+        <circle cx="12" cy="10" r="3" />
+        <path d="M8 17h8" />
+      </svg>
+    );
+  }
+  if (category === "health") {
+    return (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M12 2v20M2 12h20" />
+      </svg>
+    );
+  }
+  if (category === "insurance") {
+    return (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+        <path d="m9 12 2 2 4-4" />
+      </svg>
+    );
+  }
+  if (category === "flight") {
+    return (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z" />
+      </svg>
+    );
+  }
+  if (category === "permit") {
+    return (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M4 7V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4z" />
+        <path d="m9 12 2 2 4-4" />
+      </svg>
+    );
+  }
+  if (category === "packing") {
+    return (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M6 20V8a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v12" />
+        <rect x="4" y="10" width="16" height="10" rx="2" />
+        <path d="M9 14h6" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="4" width="18" height="18" rx="2" />
+      <path d="m9 12 2 2 4-4" />
     </svg>
   );
 }
@@ -212,6 +289,8 @@ export function SafariModeView({
     safariCase.latest_matches?.[0]?.name ||
     weather.location;
 
+  const hasMatchedPackages = (safariCase.latest_matches?.length ?? 0) > 0;
+
   const experiences = useMemo(() => {
     const out: { id: string; title: string; subtitle: string; ctaLabel: string; heroUrl: string; onClick: () => void }[] = [];
     const matches = safariCase.latest_matches ?? [];
@@ -225,19 +304,6 @@ export function SafariModeView({
         heroUrl: resolveCardImageUrl(match.hero_image_url, match),
         onClick: () => onSendChatText(`Tell me more about ${match.name} and customize it for my dates.`),
       });
-    }
-    const checklist: ChecklistItem[] = safariCase.checklist ?? [];
-    if (out.length === 0 && checklist.length > 0) {
-      for (const item of checklist.slice(0, 4)) {
-        out.push({
-          id: item.key,
-          title: item.label,
-          subtitle: item.status === "done" ? "Ready" : "Pending readiness item",
-          ctaLabel: item.status === "done" ? "Done" : "Ask Zuri",
-          heroUrl: resolveCardImageUrl(null, { name: `${item.label} ${destinationTitle}`, country: weather.country }),
-          onClick: () => onSendChatText(`Help me complete readiness item: ${item.label}`),
-        });
-      }
     }
     if (out.length === 0) {
       const defaults = [
@@ -257,8 +323,19 @@ export function SafariModeView({
         });
       }
     }
+    const seenUrls = new Set<string>();
+    const imagePool = Object.values(CURATED_SAFARI_IMAGES);
+    for (const item of out) {
+      if (!item.heroUrl || seenUrls.has(item.heroUrl)) {
+        const replacement = imagePool.find((candidate) => !seenUrls.has(candidate));
+        if (replacement) {
+          item.heroUrl = replacement;
+        }
+      }
+      if (item.heroUrl) seenUrls.add(item.heroUrl);
+    }
     return out;
-  }, [safariCase.latest_matches, safariCase.checklist, onSendChatText, destinationTitle, weather.country]);
+  }, [safariCase.latest_matches, onSendChatText, weather.country]);
 
   function handleSearchSubmit(e: FormEvent): void {
     e.preventDefault();
@@ -591,7 +668,7 @@ export function SafariModeView({
         </section>
 
         {(safariCase.checklist?.length ?? 0) > 0 && (() => {
-          const checklistItems = safariCase.checklist ?? [];
+          const checklistItems: ChecklistItem[] = safariCase.checklist ?? [];
           const doneCount = checklistItems.filter((item) => item.status === "done").length;
           return (
             <section
@@ -608,18 +685,40 @@ export function SafariModeView({
                   {doneCount}/{checklistItems.length} confirmed
                 </span>
               </div>
-              <div className="sm-req-pills">
-                {checklistItems.slice(0, 6).map((item) => (
-                  <span
-                    key={item.key}
-                    className={`sm-req-pill ${item.status === "done" ? "is-done" : "is-pending"}`}
-                  >
-                    <span className="sm-req-pill-label">{item.label}</span>
-                    <span className="sm-req-pill-state">
-                      {item.status === "done" ? "Confirmed" : "Pending"}
-                    </span>
-                  </span>
-                ))}
+              <div className="sm-req-grid">
+                {checklistItems.slice(0, 6).map((item) => {
+                  const category = classifyReadinessItem(item);
+                  const isDone = item.status === "done";
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      className={`sm-req-card ${isDone ? "is-done" : "is-pending"}`}
+                      data-req-category={category}
+                      data-component-id={`btn-sm-req-${item.key}`}
+                      onClick={() =>
+                        onSendChatText(
+                          isDone
+                            ? `Review my confirmed readiness item: ${item.label}`
+                            : `Help me complete readiness item: ${item.label}`,
+                        )
+                      }
+                    >
+                      <span className={`sm-req-icon ${isDone ? "is-done" : ""}`} aria-hidden="true">
+                        <ReadinessCategoryIcon category={category} />
+                      </span>
+                      <span className="sm-req-card-copy">
+                        <strong className="sm-req-card-title">{item.label}</strong>
+                        <small className="sm-req-card-sub">
+                          {isDone ? "Ready" : "Pending readiness item"}
+                        </small>
+                      </span>
+                      <span className="sm-req-pill-state">
+                        {isDone ? "Ready" : `Ask ${conciergeName}`}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
               <div className="sm-req-actions">
                 <button
@@ -638,7 +737,7 @@ export function SafariModeView({
         {/* Bottom expanded row (Bali responsive desktop strip + mobile clean cards) */}
         <section className="sm-bottom-strip" aria-label="Recommended safari moments">
           <div className="sm-strip-head">
-            <h3 className="serif">Curated Safari Ideas</h3>
+            <h3 className="serif">{hasMatchedPackages ? "Matched Safari Packages" : "Curated Safari Ideas"}</h3>
             <button type="button" className="sm-exp-all" onClick={onExitSafariMode}>
               Standard checklist &amp; steps view
             </button>
