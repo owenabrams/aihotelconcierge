@@ -9697,9 +9697,12 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
     }}
 
     // Slide-Over Guest Dossier Drawer Functions
-    async function openDossier(refOrId) {{
+    async function openDossier(refOrId, fallbackRef = null) {{
       try {{
-        const res = await fetch(`/api/guests/dossier/${{refOrId}}`);
+        let res = await fetch(`/api/guests/dossier/${{encodeURIComponent(refOrId)}}`);
+        if (!res.ok && fallbackRef && fallbackRef !== refOrId) {{
+          res = await fetch(`/api/guests/dossier/${{encodeURIComponent(fallbackRef)}}`);
+        }}
         if (!res.ok) throw new Error('Dossier not found');
         currentDossierData = await res.json();
         const d = currentDossierData;
@@ -9929,7 +9932,7 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
         document.getElementById('dossierDrawer').classList.remove('translate-x-full');
         document.body.classList.add('drawer-open');
       }} catch (err) {{
-        showToast('Could not load guest dossier', false);
+        showToast(`Could not load guest dossier for ${{refOrId}}`, false);
       }}
     }}
 
@@ -10398,7 +10401,7 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
       if (!currentDossierData) return;
       try {{
         const ref = currentDossierData.ref_code || currentDossierData.ref_or_id;
-        const res = await fetch(`/api/stays/${{ref}}/send-deposit-link?deposit_amount_usd=${{currentDossierData.deposit_amount_usd}}`, {{
+        const res = await fetch(`/api/stays/${{encodeURIComponent(ref)}}/send-deposit-link?deposit_amount_usd=${{currentDossierData.deposit_amount_usd}}`, {{
           method: 'POST'
         }});
         const data = await res.json();
@@ -12535,9 +12538,11 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
       const toast = document.createElement('div');
       toast.setAttribute('popover', 'manual');
       toast.className = 'pointer-events-auto fixed inset-auto top-20 right-4 left-auto bottom-auto m-0 p-0 bg-transparent border-0 max-w-sm w-[calc(100vw-2rem)] shadow-none z-[95]';
-      const sevClass = n.severity === 'urgent'
+      const sevClass = (n.severity === 'urgent' || n.severity === 'critical')
         ? 'border-rose-300 bg-rose-50 text-rose-950'
-        : (n.severity === 'warning' ? 'border-amber-300 bg-amber-50 text-amber-950' : 'border-emerald-300 bg-white text-[#222222]');
+        : ((n.severity === 'warning' || n.severity === 'high') ? 'border-amber-300 bg-amber-50 text-amber-950' : 'border-emerald-300 bg-white text-[#222222]');
+      const dossierTarget = n.dossier_ref || n.approval_id || n.stay_ref || n.id;
+      const dossierFallback = (dossierTarget === n.approval_id ? n.stay_ref : n.approval_id) || n.id;
       toast.innerHTML = `
         <div class="p-3.5 rounded-2xl border ${{sevClass}} shadow-2xl space-y-1.5 text-xs">
           <div class="flex items-start justify-between gap-2">
@@ -12551,7 +12556,7 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
           </div>
           <p class="text-[11px] leading-snug opacity-90">${{escapeHtml(n.message || '')}}</p>
           <div class="flex items-center gap-2 pt-0.5">
-            ${{n.stay_ref ? `<button type="button" class="toast-open-btn px-2.5 py-1 rounded-lg bg-[#222222] text-white text-[10px] font-bold cursor-pointer">Open Dossier</button>` : ''}}
+            ${{dossierTarget ? `<button type="button" class="toast-open-btn px-2.5 py-1 rounded-lg bg-[#222222] text-white text-[10px] font-bold cursor-pointer">Open Dossier</button>` : ''}}
             <button type="button" class="toast-ack-btn px-2.5 py-1 rounded-lg bg-white border border-black/15 text-[#222222] text-[10px] font-bold cursor-pointer">Acknowledge</button>
           </div>
         </div>
@@ -12569,7 +12574,7 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
       toast.querySelector('[aria-label="Dismiss notification"]')?.addEventListener('click', dismiss);
       toast.querySelector('.toast-open-btn')?.addEventListener('click', () => {{
         dismiss();
-        if (n.stay_ref) openDossier(n.stay_ref);
+        if (dossierTarget) openDossier(dossierTarget, dossierFallback);
       }});
       toast.querySelector('.toast-ack-btn')?.addEventListener('click', async () => {{
         await acknowledgeOpsNotification(n.id);
@@ -12606,7 +12611,13 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
             showOpsNotificationToast(top);
             if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {{
               try {{
-                new Notification(top.title || 'Hotel Operations Alert', {{ body: top.message || '' }});
+                const desktopNotif = new Notification(top.title || 'Hotel Operations Alert', {{ body: top.message || '' }});
+                desktopNotif.onclick = () => {{
+                  window.focus();
+                  const t = top.dossier_ref || top.approval_id || top.stay_ref || top.id;
+                  const fb = (t === top.approval_id ? top.stay_ref : top.approval_id) || top.id;
+                  if (t) openDossier(t, fb);
+                }};
               }} catch (_e) {{}}
             }}
           }}
@@ -12629,6 +12640,19 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
       renderOpsNotificationsList();
     }}
 
+    function openNotificationDossier(notifId) {{
+      const n = (_opsNotificationsCache || []).find(item => item.id === notifId);
+      const dlg = document.getElementById('opsNotificationsDialog');
+      if (dlg && dlg.open) dlg.close();
+      if (!n) {{
+        openDossier(notifId);
+        return;
+      }}
+      const primaryRef = n.dossier_ref || n.approval_id || n.stay_ref || n.id;
+      const fallbackRef = (primaryRef === n.approval_id ? n.stay_ref : n.approval_id) || n.id;
+      openDossier(primaryRef, fallbackRef);
+    }}
+
     function renderOpsNotificationsList() {{
       const box = document.getElementById('opsNotifList');
       if (!box) return;
@@ -12648,9 +12672,12 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
         return;
       }}
       box.innerHTML = items.map(n => {{
-        const sevBadge = n.severity === 'urgent'
+        const sevBadge = (n.severity === 'urgent' || n.severity === 'critical')
           ? 'bg-rose-100 text-rose-900 border-rose-200'
-          : (n.severity === 'warning' ? 'bg-amber-100 text-amber-900 border-amber-200' : 'bg-emerald-100 text-emerald-900 border-emerald-200');
+          : ((n.severity === 'warning' || n.severity === 'high') ? 'bg-amber-100 text-amber-900 border-amber-200' : 'bg-emerald-100 text-emerald-900 border-emerald-200');
+        const dossierTarget = n.dossier_ref || n.approval_id || n.stay_ref || n.id;
+        const dossierLabel = n.stay_ref || n.approval_id || 'View';
+        const safeNotifArg = encodeURIComponent(String(n.id || ''));
         return `
           <div class="p-3.5 rounded-2xl border ${{n.is_acknowledged ? 'border-[#EBEBEB] bg-[#FAFAFA] opacity-80' : 'border-rose-200 bg-rose-50/40'}} space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -12664,12 +12691,12 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
             <p class="text-[11px] text-[#222222] leading-snug">${{escapeHtml(n.message)}}</p>
             <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
               <div class="flex flex-wrap items-center gap-2">
-                ${{n.stay_ref ? `<button type="button" onclick="document.getElementById('opsNotificationsDialog').close(); openDossier('${{escapeHtml(n.stay_ref)}}');" class="px-2.5 py-1 rounded-lg bg-[#222222] hover:bg-black text-white text-[11px] font-bold cursor-pointer">Open Dossier #${{escapeHtml(n.stay_ref)}}</button>` : ''}}
+                ${{dossierTarget ? `<button type="button" onclick="openNotificationDossier(decodeURIComponent('${{safeNotifArg}}'))" class="px-2.5 py-1 rounded-lg bg-[#222222] hover:bg-black text-white text-[11px] font-bold cursor-pointer">Open Dossier #${{escapeHtml(dossierLabel)}}</button>` : ''}}
                 ${{n.whatsapp_alert_url ? `<a href="${{escapeHtml(n.whatsapp_alert_url)}}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 text-[11px] font-bold">Share WhatsApp</a>` : ''}}
               </div>
               ${{n.is_acknowledged
                 ? `<span class="text-[10px] font-semibold text-emerald-700"><i class="fa-solid fa-check mr-1"></i>Acknowledged${{n.acknowledged_by ? ` (${{escapeHtml(n.acknowledged_by)}})` : ''}}</span>`
-                : `<button type="button" onclick="acknowledgeOpsNotification('${{escapeHtml(n.id)}}')" class="px-2.5 py-1 rounded-lg bg-white hover:bg-emerald-50 border border-[#DDDDDD] text-[#222222] text-[11px] font-bold cursor-pointer"><i class="fa-solid fa-check mr-1 text-emerald-700"></i>Acknowledge</button>`
+                : `<button type="button" onclick="acknowledgeOpsNotification(decodeURIComponent('${{safeNotifArg}}'))" class="px-2.5 py-1 rounded-lg bg-white hover:bg-emerald-50 border border-[#DDDDDD] text-[#222222] text-[11px] font-bold cursor-pointer"><i class="fa-solid fa-check mr-1 text-emerald-700"></i>Acknowledge</button>`
               }}
             </div>
           </div>

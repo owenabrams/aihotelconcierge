@@ -13078,13 +13078,17 @@ async def get_registration_card_scan_endpoint(
 
 @app.get("/api/guests/dossier/{ref_or_id}")
 async def get_guest_dossier_endpoint(ref_or_id: str) -> dict[str, Any]:
-    """Retrieve unified Guest Dossier strictly derived from persisted booking, approval, folio, and flight state."""
+    """Retrieve unified Guest Dossier strictly derived from persisted booking, approval, folio, service, and notification state."""
     from datetime import date, datetime, timezone
     import re
+    from sqlalchemy import or_
     from app.hotel_models import (
         ApprovalRequestORM,
         FlightArrivalTrackingORM,
         FolioChargeRecordORM,
+        GuestServiceRequestORM,
+        HotelRoomChangeRequestORM,
+        HotelStaffNotificationORM,
         OtaBookingLogORM,
         PropertyORM,
         RoomTypeORM,
@@ -13100,8 +13104,6 @@ async def get_guest_dossier_endpoint(ref_or_id: str) -> dict[str, Any]:
         appr = res_appr.scalars().first()
 
         # 2. Search in OTA bookings (property-scoped whenever approval already pinned a property)
-        from sqlalchemy import or_
-
         stay_preds = [
             OtaBookingLogORM.ota_confirmation_no == ref_or_id,
             OtaBookingLogORM.id == ref_or_id,
@@ -13116,13 +13118,159 @@ async def get_guest_dossier_endpoint(ref_or_id: str) -> dict[str, Any]:
         res_stay = await session.execute(stay_stmt)
         stay = res_stay.scalars().first()
 
-        if not appr and not stay:
-            raise HTTPException(status_code=404, detail="Guest dossier not found")
+        # 2b. Notification bridge (handles historical alerts whose stay_ref points to hcase_* or approval_id/notif_id)
+        notif_stmt = (
+            select(HotelStaffNotificationORM)
+            .where(
+                or_(
+                    HotelStaffNotificationORM.id == ref_or_id,
+                    HotelStaffNotificationORM.stay_ref == ref_or_id,
+                    HotelStaffNotificationORM.approval_id == ref_or_id,
+                )
+            )
+            .order_by(HotelStaffNotificationORM.created_at.desc())
+            .limit(1)
+        )
+        notif = (await session.execute(notif_stmt)).scalars().first()
+        if appr is None and notif is not None and notif.approval_id:
+            appr = await session.get(ApprovalRequestORM, notif.approval_id)
+            if stay is None:
+                bridge_preds = [
+                    OtaBookingLogORM.ota_confirmation_no == ref_or_id,
+                    OtaBookingLogORM.id == ref_or_id,
+                    OtaBookingLogORM.case_id == ref_or_id,
+                ]
+                if notif.stay_ref:
+                    bridge_preds.extend([
+                        OtaBookingLogORM.ota_confirmation_no == notif.stay_ref,
+                        OtaBookingLogORM.case_id == notif.stay_ref,
+                    ])
+                if appr is not None:
+                    if appr.case_id:
+                        bridge_preds.extend([
+                            OtaBookingLogORM.ota_confirmation_no == appr.case_id,
+                            OtaBookingLogORM.case_id == appr.case_id,
+                        ])
+                    if appr.guest_name:
+                        bridge_preds.append(OtaBookingLogORM.guest_name == appr.guest_name)
+                bridge_stmt = select(OtaBookingLogORM).where(or_(*bridge_preds))
+                scoped_prop = (appr.property_id if appr else None) or notif.property_id
+                if scoped_prop:
+                    bridge_stmt = bridge_stmt.where(OtaBookingLogORM.property_id == scoped_prop)
+                stay = (await session.execute(bridge_stmt.limit(1))).scalars().first()
+
+        # 2c. In-house service requests, room changes, flight, folio, and durable Case fallbacks
+        srv_lookup_refs = [r for r in {ref_or_id, notif.stay_ref if notif else None, stay.ota_confirmation_no if stay else None, stay.case_id if stay else None} if r]
+        srv_conds = [GuestServiceRequestORM.id == ref_or_id]
+        if srv_lookup_refs:
+            srv_conds.append(GuestServiceRequestORM.stay_ref.in_(srv_lookup_refs))
+        srv_stmt = (
+            select(GuestServiceRequestORM)
+            .where(or_(*srv_conds))
+            .order_by(GuestServiceRequestORM.created_at.desc())
+            .limit(20)
+        )
+        service_requests = list((await session.execute(srv_stmt)).scalars().all())
+        primary_srv = service_requests[0] if service_requests else None
+
+        if stay is None and primary_srv is not None:
+            srv_stay_preds = []
+            if primary_srv.stay_ref:
+                srv_stay_preds.extend([
+                    OtaBookingLogORM.ota_confirmation_no == primary_srv.stay_ref,
+                    OtaBookingLogORM.case_id == primary_srv.stay_ref,
+                ])
+            clean_srv_guest = (primary_srv.guest_name or "").strip()
+            if clean_srv_guest and clean_srv_guest.lower() not in {"guest", "in-house guest", "valued guest"}:
+                srv_stay_preds.append(OtaBookingLogORM.guest_name == clean_srv_guest)
+            if srv_stay_preds:
+                stay = (
+                    await session.execute(
+                        select(OtaBookingLogORM)
+                        .where(
+                            OtaBookingLogORM.property_id == primary_srv.property_id,
+                            or_(*srv_stay_preds),
+                        )
+                        .order_by(OtaBookingLogORM.created_at.desc())
+                        .limit(1)
+                    )
+                ).scalars().first()
+            if stay is None and primary_srv.room_number:
+                stay = (
+                    await session.execute(
+                        select(OtaBookingLogORM)
+                        .where(
+                            OtaBookingLogORM.property_id == primary_srv.property_id,
+                            OtaBookingLogORM.raw_email_snippet.contains(f"[Room: {primary_srv.room_number}]"),
+                        )
+                        .order_by(OtaBookingLogORM.created_at.desc())
+                        .limit(1)
+                    )
+                ).scalars().first()
+
+        fallback_rc: HotelRoomChangeRequestORM | None = None
+        fallback_flight: FlightArrivalTrackingORM | None = None
+        fallback_folio: FolioChargeRecordORM | None = None
+        if stay is None and appr is None:
+            fallback_rc = (
+                await session.execute(
+                    select(HotelRoomChangeRequestORM)
+                    .where(
+                        or_(
+                            HotelRoomChangeRequestORM.id == ref_or_id,
+                            HotelRoomChangeRequestORM.stay_ref == ref_or_id,
+                        )
+                    )
+                    .order_by(HotelRoomChangeRequestORM.created_at.desc())
+                    .limit(1)
+                )
+            ).scalars().first()
+            if fallback_rc is not None:
+                rc_preds = [OtaBookingLogORM.ota_confirmation_no == fallback_rc.stay_ref]
+                if fallback_rc.ota_booking_id:
+                    rc_preds.append(OtaBookingLogORM.id == fallback_rc.ota_booking_id)
+                stay = (
+                    await session.execute(
+                        select(OtaBookingLogORM)
+                        .where(OtaBookingLogORM.property_id == fallback_rc.property_id, or_(*rc_preds))
+                        .limit(1)
+                    )
+                ).scalars().first()
+            if stay is None and primary_srv is None:
+                fallback_flight = (
+                    await session.execute(
+                        select(FlightArrivalTrackingORM)
+                        .where(
+                            or_(
+                                FlightArrivalTrackingORM.id == ref_or_id,
+                                FlightArrivalTrackingORM.stay_ref == ref_or_id,
+                            )
+                        )
+                        .order_by(FlightArrivalTrackingORM.created_at.desc())
+                        .limit(1)
+                    )
+                ).scalars().first()
+                fallback_folio = (
+                    await session.execute(
+                        select(FolioChargeRecordORM)
+                        .where(FolioChargeRecordORM.stay_ref == ref_or_id)
+                        .order_by(FolioChargeRecordORM.posted_at.desc())
+                        .limit(1)
+                    )
+                ).scalars().first()
 
         # 3. Resolve linked SafariCase for profile details
         from app.db import CaseORM
         from app.state_schema import SafariCase
-        target_case_id = (stay.case_id if stay else (appr.case_id if appr else ref_or_id))
+        target_case_id = (
+            stay.case_id
+            if stay and stay.case_id
+            else (
+                appr.case_id
+                if appr and appr.case_id
+                else (notif.stay_ref if notif and notif.stay_ref else ref_or_id)
+            )
+        )
         case = None
         if target_case_id:
             case_row = await session.get(CaseORM, target_case_id)
@@ -13132,10 +13280,63 @@ async def get_guest_dossier_endpoint(ref_or_id: str) -> dict[str, Any]:
                 except Exception:
                     pass
 
+        if not any((appr, stay, primary_srv, fallback_rc, fallback_flight, fallback_folio, case, notif)):
+            raise HTTPException(status_code=404, detail="Guest dossier not found")
+
         guest_name = (
-            stay.guest_name if stay and stay.guest_name else (appr.guest_name if appr else "Valued Guest")
+            stay.guest_name
+            if stay and stay.guest_name
+            else (
+                appr.guest_name
+                if appr and appr.guest_name
+                else (
+                    primary_srv.guest_name
+                    if primary_srv and primary_srv.guest_name
+                    else (
+                        fallback_rc.guest_name
+                        if fallback_rc and fallback_rc.guest_name
+                        else (
+                            fallback_flight.guest_name
+                            if fallback_flight and fallback_flight.guest_name
+                            else (
+                                fallback_folio.guest_name
+                                if fallback_folio and fallback_folio.guest_name
+                                else (
+                                    case.client.name
+                                    if case and case.client and case.client.name
+                                    else "Valued Guest"
+                                )
+                            )
+                        )
+                    )
+                )
+            )
         )
-        prop_id = stay.property_id if stay else (appr.property_id if appr else None)
+        prop_id = (
+            stay.property_id
+            if stay
+            else (
+                appr.property_id
+                if appr
+                else (
+                    primary_srv.property_id
+                    if primary_srv
+                    else (
+                        fallback_rc.property_id
+                        if fallback_rc
+                        else (
+                            fallback_flight.property_id
+                            if fallback_flight
+                            else (
+                                fallback_folio.property_id
+                                if fallback_folio
+                                else (notif.property_id if notif else None)
+                            )
+                        )
+                    )
+                )
+            )
+        )
         raw_snippet = (stay.raw_email_snippet or "") if stay else ""
 
         dispatch_match = re.search(r"\[EmergencyDispatch:\s*([^\]]+)\]", raw_snippet)
@@ -13148,6 +13349,10 @@ async def get_guest_dossier_endpoint(ref_or_id: str) -> dict[str, Any]:
             raw_snippet,
         ).strip(" |")
         raw_terms = (appr.requested_terms if appr else "") or ""
+        if not raw_terms and primary_srv:
+            raw_terms = f"{primary_srv.request_title}: {primary_srv.requested_items}"
+        elif not raw_terms and notif:
+            raw_terms = notif.message or ""
         terms = " | ".join(p for p in [raw_terms, clean_snippet] if p and p != raw_terms) or (raw_terms or clean_snippet or "")
         terms_lower = terms.lower()
 
@@ -13171,8 +13376,36 @@ async def get_guest_dossier_endpoint(ref_or_id: str) -> dict[str, Any]:
         elif em_match:
             guest_email = em_match.group(1)
 
-        ref_code = stay.ota_confirmation_no if stay else (appr.case_id if appr else ref_or_id)
-        channel = stay.source_channel if stay else "Direct Concierge / WhatsApp"
+        ref_code = (
+            stay.ota_confirmation_no
+            if stay
+            else (
+                appr.case_id
+                if appr and appr.case_id
+                else (
+                    primary_srv.stay_ref
+                    if primary_srv and primary_srv.stay_ref
+                    else (
+                        fallback_rc.stay_ref
+                        if fallback_rc
+                        else (notif.stay_ref if notif and notif.stay_ref else ref_or_id)
+                    )
+                )
+            )
+        )
+        channel = (
+            stay.source_channel
+            if stay
+            else (
+                "In-House Guest Service"
+                if primary_srv
+                else (
+                    notif.source_channel
+                    if notif and notif.source_channel
+                    else "Direct Concierge / WhatsApp"
+                )
+            )
+        )
 
         # 4. Query persisted flight, folio charges, and matching room type from DB
         candidate_refs = [
@@ -13181,7 +13414,10 @@ async def get_guest_dossier_endpoint(ref_or_id: str) -> dict[str, Any]:
                 ref_code,
                 stay.id if stay else None,
                 stay.case_id if stay else None,
+                appr.id if appr else None,
                 appr.case_id if appr else None,
+                notif.stay_ref if notif else None,
+                primary_srv.stay_ref if primary_srv else None,
             } if r
         ]
 
@@ -13253,7 +13489,19 @@ async def get_guest_dossier_endpoint(ref_or_id: str) -> dict[str, Any]:
 
         room_qty_m = re.search(r"(\d+)\s+rooms?\b", terms_lower)
         room_qty = int(room_qty_m.group(1)) if room_qty_m else 1
-        assigned_room = stay.assigned_room_number if stay else None
+        assigned_room = (
+            stay.assigned_room_number
+            if stay and stay.assigned_room_number
+            else (
+                primary_srv.room_number
+                if primary_srv and primary_srv.room_number
+                else (
+                    fallback_rc.current_room_number
+                    if fallback_rc and fallback_rc.current_room_number
+                    else (fallback_folio.room_number if fallback_folio and fallback_folio.room_number else None)
+                )
+            )
+        )
 
         # 6. Build Stay Breakdown strictly from real booking, folio, room type, and flight records
         segments: list[dict[str, Any]] = []
@@ -13367,6 +13615,18 @@ async def get_guest_dossier_endpoint(ref_or_id: str) -> dict[str, Any]:
                 "amount_usd": 0.0 if (stay and stay.complimentary_airport_pickup) else None,
             })
 
+        # Add in-house GuestServiceRequestORM items when not already itemized in folio_charges
+        for srv in service_requests:
+            if srv.department in charges_by_dept:
+                continue
+            segments.append({
+                "type": srv.department,
+                "title": srv.request_title,
+                "icon": "fa-bell-concierge",
+                "details": f"Room {srv.room_number} | {srv.requested_items} ({(srv.status or 'pending').replace('_', ' ').title()})",
+                "amount_usd": round(float(srv.amount_usd or 0.0), 2),
+            })
+
         non_accom_folio = round(sum(c.amount_usd for c in folio_charges if c.department != "accommodation"), 2)
         if stay_payout > 0:
             total_value = round(max(stay_payout + non_accom_folio, sum(c.amount_usd for c in folio_charges)), 2)
@@ -13474,7 +13734,23 @@ async def get_guest_dossier_endpoint(ref_or_id: str) -> dict[str, Any]:
                 return fallback
             return dt.strftime("%b %d, %H:%M UTC")
 
-        created_ts = (stay.created_at if stay and stay.created_at else (appr.created_at if appr else None))
+        created_ts = (
+            stay.created_at
+            if stay and stay.created_at
+            else (
+                appr.created_at
+                if appr and appr.created_at
+                else (
+                    primary_srv.created_at
+                    if primary_srv and primary_srv.created_at
+                    else (
+                        fallback_rc.created_at
+                        if fallback_rc and fallback_rc.created_at
+                        else (notif.created_at if notif else None)
+                    )
+                )
+            )
+        )
         neg_status = (
             "active" if (appr and appr.status in ("pending", "reminded", "escalated"))
             else ("completed" if (appr and appr.status in ("approved", "countered")) or is_confirmed else "pending")

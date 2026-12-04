@@ -40,6 +40,20 @@ def _is_valid_staff_email(email: str | None) -> bool:
     return not any(low.endswith(sfx) for sfx in _SYNTHETIC_EMAIL_DOMAINS)
 
 
+def _preferred_dossier_ref(
+    stay_ref: str | None,
+    approval_id: str | None,
+    notif_id: str | None = None,
+) -> str | None:
+    """Resolve the most reliable dossier identifier for a staff notification."""
+    clean_stay = (stay_ref or "").strip() or None
+    clean_appr = (approval_id or "").strip() or None
+    clean_notif = (notif_id or "").strip() or None
+    if clean_appr and (not clean_stay or clean_stay.startswith("hcase_")):
+        return clean_appr
+    return clean_stay or clean_appr or clean_notif
+
+
 def serialize_notification(n: HotelStaffNotificationORM) -> dict[str, Any]:
     return {
         "id": n.id,
@@ -51,6 +65,7 @@ def serialize_notification(n: HotelStaffNotificationORM) -> dict[str, Any]:
         "source_channel": n.source_channel,
         "stay_ref": n.stay_ref,
         "approval_id": n.approval_id,
+        "dossier_ref": _preferred_dossier_ref(n.stay_ref, n.approval_id, n.id),
         "target_role": n.target_role,
         "target_staff_email": n.target_staff_email,
         "email_alert_sent": bool(n.email_alert_sent),
@@ -140,8 +155,9 @@ async def dispatch_staff_notification(
     )
     base_url = (await effective_public_base_url(get_settings(), session)).rstrip("/")
     ops_link = f"{base_url}/hotel/{quote(prop_slug, safe='')}/ops"
-    if stay_ref:
-        ops_link += f"?open_dossier={quote(stay_ref, safe='')}"
+    dossier_target = _preferred_dossier_ref(stay_ref, approval_id)
+    if dossier_target:
+        ops_link += f"?open_dossier={quote(dossier_target, safe='')}"
     elif category in ("escalation", "sla_breach"):
         ops_link += "#sec-approvals"
 
