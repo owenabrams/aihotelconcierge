@@ -187,6 +187,11 @@ class TravelDocumentRecord(BaseModel):
     size_bytes: int = 0
     artifact_id: str
     uploaded_at: datetime = Field(default_factory=_utcnow)
+    page_count: int | None = None
+    extracted_summary: str | None = None
+    is_scanned: bool = False
+    is_encrypted: bool = False
+    extraction_engine: str | None = None
 
 
 class TripPreferences(BaseModel):

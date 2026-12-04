@@ -311,6 +311,52 @@ class SubQClient:
             logger.warning("SubQ OTA thread reconciliation schema invalid: %s", exc)
             return None
 
+    async def analyze_pdf_document(
+        self,
+        *,
+        text: str,
+        filename: str,
+        doc_kind: str = "general",
+        page_count: int = 1,
+        context: dict[str, Any] | None = None,
+    ) -> dict[str, Any] | None:
+        """Analyze extracted PDF text with SubQ Savant into structured hospitality/safari metadata."""
+        excerpt = (text or "").strip()[:100_000]
+        if not excerpt:
+            return None
+        prompt = (
+            "Analyze this extracted PDF document for a luxury African safari outfitter & hotel concierge platform. "
+            "Cite ONLY facts present in the extracted PDF text. Never output raw Unicode emojis. "
+            "Return strict JSON with keys: "
+            "summary (concise 2-4 sentence executive summary), "
+            "document_category (string), "
+            "key_facts (list of {label, value}), "
+            "action_items (list of strings), "
+            "dates (list of date strings), "
+            "amounts (list of currency/rate strings), "
+            "reference_codes (list of permit/booking/flight/policy codes), "
+            "confidence (float 0..1).\n\n"
+            f"METADATA: filename={filename}, doc_kind={doc_kind}, page_count={page_count}, "
+            f"context={json.dumps(context or {}, default=str)}\n\n"
+            f"EXTRACTED PDF TEXT:\n{excerpt}"
+        )
+        res = await self.chat_completion(
+            messages=[
+                {
+                    "role": "system",
+                    "content": "You are an expert hospitality and safari operations document analyst. Return strict JSON only.",
+                },
+                {"role": "user", "content": prompt},
+            ],
+            json_mode=True,
+            max_tokens=1600,
+        )
+        if not res or not res.parsed_json:
+            return None
+        data = dict(res.parsed_json)
+        data["evaluator"] = res.evaluator
+        return data
+
 
 class MockSubQClient(SubQClient):
     """Deterministic local/test SubQ client used only when USE_MOCK_SUBQ=true."""
@@ -354,6 +400,32 @@ class MockSubQClient(SubQClient):
             closing_reflection="Thank you for exploring East Africa with us; your memories remain safely archived here whenever the next horizon calls.",
             evaluator="mock_subq_savant",
         )
+
+    async def analyze_pdf_document(
+        self,
+        *,
+        text: str,
+        filename: str,
+        doc_kind: str = "general",
+        page_count: int = 1,
+        context: dict[str, Any] | None = None,
+    ) -> dict[str, Any] | None:
+        snippet = " ".join((text or "").split())[:180]
+        return {
+            "summary": f"SubQ Savant analyzed {filename} ({page_count} page(s), {doc_kind}): {snippet}",
+            "document_category": doc_kind or "general",
+            "key_facts": [
+                {"label": "Source File", "value": filename},
+                {"label": "Page Count", "value": str(page_count)},
+                {"label": "Category", "value": doc_kind or "general"},
+            ],
+            "action_items": ["Verify extracted dates and pricing figures before publishing."],
+            "dates": [],
+            "amounts": [],
+            "reference_codes": [],
+            "confidence": 0.92,
+            "evaluator": "mock_subq_savant",
+        }
 
 
 async def get_subq_client(

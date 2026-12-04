@@ -1609,6 +1609,11 @@ async function uploadMultipartEnvelope(url: string, body: FormData): Promise<Cas
     body,
   });
   if (!response.ok) {
+    if (response.status === 413) {
+      throw new Error(
+        "File is too large for upload (413). Please compress the PDF or image under 4.5 MB and try again.",
+      );
+    }
     let detail = "";
     try {
       const json = await response.json();

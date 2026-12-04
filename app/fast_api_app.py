@@ -270,6 +270,13 @@ from app.folio import (
     reconcile_extra_charges,
     render_safari_folio_html,
 )
+from app.services.pdf_ingestion import (
+    PdfCorruptError,
+    PdfEncryptedError,
+    PdfValidationError,
+    ingest_pdf_with_ai,
+    is_valid_pdf_bytes,
+)
 from app.journey_story import build_journey_story
 from app.live_safari import (
     LiveSafariManager,
@@ -4652,7 +4659,7 @@ async def upload_travel_document(
         raise HTTPException(status_code=413, detail="file exceeds MEDIA_MAX_BYTES")
     if is_decodable_image(data):
         content_type = image_media_type(data) or file.content_type or "image/jpeg"
-    elif data.startswith(b"%PDF-"):
+    elif is_valid_pdf_bytes(data):
         content_type = "application/pdf"
     else:
         raise HTTPException(
@@ -4673,6 +4680,30 @@ async def upload_travel_document(
     if not doc_title:
         doc_title = normalized_type.replace("_", " ").title()
 
+    pdf_meta: dict[str, Any] = {}
+    if content_type == "application/pdf":
+        try:
+            async with session_scope() as pdf_session:
+                ingest_res = await ingest_pdf_with_ai(
+                    data,
+                    filename=file.filename or "",
+                    doc_kind=normalized_type,
+                    title=doc_title,
+                    context={"case_id": case_id},
+                    session=pdf_session,
+                    company_id=case.company_id or get_settings().DEFAULT_COMPANY_ID,
+                    allow_encrypted=True,
+                )
+            pdf_meta = {
+                "page_count": ingest_res.extraction.page_count or None,
+                "extracted_summary": ingest_res.analysis.summary[:600] if ingest_res.analysis.summary else None,
+                "is_scanned": bool(ingest_res.extraction.is_scanned),
+                "is_encrypted": bool(ingest_res.extraction.is_encrypted),
+                "extraction_engine": ingest_res.extraction.engine,
+            }
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Best-effort travel PDF analysis skipped for case=%s: %s", case_id, exc)
+
     normalized_checklist_key = (checklist_key or "").strip() or None
     record = TravelDocumentRecord(
         doc_type=normalized_type,  # type: ignore[arg-type]
@@ -4682,6 +4713,7 @@ async def upload_travel_document(
         content_type=content_type,
         size_bytes=len(data),
         artifact_id=artifact_id,
+        **pdf_meta,
     )
 
     actor_label = f"ops:{principal.email or principal.uid}" if principal.is_staff else "client"
@@ -24450,6 +24482,93 @@ async def update_admin_integrations(
         "updated_keys": updated_keys,
         "message": f"Successfully updated {len(updated_keys)} integration setting(s). Active immediately.",
     }
+
+
+_PDF_INGEST_MAX_BYTES = 15 * 1024 * 1024
+
+
+async def _run_pdf_ingestion_upload(
+    *,
+    file: UploadFile,
+    doc_kind: str,
+    title: str,
+    context: dict[str, Any],
+    company_id: str | None,
+) -> dict[str, Any]:
+    """Validate uploaded PDF bytes, extract text/scan flags, and run SubQ Savant analysis."""
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=422, detail="Uploaded PDF file is empty.")
+    max_allowed = min(get_settings().MEDIA_MAX_BYTES, _PDF_INGEST_MAX_BYTES)
+    if len(data) > max_allowed:
+        raise HTTPException(
+            status_code=413,
+            detail="PDF file exceeds the maximum upload size limit. Please compress under 4.5 MB for web proxy uploads.",
+        )
+    if not is_valid_pdf_bytes(data):
+        raise HTTPException(
+            status_code=415,
+            detail="Only valid PDF files (.pdf) are supported for AI PDF ingestion.",
+        )
+    try:
+        async with session_scope() as session:
+            result = await ingest_pdf_with_ai(
+                data,
+                filename=file.filename or "document.pdf",
+                doc_kind=(doc_kind or "general").strip().lower() or "general",
+                title=(title or "").strip(),
+                context=context,
+                session=session,
+                company_id=company_id or get_settings().DEFAULT_COMPANY_ID,
+                allow_encrypted=False,
+            )
+            return result.model_dump(mode="json")
+    except PdfEncryptedError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except (PdfCorruptError, PdfValidationError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/admin/documents/ingest-pdf")
+async def admin_ingest_pdf_document(
+    file: UploadFile = File(...),
+    doc_kind: str = Form("general"),
+    title: str = Form(""),
+    company_id: str | None = Form(None),
+    principal: Principal = Depends(require_staff),
+) -> dict[str, Any]:
+    """Extract text and analyze a PDF brochure, rate sheet, SOP, or contract via SubQ Savant."""
+    target_company_id = (
+        company_id.strip()
+        if (principal.company_id == "*" and company_id and company_id.strip())
+        else _resolve_company_id(principal)
+    )
+    return await _run_pdf_ingestion_upload(
+        file=file,
+        doc_kind=doc_kind,
+        title=title,
+        context={"scope": "admin", "actor": principal.email or principal.uid},
+        company_id=target_company_id,
+    )
+
+
+@app.post("/api/properties/{property_id}/documents/ingest-pdf")
+async def property_ingest_pdf_document(
+    property_id: str,
+    file: UploadFile = File(...),
+    doc_kind: str = Form("hotel_sop"),
+    title: str = Form(""),
+) -> dict[str, Any]:
+    """Extract text and analyze a property SOP, rate sheet, or contract PDF via SubQ Savant."""
+    async with session_scope() as session:
+        resolved_prop = await _resolve_property_id(session, property_id, allow_unknown=True)
+    return await _run_pdf_ingestion_upload(
+        file=file,
+        doc_kind=doc_kind,
+        title=title,
+        context={"scope": "hotel_ops", "property_id": resolved_prop},
+        company_id=get_settings().DEFAULT_COMPANY_ID,
+    )
 
 
 if __name__ == "__main__":

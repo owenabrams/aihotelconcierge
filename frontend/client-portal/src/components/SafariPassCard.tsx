@@ -116,10 +116,16 @@ export function SafariPassCard({
     if (!inside) closeFn();
   }
 
+  const MAX_TRAVEL_DOC_BYTES = 10 * 1024 * 1024;
+
   async function handleSubmitUpload(e: FormEvent): Promise<void> {
     e.preventDefault();
     if (!selectedFile) {
       setError("Please select an image (JPG/PNG/WebP) or PDF document.");
+      return;
+    }
+    if (selectedFile.size > MAX_TRAVEL_DOC_BYTES) {
+      setError("File exceeds 10 MB (try compressing PDFs under 4.5 MB before uploading).");
       return;
     }
     setBusy(true);
@@ -393,7 +399,49 @@ export function SafariPassCard({
               {activeDoc.content_type.startsWith("image/") && activeDocUrl ? (
                 <img src={activeDocUrl} alt={activeDoc.title} className="safari-doc-full-img" />
               ) : activeDocUrl ? (
-                <iframe src={activeDocUrl} title={activeDoc.title} className="safari-doc-full-pdf" />
+                <div className="safari-doc-pdf-wrap">
+                  <div className="safari-doc-pdf-banner" data-component-id="safari-doc-pdf-banner">
+                    <div className="safari-doc-pdf-banner-copy">
+                      <strong>
+                        PDF Preview
+                        {activeDoc.page_count ? ` (${activeDoc.page_count} page${activeDoc.page_count === 1 ? "" : "s"})` : ""}
+                      </strong>
+                      <span>
+                        On iPhone / iPad Safari, inline preview may show page 1 only — open the full PDF for all pages.
+                      </span>
+                    </div>
+                    <div className="safari-doc-pdf-banner-actions">
+                      <a
+                        className="btn-primary"
+                        href={activeDocUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Open full PDF
+                      </a>
+                      <a
+                        className="btn-secondary"
+                        href={travelDocumentDownloadUrl(safariCase.id, activeDoc.id, proposalToken)}
+                        download={activeDoc.filename || undefined}
+                      >
+                        Download PDF
+                      </a>
+                    </div>
+                  </div>
+                  {(activeDoc.extracted_summary || activeDoc.is_scanned || activeDoc.is_encrypted) && (
+                    <div className="safari-doc-ai-meta" data-component-id="safari-doc-ai-meta">
+                      <span className="safari-doc-ai-badge">
+                        {activeDoc.is_encrypted
+                          ? "Password-Protected PDF"
+                          : activeDoc.is_scanned
+                            ? "Scanned PDF"
+                            : "Extracted Summary"}
+                      </span>
+                      {activeDoc.extracted_summary && <p>{activeDoc.extracted_summary}</p>}
+                    </div>
+                  )}
+                  <iframe src={activeDocUrl} title={activeDoc.title} className="safari-doc-full-pdf" />
+                </div>
               ) : null}
             </div>
             <div className="safari-doc-dialog-actions">

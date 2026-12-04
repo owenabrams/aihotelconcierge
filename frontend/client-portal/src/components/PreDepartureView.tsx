@@ -256,10 +256,16 @@ function ChecklistRow({
     }
   }
 
+  const MAX_TRAVEL_DOC_BYTES = 10 * 1024 * 1024;
+
   async function handleFileSelected(e: ChangeEvent<HTMLInputElement>): Promise<void> {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file || !mappedDocType) return;
+    if (file.size > MAX_TRAVEL_DOC_BYTES) {
+      setError("File exceeds 10 MB (try compressing PDFs under 4.5 MB before uploading).");
+      return;
+    }
     setUploading(true);
     setError(null);
     try {

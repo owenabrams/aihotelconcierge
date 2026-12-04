@@ -1702,3 +1702,93 @@ export function sceneAction(
     body: JSON.stringify({ expected_revision: expectedRevision }),
   });
 }
+
+// -- AI PDF Document Ingestion -------------------------------------------
+
+export interface PdfKeyFact {
+  label: string;
+  value: string;
+}
+
+export interface PdfExtractionResult {
+  filename: string;
+  size_bytes: number;
+  page_count: number;
+  pages_extracted: number;
+  text: string;
+  char_count: number;
+  truncated: boolean;
+  is_scanned: boolean;
+  is_encrypted: boolean;
+  needs_ocr: boolean;
+  engine: string;
+  warnings: string[];
+}
+
+export interface PdfDocumentAnalysis {
+  summary: string;
+  document_category: string;
+  key_facts: PdfKeyFact[];
+  action_items: string[];
+  dates: string[];
+  amounts: string[];
+  reference_codes: string[];
+  confidence: number;
+  evaluator: string;
+}
+
+export interface PdfIngestionResult {
+  filename: string;
+  doc_kind: string;
+  title: string;
+  size_bytes: number;
+  status: "ok" | "scanned_needs_ocr" | "encrypted";
+  extraction: PdfExtractionResult;
+  analysis: PdfDocumentAnalysis;
+}
+
+export async function ingestAdminPdf(
+  file: File,
+  options?: { docKind?: string; title?: string; companyId?: string | null },
+): Promise<PdfIngestionResult> {
+  const token = getToken();
+  const fd = new FormData();
+  fd.append("file", file);
+  fd.append("doc_kind", options?.docKind || "general");
+  fd.append("title", options?.title || "");
+  if (options?.companyId) {
+    fd.append("company_id", options.companyId);
+  }
+
+  const headers: Record<string, string> = {};
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const response = await fetch("/api/admin/documents/ingest-pdf", {
+    method: "POST",
+    headers,
+    body: fd,
+  });
+
+  const rawText = await response.text();
+  let body: unknown;
+  try {
+    body = rawText ? JSON.parse(rawText) : undefined;
+  } catch {
+    body = undefined;
+  }
+
+  if (!response.ok) {
+    if (response.status === 413) {
+      throw new ApiError(
+        413,
+        "PDF is too large for upload. Please compress under 4.5 MB and retry.",
+        body,
+      );
+    }
+    const detail = (body as { detail?: unknown } | undefined)?.detail ?? response.statusText;
+    const message = typeof detail === "string" ? detail : JSON.stringify(detail);
+    throw new ApiError(response.status, message, body);
+  }
+
+  return body as PdfIngestionResult;
+}

@@ -62,6 +62,11 @@ export type TravelDocumentRecord = {
   artifact_id: string;
   uploaded_at: string;
   url: string;
+  page_count?: number | null;
+  extracted_summary?: string | null;
+  is_scanned?: boolean;
+  is_encrypted?: boolean;
+  extraction_engine?: string | null;
 };
 
 export type DestinationWeather = {

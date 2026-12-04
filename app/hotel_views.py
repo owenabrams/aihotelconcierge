@@ -756,6 +756,15 @@ def render_hotel_ops_page(
                 <div class="text-[10px] text-[#717171] truncate">Chronological staff actions &amp; PIN updates</div>
               </div>
             </button>
+            <button onclick="toggleOpsToolsMenu(); openOpsPdfIngestModal()" class="w-full text-left flex items-center space-x-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-[#222222] hover:bg-[#F7F7F7] transition cursor-pointer">
+              <div class="w-7 h-7 rounded-lg bg-rose-50 text-[#FF385C] flex items-center justify-center text-xs shrink-0">
+                <i class="fa-solid fa-file-pdf"></i>
+              </div>
+              <div class="min-w-0">
+                <div class="font-bold text-[#222222]">AI PDF Ingestion (SOPs &amp; Rates)</div>
+                <div class="text-[10px] text-[#717171] truncate">Extract policies, rate sheets &amp; contracts</div>
+              </div>
+            </button>
             <div class="px-3 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-[#717171] border-t border-[#EBEBEB]">
               Executive Strategy &amp; Rollout (Section A.6)
             </div>
@@ -5855,7 +5864,8 @@ Special request: Late night airport shuttle pickup from Entebbe Airport</textare
 
       <div class="space-y-2 text-xs">
         <label for="opsPaperScanFile" class="block text-[10px] font-bold uppercase tracking-wider text-[#717171]">Optional: Upload Photo / PDF Scan of Signed Paper Card</label>
-        <input type="file" id="opsPaperScanFile" name="scan_file" accept="image/*,application/pdf" class="w-full text-xs file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border file:border-[#DDDDDD] file:text-xs file:font-bold file:bg-[#FAFAFA] hover:file:bg-gray-100">
+        <input type="file" id="opsPaperScanFile" name="scan_file" accept="image/*,application/pdf,.pdf" class="w-full text-xs file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border file:border-[#DDDDDD] file:text-xs file:font-bold file:bg-[#FAFAFA] hover:file:bg-gray-100">
+        <p class="text-[11px] text-[#717171]">JPEG, PNG, WebP, or PDF (recommended under 4.5 MB).</p>
         <div>
           <label for="opsPaperNotes" class="block text-[10px] font-bold uppercase tracking-wider text-[#717171] mb-1 mt-2">Reception Notes (Optional)</label>
           <input type="text" id="opsPaperNotes" name="notes" placeholder="e.g. Filed in Front Desk Binder B, verified original passport" class="w-full bg-[#FAFAFA] border border-[#DDDDDD] rounded-xl px-3 py-2 text-xs text-[#222222]">
@@ -5869,6 +5879,57 @@ Special request: Late night airport shuttle pickup from Entebbe Airport</textare
         <button type="submit" id="opsPaperRegSubmitBtn" class="px-5 py-2.5 min-h-[44px] rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs flex items-center space-x-2 shadow-sm cursor-pointer">
           <i class="fa-solid fa-check"></i>
           <span>Record Signed Paper Card</span>
+        </button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="opsPdfIngestModal" closedby="any" aria-labelledby="opsPdfIngestTitle" class="w-full max-w-2xl rounded-3xl p-0 border border-[#EBEBEB] shadow-2xl bg-white text-[#222222] m-auto max-h-[92vh] overflow-y-auto">
+    <form id="opsPdfIngestForm" onsubmit="submitOpsPdfIngest(event)" class="p-6 space-y-4">
+      <div class="flex items-start justify-between gap-3 border-b border-[#EBEBEB] pb-3">
+        <div>
+          <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-50 text-[#FF385C] border border-rose-200 mb-1">
+            <i class="fa-solid fa-file-pdf mr-1"></i>SubQ Savant PDF Analysis
+          </span>
+          <h1 id="opsPdfIngestTitle" class="text-base font-extrabold text-[#111111]">AI PDF Document Ingestion</h1>
+          <p class="text-xs text-[#717171]">Upload a hotel SOP, rate sheet, brochure, or supplier contract (.pdf) for structured extraction.</p>
+        </div>
+        <button type="button" onclick="closeOpsPdfIngestModal()" aria-label="Close PDF ingestion modal" class="w-10 h-10 rounded-full border border-[#DDDDDD] bg-white hover:bg-[#F7F7F7] flex items-center justify-center text-[#717171] hover:text-[#222222] transition cursor-pointer">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+        <div>
+          <label for="opsPdfIngestKind" class="block text-[10px] font-bold uppercase tracking-wider text-[#717171] mb-1">Document Category</label>
+          <select id="opsPdfIngestKind" class="w-full bg-[#FAFAFA] border border-[#DDDDDD] rounded-xl px-3 py-2.5 text-xs font-semibold text-[#222222]">
+            <option value="hotel_sop">Hotel SOP / Operations Policy</option>
+            <option value="rate_sheet">Rate Sheet / Tariff PDF</option>
+            <option value="brochure">Property / Safari Brochure</option>
+            <option value="contract">Supplier / Group Contract</option>
+            <option value="general">General Document</option>
+          </select>
+        </div>
+        <div>
+          <label for="opsPdfIngestTitleInput" class="block text-[10px] font-bold uppercase tracking-wider text-[#717171] mb-1">Optional Title Override</label>
+          <input type="text" id="opsPdfIngestTitleInput" placeholder="e.g. 2026 Entebbe Corporate Tariff" class="w-full bg-[#FAFAFA] border border-[#DDDDDD] rounded-xl px-3 py-2.5 text-xs font-semibold text-[#222222]">
+        </div>
+      </div>
+
+      <div class="space-y-1.5 text-xs">
+        <label for="opsPdfIngestFile" class="block text-[10px] font-bold uppercase tracking-wider text-[#717171]">Select PDF File</label>
+        <input type="file" id="opsPdfIngestFile" accept="application/pdf,.pdf" required class="w-full text-xs file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border file:border-[#DDDDDD] file:text-xs file:font-bold file:bg-[#FAFAFA] hover:file:bg-gray-100">
+        <p class="text-[11px] text-[#717171]">Unlocked text or scanned PDFs supported (max 10 MB; recommended under 4.5 MB).</p>
+      </div>
+
+      <div id="opsPdfIngestError" role="status" aria-live="polite" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold"></div>
+      <div id="opsPdfIngestResult" class="hidden space-y-3 p-4 rounded-2xl bg-[#FAFAFA] border border-[#EBEBEB] text-xs"></div>
+
+      <div class="pt-3 border-t border-[#EBEBEB] flex justify-end gap-2">
+        <button type="button" onclick="closeOpsPdfIngestModal()" class="px-4 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl border border-[#DDDDDD] hover:bg-[#F7F7F7] text-[#222222] cursor-pointer">Close</button>
+        <button type="submit" id="opsPdfIngestSubmitBtn" class="px-5 py-2.5 min-h-[44px] rounded-xl bg-[#FF385C] hover:bg-[#E00B41] text-white font-bold text-xs flex items-center space-x-2 shadow-sm cursor-pointer">
+          <i class="fa-solid fa-wand-magic-sparkles"></i>
+          <span>Extract &amp; Analyze PDF</span>
         </button>
       </div>
     </form>
@@ -10352,7 +10413,12 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
       fd.append('notes', document.getElementById('opsPaperNotes').value.trim());
       const scanInput = document.getElementById('opsPaperScanFile');
       if (scanInput && scanInput.files && scanInput.files[0]) {{
-        fd.append('scan_file', scanInput.files[0]);
+        const scanFile = scanInput.files[0];
+        if (scanFile.size > 10 * 1024 * 1024) {{
+          showErr('Scan file is too large (max 10 MB; recommended under 4.5 MB). Please compress and retry.');
+          return;
+        }}
+        fd.append('scan_file', scanFile);
       }}
 
       btn.disabled = true;
@@ -10362,8 +10428,19 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
           method: 'POST',
           body: fd
         }});
-        const d = await res.json();
-        if (!res.ok) throw new Error(d.detail || 'Could not record paper registration card');
+        const rawText = await res.text();
+        let d = null;
+        try {{
+          d = rawText ? JSON.parse(rawText) : null;
+        }} catch (_) {{
+          d = null;
+        }}
+        if (!res.ok) {{
+          if (res.status === 413) {{
+            throw new Error('Scan file is too large for upload (max 4.5 MB through cloud proxy). Please compress the PDF or photo and retry.');
+          }}
+          throw new Error((d && (d.detail || d.message)) || `Could not record paper registration card (HTTP ${{res.status}})`);
+        }}
         closeOpsPaperRegModal();
         showToast(`Wet-ink paper Registration Card logged (${{d.paper_form_serial}})!`);
         await openDossier(ref);
@@ -10374,6 +10451,105 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
       }} finally {{
         btn.disabled = false;
         btn.innerHTML = '<i class="fa-solid fa-check"></i><span>Record Signed Paper Card</span>';
+      }}
+    }}
+
+    function openOpsPdfIngestModal() {{
+      const dlg = document.getElementById('opsPdfIngestModal');
+      const errBox = document.getElementById('opsPdfIngestError');
+      const resBox = document.getElementById('opsPdfIngestResult');
+      if (errBox) {{ errBox.classList.add('hidden'); errBox.textContent = ''; }}
+      if (resBox) {{ resBox.classList.add('hidden'); resBox.innerHTML = ''; }}
+      if (dlg && typeof dlg.showModal === 'function') dlg.showModal();
+    }}
+
+    function closeOpsPdfIngestModal() {{
+      const dlg = document.getElementById('opsPdfIngestModal');
+      if (dlg && dlg.open) dlg.close();
+    }}
+
+    async function submitOpsPdfIngest(e) {{
+      e.preventDefault();
+      const fileInput = document.getElementById('opsPdfIngestFile');
+      const kindSelect = document.getElementById('opsPdfIngestKind');
+      const titleInput = document.getElementById('opsPdfIngestTitleInput');
+      const errBox = document.getElementById('opsPdfIngestError');
+      const resBox = document.getElementById('opsPdfIngestResult');
+      const btn = document.getElementById('opsPdfIngestSubmitBtn');
+
+      const showErr = (msg) => {{
+        if (errBox) {{
+          errBox.textContent = msg;
+          errBox.classList.remove('hidden');
+        }}
+      }};
+      if (errBox) {{ errBox.classList.add('hidden'); errBox.textContent = ''; }}
+
+      const file = fileInput && fileInput.files ? fileInput.files[0] : null;
+      if (!file) {{
+        showErr('Please select a PDF file to analyze.');
+        return;
+      }}
+      if (file.size > 10 * 1024 * 1024) {{
+        showErr('PDF file exceeds 10 MB limit (recommended under 4.5 MB). Please compress and retry.');
+        return;
+      }}
+
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('doc_kind', kindSelect ? kindSelect.value : 'hotel_sop');
+      fd.append('title', titleInput ? titleInput.value.trim() : '');
+
+      btn.disabled = true;
+      btn.innerHTML = '<i class="fa-solid fa-spinner animate-spin"></i><span>Analyzing PDF...</span>';
+      try {{
+        const res = await fetch(`/api/properties/${{encodeURIComponent(PROP_ID)}}/documents/ingest-pdf`, {{
+          method: 'POST',
+          body: fd
+        }});
+        const rawText = await res.text();
+        let d = null;
+        try {{
+          d = rawText ? JSON.parse(rawText) : null;
+        }} catch (_) {{
+          d = null;
+        }}
+        if (!res.ok) {{
+          if (res.status === 413) {{
+            throw new Error('PDF is too large for upload (max 4.5 MB through cloud proxy). Please compress the PDF and retry.');
+          }}
+          throw new Error((d && (d.detail || d.message)) || `PDF ingestion failed (HTTP ${{res.status}})`);
+        }}
+        if (resBox && d) {{
+          const ext = d.extraction || {{}};
+          const an = d.analysis || {{}};
+          const facts = (an.key_facts || []).map((f) => `<div class="flex justify-between gap-3 py-1 border-b border-[#EBEBEB]"><span class="font-bold text-[#717171]">${{escapeHtml(f.label || '')}}</span><span class="font-semibold text-[#111111] text-right">${{escapeHtml(f.value || '')}}</span></div>`).join('');
+          const warnings = (ext.warnings || []).map((w) => `<li class="text-amber-900 font-semibold">${{escapeHtml(w)}}</li>`).join('');
+          const actions = (an.action_items || []).map((a) => `<li>${{escapeHtml(a)}}</li>`).join('');
+          const statusLabel = d.status === 'scanned_needs_ocr' ? 'Scanned (OCR Recommended)' : 'Extracted';
+          const evalLabel = an.evaluator && an.evaluator.includes('subq') ? 'SubQ Savant' : 'Deterministic Parser';
+          resBox.innerHTML = `
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="font-extrabold text-[#111111]">${{escapeHtml(d.title || d.filename || 'Document')}}</div>
+              <div class="flex flex-wrap gap-1.5">
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white border border-[#DDDDDD] text-[#222222]">${{ext.page_count || 0}} page(s)</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 border border-rose-200 text-[#FF385C]">${{escapeHtml(evalLabel)}}</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${{d.status === 'scanned_needs_ocr' ? 'bg-amber-100 text-amber-950 border border-amber-300' : 'bg-emerald-50 text-emerald-800 border border-emerald-200'}}">${{escapeHtml(statusLabel)}}</span>
+              </div>
+            </div>
+            <p class="text-[#222222] leading-relaxed">${{escapeHtml(an.summary || '')}}</p>
+            ${{warnings ? `<ul class="list-disc pl-4 space-y-1 p-2.5 rounded-xl bg-amber-50 border border-amber-200">${{warnings}}</ul>` : ''}}
+            ${{facts ? `<div class="space-y-0.5">${{facts}}</div>` : ''}}
+            ${{actions ? `<div><div class="font-bold text-[#717171] uppercase text-[10px] mb-1">Recommended Next Actions</div><ul class="list-disc pl-4 space-y-1 text-[#222222]">${{actions}}</ul></div>` : ''}}
+          `;
+          resBox.classList.remove('hidden');
+        }}
+        showToast('PDF extracted and analyzed.');
+      }} catch (err) {{
+        showErr(err.message);
+      }} finally {{
+        btn.disabled = false;
+        btn.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles"></i><span>Extract &amp; Analyze PDF</span>';
       }}
     }}
 

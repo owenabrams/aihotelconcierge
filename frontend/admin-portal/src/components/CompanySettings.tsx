@@ -29,6 +29,7 @@ import {
   type TenantControls,
 } from "../api";
 import { MediaPicker } from "./MediaPicker";
+import { PdfIngestionPanel } from "./PdfIngestionPanel";
 import { MapAssets } from "./maps/MapAssets";
 import { MapLayers } from "./maps/MapLayers";
 import { MapPresets } from "./maps/MapPresets";
@@ -768,6 +769,8 @@ export function CompanySettings({
             </div>
           </section>
         </div>
+
+        <PdfIngestionPanel companyId={companyId} />
 
         {isSuperAdmin && (
           <details className="settings-advanced" data-component-id="settings-advanced-platform">

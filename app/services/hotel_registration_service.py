@@ -28,12 +28,14 @@ from urllib.parse import quote
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.exif import image_media_type, is_decodable_image
 from app.hotel_models import (
     HotelAuditLogORM,
     HotelRegistrationCardORM,
     OtaBookingLogORM,
     PropertyORM,
 )
+from app.services.pdf_ingestion import is_valid_pdf_bytes
 
 REGISTRATION_POLICY_VERSION = "2026-v1"
 VALID_ID_TYPES = frozenset({"passport", "national_id", "driving_permit"})
@@ -500,6 +502,37 @@ async def upsert_digital_registration_card(
     return serialize_registration_card(card, property_id=property_id, stay=stay, prop=prop, include_signature=True)
 
 
+def _resolve_paper_scan_content_type(
+    scan_bytes: bytes,
+    scan_content_type: str | None,
+    scan_filename: str | None,
+) -> str:
+    """Resolve and validate paper registration scan MIME type using magic bytes + extension fallback."""
+    if len(scan_bytes) == 0:
+        raise ValueError("Uploaded registration scan file is empty.")
+    if len(scan_bytes) > MAX_SCAN_BYTES:
+        raise ValueError("Uploaded registration scan exceeds 10 MB limit.")
+
+    if is_decodable_image(scan_bytes):
+        return image_media_type(scan_bytes) or "image/jpeg"
+    if is_valid_pdf_bytes(scan_bytes):
+        return "application/pdf"
+
+    ctype = (scan_content_type or "").split(";")[0].strip().lower()
+    if ctype in ALLOWED_SCAN_CONTENT_TYPES:
+        return "image/jpeg" if ctype == "image/jpg" else ctype
+
+    if ctype in ("", "application/octet-stream", "binary/octet-stream") and scan_filename:
+        ext_guess = Path(scan_filename).suffix.lower()
+        for k, v in ALLOWED_SCAN_CONTENT_TYPES.items():
+            if v == ext_guess or (ext_guess == ".jpeg" and v == ".jpg"):
+                return "image/jpeg" if k == "image/jpg" else k
+
+    raise ValueError(
+        "Uploaded registration scan must be JPG, PNG, WebP, or PDF."
+    )
+
+
 def _store_paper_scan_file(
     *,
     property_id: str,
@@ -509,32 +542,17 @@ def _store_paper_scan_file(
     scan_filename: str | None,
 ) -> tuple[str, str]:
     """Validate and persist an uploaded wet-ink paper registration card scan."""
-    ctype = (scan_content_type or "").split(";")[0].strip().lower()
-    if not ctype and scan_filename:
-        ext_guess = Path(scan_filename).suffix.lower()
-        for k, v in ALLOWED_SCAN_CONTENT_TYPES.items():
-            if v == ext_guess or (ext_guess == ".jpeg" and v == ".jpg"):
-                ctype = k
-                break
-    if ctype not in ALLOWED_SCAN_CONTENT_TYPES:
-        raise ValueError(
-            "Uploaded registration scan must be JPG, PNG, WebP, or PDF."
-        )
-    if len(scan_bytes) == 0:
-        raise ValueError("Uploaded registration scan file is empty.")
-    if len(scan_bytes) > MAX_SCAN_BYTES:
-        raise ValueError("Uploaded registration scan exceeds 10 MB limit.")
+    canonical_ctype = _resolve_paper_scan_content_type(scan_bytes, scan_content_type, scan_filename)
 
     safe_prop = re.sub(r"[^A-Za-z0-9_-]", "_", property_id)
     safe_ref = re.sub(r"[^A-Za-z0-9_-]", "_", stay_ref)
-    ext = ALLOWED_SCAN_CONTENT_TYPES[ctype]
+    ext = ALLOWED_SCAN_CONTENT_TYPES[canonical_ctype]
     rel_path = Path("hotel") / safe_prop / "registrations" / f"{safe_ref}_{uuid.uuid4().hex[:8]}{ext}"
     abs_path = (ARTIFACTS_ROOT / rel_path).resolve()
     if not abs_path.is_relative_to(ARTIFACTS_ROOT):
         raise ValueError("Invalid artifact destination path.")
     abs_path.parent.mkdir(parents=True, exist_ok=True)
     abs_path.write_bytes(scan_bytes)
-    canonical_ctype = "image/jpeg" if ctype == "image/jpg" else ctype
     return rel_path.as_posix(), canonical_ctype
 
 
@@ -562,20 +580,7 @@ async def save_paper_scan_durable(
 
     settings = get_settings()
     if settings.MEDIA_PROVIDER == "gcs" and settings.MEDIA_BUCKET:
-        ctype = (scan_content_type or "").split(";")[0].strip().lower()
-        if not ctype and scan_filename:
-            ext_guess = Path(scan_filename).suffix.lower()
-            for k, v in ALLOWED_SCAN_CONTENT_TYPES.items():
-                if v == ext_guess or (ext_guess == ".jpeg" and v == ".jpg"):
-                    ctype = k
-                    break
-        if ctype not in ALLOWED_SCAN_CONTENT_TYPES:
-            raise ValueError("Uploaded registration scan must be JPG, PNG, WebP, or PDF.")
-        if len(scan_bytes) == 0:
-            raise ValueError("Uploaded registration scan file is empty.")
-        if len(scan_bytes) > MAX_SCAN_BYTES:
-            raise ValueError("Uploaded registration scan exceeds 10 MB limit.")
-        canonical_ctype = "image/jpeg" if ctype == "image/jpg" else ctype
+        canonical_ctype = _resolve_paper_scan_content_type(scan_bytes, scan_content_type, scan_filename)
         safe_prop = re.sub(r"[^A-Za-z0-9_-]", "_", property_id)
         safe_ref = re.sub(r"[^A-Za-z0-9_-]", "_", stay_ref)
         case_key = f"hotel_reg_{safe_prop}"
