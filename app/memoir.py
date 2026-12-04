@@ -96,6 +96,62 @@ async def _approved_route_points(
     return await TrackingService(session).consented_route_points(case, events)
 
 
+async def _synthesize_memoir_narrative(
+    case: SafariCase,
+    sightings: list,
+    case_events: list,
+    memories: list[dict],
+    session: AsyncSession,
+) -> dict | None:
+    """Optional whole-trip editorial synthesis powered by SubQ Savant (4M context)."""
+    try:
+        from app.adapters.subq_client import get_subq_client
+
+        client = await get_subq_client(session=session, company_id=case.company_id)
+        if client is None:
+            return None
+
+        trip_context = {
+            "case_id": case.id,
+            "guest_name": case.client.name or "Guest",
+            "destinations": (
+                getattr(case.preferences, "destinations", None)
+                or getattr(case.preferences, "parks", None)
+                or []
+            ) if case.preferences else [],
+            "travel_date": (
+                getattr(case.trip_brief, "travel_date", None)
+                if getattr(case, "trip_brief", None)
+                else (
+                    getattr(case.preferences, "travel_month", None)
+                    if case.preferences
+                    else None
+                )
+            ),
+            "sightings": [
+                {
+                    "title": getattr(s, "species", None) or getattr(s, "moment_kind", "moment"),
+                    "location": getattr(s, "location", None),
+                    "note": getattr(s, "note", None),
+                    "captured_at": s.captured_at.isoformat() if getattr(s, "captured_at", None) else None,
+                    "elevation_m": getattr(s, "elevation_m", None),
+                }
+                for s in sightings
+            ],
+            "reflections": [
+                ev.payload.get("response")
+                for ev in case_events
+                if getattr(ev, "kind", None) == "campfire_response" and isinstance(ev.payload, dict)
+            ],
+            "memories": [m.get("content") for m in memories if isinstance(m, dict) and m.get("content")],
+        }
+        narrative = await client.synthesize_memoir_narrative(trip_context)
+        return narrative.model_dump() if narrative is not None else None
+    except Exception:
+        logger.warning("SubQ memoir narrative synthesis skipped", exc_info=True)
+        return None
+
+
 async def generate_memoir(
     case: SafariCase,
     manager: LiveSafariManager,
@@ -203,6 +259,7 @@ async def generate_memoir(
     photo_data_uris: dict[str, str] = await _build_photo_data_uris(case, sightings)
     cover_image_data_uri = await _build_cover_image_data_uri(case, sightings, session)
     caption_waypoints = _caption_waypoints(waypoints)
+    subq_narrative = await _synthesize_memoir_narrative(case, sightings, case_events, memories, session)
 
     if case.memoir_artifact_id:
         version = (case.memoir_version or 0) + 1
@@ -215,6 +272,7 @@ async def generate_memoir(
         sighting_days=sighting_days,
         people_met_moments=people_met_moments,
         memories=memories,
+        subq_narrative=subq_narrative,
         route_map_data_uri=route_map_data_uri,
         route_map_attribution=route_map_attribution,
         route_waypoints=caption_waypoints,

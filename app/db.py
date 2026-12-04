@@ -346,6 +346,14 @@ _ADDED_COLUMNS: list[tuple[str, str, str]] = [
     ("hotel_property_configs", "room_image_url", "VARCHAR(1024)"),
     ("hotel_property_configs", "dining_image_url", "VARCHAR(1024)"),
     ("hotel_property_configs", "chauffeur_image_url", "VARCHAR(1024)"),
+    ("runtime_settings", "subq_enabled", "BOOLEAN"),
+    ("runtime_settings", "subq_api_key", "VARCHAR(512)"),
+    ("runtime_settings", "subq_base_url", "VARCHAR(512)"),
+    ("runtime_settings", "subq_model", "VARCHAR(255)"),
+    ("runtime_settings", "local_vision_pwa_enabled", "BOOLEAN"),
+    ("runtime_settings", "local_vision_model_id", "VARCHAR(255)"),
+    ("runtime_settings", "local_vision_endpoint", "VARCHAR(512)"),
+    ("runtime_settings", "local_vision_api_key", "VARCHAR(512)"),
 ]
 
 _ADDITIVE_INDEXES: tuple[tuple[str, str], ...] = (

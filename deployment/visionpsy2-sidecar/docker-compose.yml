@@ -1,0 +1,33 @@
+services:
+  visionpsy2-edge:
+    image: ghcr.io/ggml-org/llama.cpp:server
+    container_name: qvac-visionpsy2-850m-edge
+    restart: unless-stopped
+    ports:
+      - "8081:8081"
+    volumes:
+      - visionpsy2_models:/models
+    environment:
+      LLAMA_ARG_HF_REPO: qvac/VisionPsy2-850M-GGUF
+      LLAMA_ARG_HOST: "0.0.0.0"
+      LLAMA_ARG_PORT: "8081"
+      LLAMA_ARG_CTX_SIZE: "4096"
+      # Optional bearer API key; paste matching value into Admin Settings -> Local Vision API Key
+      # LLAMA_ARG_API_KEY: "${LOCAL_VISION_API_KEY:-}"
+    command:
+      - "--hf-repo"
+      - "qvac/VisionPsy2-850M-GGUF"
+      - "--port"
+      - "8081"
+      - "--host"
+      - "0.0.0.0"
+      - "--ctx-size"
+      - "4096"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8081/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  visionpsy2_models:

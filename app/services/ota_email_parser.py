@@ -408,6 +408,64 @@ def parse_ota_confirmation_email(subject: str, body: str) -> ParsedOtaBooking:
     )
 
 
+async def _reconcile_ota_thread_if_enabled(
+    session: AsyncSession,
+    property_id: str,
+    existing: OtaBookingLogORM,
+    subject: str,
+    body: str,
+    parsed: ParsedOtaBooking,
+) -> None:
+    """Use SubQ Savant (when enabled) to reconcile multi-email OTA amendments cleanly."""
+    try:
+        from app.adapters.subq_client import get_subq_client
+
+        client = await get_subq_client(session=session)
+        if client is None:
+            return
+        thread_ctx = {
+            "property_id": property_id,
+            "existing_stay": {
+                "ota_confirmation_no": existing.ota_confirmation_no,
+                "status": existing.processing_status,
+                "check_in_date": existing.check_in_date,
+                "check_out_date": existing.check_out_date,
+                "room_type_name": existing.room_type_name,
+                "payout_total_usd": existing.payout_total_usd,
+                "raw_email_snippet": existing.raw_email_snippet,
+            },
+            "incoming_email": {
+                "event_type": str(parsed.event_type),
+                "subject": subject,
+                "body": _clean_email_body(body)[:4000],
+                "parsed_check_in": parsed.check_in_date,
+                "parsed_check_out": parsed.check_out_date,
+                "parsed_room_type": parsed.room_type_name,
+                "parsed_payout_usd": parsed.payout_total_usd,
+            },
+        }
+        rec = await client.reconcile_ota_thread(thread_ctx)
+        if rec is None or rec.confidence < 0.7:
+            return
+        if rec.net_check_in:
+            existing.check_in_date = rec.net_check_in
+        if rec.net_check_out:
+            existing.check_out_date = rec.net_check_out
+        if rec.room_type_name:
+            existing.room_type_name = rec.room_type_name
+        if rec.net_payout_usd is not None and rec.net_payout_usd >= 0:
+            existing.payout_total_usd = float(rec.net_payout_usd)
+        if rec.summary:
+            from app.services.hotel_domain_service import BookingMetadataCodec
+
+            existing.raw_email_snippet = BookingMetadataCodec.append_note_preserving_tags(
+                existing.raw_email_snippet,
+                f"[SubQ Reconciled: {rec.summary}]",
+            )
+    except Exception:
+        logger.warning("SubQ OTA thread reconciliation skipped for %s", existing.ota_confirmation_no, exc_info=True)
+
+
 async def ingest_ota_booking_email(
     session: AsyncSession,
     property_id: str,
@@ -455,6 +513,7 @@ async def ingest_ota_booking_email(
             existing.raw_email_snippet,
             f"OTA Amendment applied ({parsed.check_in_date} -> {parsed.check_out_date}, {parsed.room_type_name}, ${parsed.payout_total_usd:.0f})",
         )
+        await _reconcile_ota_thread_if_enabled(session, property_id, existing, subject, body, parsed)
         existing.processing_status = OtaProcessingStatus.MODIFIED
         try:
             # Clear previous room so conflict-free engine re-verifies for the new dates/category

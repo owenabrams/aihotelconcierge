@@ -16774,15 +16774,35 @@ async def get_shift_handover_endpoint(
     property_id: str,
     shift_period: str = "afternoon",
     shift_date: str | None = None,
+    deep_audit: bool = Query(default=False, description="When true, attaches 30-day SubQ/deterministic deep audit brief."),
 ) -> dict[str, Any]:
     """Get active shift briefing, float counts, open SLAs, and pending flight arrivals."""
     from app.services.hotel_domain_service import HotelDomainService
 
     async with session_scope() as session:
         property_id = await _resolve_property_id(session, property_id, allow_unknown=True)
-        return await HotelDomainService.get_or_create_shift_handover(
+        handover = await HotelDomainService.get_or_create_shift_handover(
             session, property_id, shift_period=shift_period, shift_date=shift_date
         )
+        if deep_audit:
+            handover = dict(handover)
+            handover["deep_audit"] = await HotelDomainService.generate_deep_property_audit(
+                session, property_id, days=30
+            )
+        return handover
+
+
+@app.get("/api/properties/{property_id}/deep-audit")
+async def get_property_deep_audit_endpoint(
+    property_id: str,
+    days: int = Query(default=30, ge=1, le=365),
+) -> dict[str, Any]:
+    """Run tenant-isolated Night Audit & operational intelligence brief (SubQ Savant when enabled)."""
+    from app.services.hotel_domain_service import HotelDomainService
+
+    async with session_scope() as session:
+        property_id = await _resolve_property_id(session, property_id, allow_unknown=True)
+        return await HotelDomainService.generate_deep_property_audit(session, property_id, days=days)
 
 
 @app.post("/api/properties/{property_id}/shift-handover/initiate")
@@ -17909,9 +17929,13 @@ async def ai_and_pipeline_readiness_endpoint(
     reasoning_model_id = get_effective_reasoning_model_id()
     sub_agent_names = [sa.name for sa in (root_agent.sub_agents or [])]
 
+    from app.settings import effective_local_vision_config, effective_subq_config
+
     async with session_scope() as session:
         admin_repo = AdminRepository(session)
         controls = await admin_repo.get_tenant_controls(s.DEFAULT_COMPANY_ID)
+        subq_cfg = await effective_subq_config(s, session, s.DEFAULT_COMPANY_ID)
+        lv_cfg = await effective_local_vision_config(s, session, s.DEFAULT_COMPANY_ID)
         props_res = await session.execute(select(PropertyORM).where(PropertyORM.is_active == True))
         active_props = props_res.scalars().all()
         await session.commit()
@@ -17946,6 +17970,21 @@ async def ai_and_pipeline_readiness_endpoint(
             live_probe_result["embeddings_ok"] = False
             live_probe_result["embeddings_error"] = str(exc)
 
+        if subq_cfg.enabled and subq_cfg.api_key:
+            try:
+                from app.adapters.subq_client import SubQClient
+
+                subq_client = SubQClient(subq_cfg)
+                subq_res = await subq_client.chat_completion(
+                    messages=[{"role": "user", "content": "Reply with OK"}],
+                    max_tokens=16,
+                )
+                live_probe_result["subq_ok"] = bool(subq_res and subq_res.evaluator == "subq_savant")
+                live_probe_result["subq_latency_ms"] = round(subq_res.latency_ms, 1) if subq_res else None
+            except Exception as exc:
+                live_probe_result["subq_ok"] = False
+                live_probe_result["subq_error"] = str(exc)
+
     overall_ready = (vertex_configured or api_key_configured) and len(sub_agent_names) >= 6 and len(active_props) >= 1
     return {
         "status": "ready" if overall_ready else "degraded",
@@ -17959,6 +17998,18 @@ async def ai_and_pipeline_readiness_endpoint(
             "embeddings_model": EMBEDDING_MODEL,
             "jev_coprocessor_configured": jev_configured,
         },
+        "subq_savant": {
+            "enabled": subq_cfg.enabled,
+            "configured": bool(subq_cfg.api_key),
+            "credential_source": subq_cfg.api_key_source,
+            "model": subq_cfg.model,
+            "base_url": subq_cfg.base_url,
+        },
+        "local_vision": {
+            "pwa_enabled": lv_cfg.pwa_enabled,
+            "model_id": lv_cfg.model_id,
+            "edge_sidecar_configured": bool(lv_cfg.endpoint),
+        },
         "safari_agents": {
             "coordinator": root_agent.name,
             "sub_agents": sub_agent_names,
@@ -17971,6 +18022,25 @@ async def ai_and_pipeline_readiness_endpoint(
             "durable_state_machine_linked": True,
         },
         "live_probe": live_probe_result,
+    }
+
+
+@app.get("/api/client/ai-capabilities")
+async def client_ai_capabilities_endpoint() -> dict[str, Any]:
+    """Public non-secret AI capability flags for client PWA and Hotel Guest Check-In."""
+    from app.settings import effective_local_vision_config, effective_subq_config
+
+    s = get_settings()
+    async with session_scope() as session:
+        lv_cfg = await effective_local_vision_config(s, session, s.DEFAULT_COMPANY_ID)
+        subq_cfg = await effective_subq_config(s, session, s.DEFAULT_COMPANY_ID)
+        await session.commit()
+    return {
+        "local_vision_pwa_enabled": lv_cfg.pwa_enabled,
+        "local_vision_model_id": lv_cfg.model_id,
+        "local_vision_edge_configured": bool(lv_cfg.endpoint),
+        "subq_long_context_available": bool(subq_cfg.enabled and subq_cfg.api_key),
+        "subq_model": subq_cfg.model,
     }
 
 
@@ -21508,12 +21578,28 @@ async def admin_list_staff(
 
 def _runtime_settings_dict(row: RuntimeSettingsORM) -> dict[str, Any]:
     """Serialise a ``RuntimeSettingsORM`` row to JSON for the admin API response."""
+    s = get_settings()
+    admin_subq_key = (row.subq_api_key or "").strip()
+    env_subq_key = (s.SUBQ_API_KEY or "").strip()
+    subq_key_source = "admin_override" if admin_subq_key else ("env" if env_subq_key else "unset")
+    eff_subq_key = admin_subq_key or env_subq_key
+    if row.subq_enabled is False:
+        subq_eff_enabled = False
+    elif row.subq_enabled is True:
+        subq_eff_enabled = True
+    else:
+        subq_eff_enabled = bool(s.SUBQ_ENABLED or eff_subq_key)
+
+    admin_lv_key = (row.local_vision_api_key or "").strip()
+    env_lv_key = (s.LOCAL_VISION_API_KEY or "").strip()
+    lv_key_source = "admin_override" if admin_lv_key else ("env" if env_lv_key else "unset")
+    lv_eff_pwa = bool(row.local_vision_pwa_enabled) if row.local_vision_pwa_enabled is not None else bool(s.LOCAL_VISION_PWA_ENABLED)
+
     return {
         "company_id": row.company_id,
         "agent_engine_enabled": row.agent_engine_enabled,
         "agent_model_reasoning": row.agent_model_reasoning,
-        # This credential is write-only.  Never echo it, including to a
-        # super-admin, logs, tests, browser storage, or a subsequent GET.
+        # Write-only credentials: never echo, including to super-admins.
         "google_maps_api_key": None,
         "google_maps_api_key_configured": bool(row.google_maps_api_key),
         "database_url": row.database_url,
@@ -21521,6 +21607,20 @@ def _runtime_settings_dict(row: RuntimeSettingsORM) -> dict[str, Any]:
         "deposit_pct": row.deposit_pct,
         "max_discount_pct": row.max_discount_pct,
         "agent_model_fast": row.agent_model_fast,
+        "subq_enabled": row.subq_enabled,
+        "subq_effective_enabled": subq_eff_enabled,
+        "subq_api_key": None,
+        "subq_api_key_configured": bool(eff_subq_key),
+        "subq_api_key_source": subq_key_source,
+        "subq_base_url": row.subq_base_url,
+        "subq_model": row.subq_model,
+        "local_vision_pwa_enabled": row.local_vision_pwa_enabled,
+        "local_vision_effective_pwa_enabled": lv_eff_pwa,
+        "local_vision_model_id": row.local_vision_model_id,
+        "local_vision_endpoint": row.local_vision_endpoint,
+        "local_vision_api_key": None,
+        "local_vision_api_key_configured": bool(admin_lv_key or env_lv_key),
+        "local_vision_api_key_source": lv_key_source,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
     }
 

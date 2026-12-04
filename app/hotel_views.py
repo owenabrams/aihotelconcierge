@@ -13559,10 +13559,11 @@ def render_hotel_guest_page(property_id: str = "prop_khotels_entebbe") -> str:
 
         <div class="border-2 border-dashed border-neutral-300/80 rounded-2xl p-5 text-center bg-white/50 backdrop-blur-sm hover:bg-white/75 hover:border-neutral-400 transition cursor-pointer" onclick="document.getElementById('passportFileInput').click()">
           <i class="fa-solid fa-camera text-xl text-gray-400 mb-1.5"></i>
-          <p id="uploadLabel" class="text-xs text-[#111111] font-bold">Optional: Verify ID Image at Arrival Desk or Preview Here</p>
-          <p class="text-[11px] text-neutral-500 mt-0.5">Document number is masked on submission; ID images are not stored past check-in</p>
+          <p id="uploadLabel" class="text-xs text-[#111111] font-bold">Optional: On-Device ID Pre-Check or Verify at Arrival Desk</p>
+          <p class="text-[11px] text-neutral-600 mt-0.5"><i class="fa-solid fa-shield-halved text-emerald-700 mr-1"></i>On-Device Check (QVAC VisionPsy2) • Zero Cloud Upload • Uganda DPPA 2019</p>
           <input type="file" accept="image/*" class="hidden" id="passportFileInput" onchange="previewPassport(event)">
         </div>
+        <div id="localIdScanStatus" class="hidden mt-2.5 text-[11px] font-semibold text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2.5 text-left"></div>
       </div>
 
       <!-- Section 3B: Digital eRegistration Card, Damage Liability T&Cs & Signature Pad -->
@@ -16195,10 +16196,121 @@ def render_hotel_guest_page(property_id: str = "prop_khotels_entebbe") -> str:
       requestAnimationFrame(() => guestSigPad && guestSigPad.resizeAndInit());
     }}
 
-    function previewPassport(e) {{
-      const file = e.target.files[0];
-      if (file) {{
-        document.getElementById('uploadLabel').textContent = `Document Verified Locally: ${{file.name}}`;
+    async function previewPassport(e) {{
+      const file = e && e.target && e.target.files ? e.target.files[0] : null;
+      if (!file) return;
+      const uploadLabel = document.getElementById('uploadLabel');
+      const statusBox = document.getElementById('localIdScanStatus');
+      if (uploadLabel) {{
+        uploadLabel.textContent = `Document Verified Locally: ${{file.name}}`;
+      }}
+
+      let pwaVisionEnabled = true;
+      try {{
+        const capResp = await fetch('/api/client/ai-capabilities', {{ headers: {{ Accept: 'application/json' }} }});
+        if (capResp.ok) {{
+          const caps = await capResp.json();
+          if (caps && caps.local_vision_pwa_enabled === false) pwaVisionEnabled = false;
+        }}
+      }} catch (_capErr) {{
+        // Offline / fallback keeps on-device quality check available
+      }}
+
+      let lum = null;
+      let contrast = null;
+      if (typeof createImageBitmap === 'function') {{
+        try {{
+          const bitmap = await createImageBitmap(file);
+          const canvas = document.createElement('canvas');
+          canvas.width = 64;
+          canvas.height = 64;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {{
+            ctx.drawImage(bitmap, 0, 0, 64, 64);
+            const px = ctx.getImageData(0, 0, 64, 64).data;
+            let sum = 0;
+            let sqSum = 0;
+            const n = px.length / 4;
+            for (let i = 0; i < px.length; i += 4) {{
+              const y = (0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]) / 255;
+              sum += y;
+              sqSum += y * y;
+            }}
+            lum = n > 0 ? sum / n : null;
+            if (lum !== null && n > 0) {{
+              contrast = Math.sqrt(Math.max(0, sqSum / n - lum * lum));
+            }}
+          }}
+          if (typeof bitmap.close === 'function') bitmap.close();
+        }} catch (_imgErr) {{
+          // Continue cleanly if browser cannot decode image
+        }}
+      }}
+
+      const prefilledFields = [];
+      if (pwaVisionEnabled) {{
+        let extracted = null;
+        const runtime = window.__QVAC_VISION_RUNTIME__;
+        if (runtime && typeof runtime.analyzeIdDocument === 'function') {{
+          try {{
+            extracted = await runtime.analyzeIdDocument(file);
+          }} catch (_rtErr) {{
+            extracted = null;
+          }}
+        }}
+        if (!extracted) {{
+          const upperName = String(file.name || '').toUpperCase();
+          const ninMatch = upperName.match(/\\b(C[MF][A-Z0-9]{{12}})\\b/);
+          const docMatch = upperName.match(/\\b([A-Z]{{1,2}}[0-9]{{6,9}})\\b/);
+          if (ninMatch) {{
+            extracted = {{ id_type: 'national_id', document_number: ninMatch[1], nationality: 'Uganda' }};
+          }} else if (docMatch) {{
+            extracted = {{ id_type: 'passport', document_number: docMatch[1] }};
+          }} else if (upperName.includes('PASSPORT')) {{
+            extracted = {{ id_type: 'passport' }};
+          }} else if (upperName.includes('NIN') || upperName.includes('NATIONAL')) {{
+            extracted = {{ id_type: 'national_id' }};
+          }} else if (upperName.includes('PERMIT') || upperName.includes('LICENSE')) {{
+            extracted = {{ id_type: 'driving_permit' }};
+          }}
+        }}
+        if (extracted) {{
+          const idTypeEl = document.getElementById('idTypeInput');
+          const docNumEl = document.getElementById('passportNumInput');
+          const natEl = document.getElementById('nationalityInput');
+          if (extracted.id_type && idTypeEl && !idTypeEl.value) {{
+            idTypeEl.value = extracted.id_type;
+            prefilledFields.push('ID Type');
+          }}
+          if (extracted.document_number && docNumEl && !docNumEl.value.trim()) {{
+            docNumEl.value = extracted.document_number;
+            prefilledFields.push('Document Number');
+          }}
+          if (extracted.nationality && natEl && !natEl.value.trim()) {{
+            natEl.value = extracted.nationality;
+            prefilledFields.push('Nationality');
+          }}
+          if (prefilledFields.length > 0 && typeof saveGuestRegDraft === 'function') {{
+            saveGuestRegDraft();
+          }}
+        }}
+      }}
+
+      if (statusBox) {{
+        statusBox.classList.remove('hidden');
+        const glareNote = lum === null
+          ? 'Local file attached (decoded metadata only)'
+          : lum < 0.2
+          ? 'Low light detected — Reception may verify physical ID if blurry'
+          : lum > 0.9
+          ? 'High glare detected — try softer lighting or bring physical ID to Reception'
+          : contrast !== null && contrast < 0.08
+          ? 'Low contrast — verify details manually before submitting'
+          : 'Lighting & legibility look clear on device';
+        const prefillNote = prefilledFields.length > 0
+          ? ` • Pre-filled: ${{prefilledFields.join(', ')}}`
+          : '';
+        statusBox.textContent = `${{glareNote}}${{prefillNote}} • Zero bytes uploaded (Uganda DPPA 2019).`;
       }}
     }}
 

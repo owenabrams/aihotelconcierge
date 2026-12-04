@@ -119,6 +119,14 @@ export function CompanySettings({
     deposit_pct: string;
     max_discount_pct: string;
     agent_model_fast: string;
+    subq_enabled: "" | "true" | "false";
+    subq_api_key: string;
+    subq_base_url: string;
+    subq_model: string;
+    local_vision_pwa_enabled: "" | "true" | "false";
+    local_vision_model_id: string;
+    local_vision_endpoint: string;
+    local_vision_api_key: string;
   }>({
     agent_engine_enabled: false,
     agent_model_reasoning: "",
@@ -128,7 +136,32 @@ export function CompanySettings({
     deposit_pct: "",
     max_discount_pct: "",
     agent_model_fast: "",
+    subq_enabled: "",
+    subq_api_key: "",
+    subq_base_url: "",
+    subq_model: "",
+    local_vision_pwa_enabled: "",
+    local_vision_model_id: "",
+    local_vision_endpoint: "",
+    local_vision_api_key: "",
   });
+  const [runtimeMeta, setRuntimeMeta] = useState<{
+    subq_effective_enabled: boolean;
+    subq_api_key_configured: boolean;
+    subq_api_key_source: "admin_override" | "env" | "unset";
+    local_vision_effective_pwa_enabled: boolean;
+    local_vision_api_key_configured: boolean;
+    local_vision_api_key_source: "admin_override" | "env" | "unset";
+  }>({
+    subq_effective_enabled: false,
+    subq_api_key_configured: false,
+    subq_api_key_source: "unset",
+    local_vision_effective_pwa_enabled: true,
+    local_vision_api_key_configured: false,
+    local_vision_api_key_source: "unset",
+  });
+  const [clearSubqKey, setClearSubqKey] = useState(false);
+  const [clearLvKey, setClearLvKey] = useState(false);
   const [tenantControls, setTenantControls] = useState<TenantControls | null>(null);
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const [tenantControlsError, setTenantControlsError] = useState<string | null>(null);
@@ -164,7 +197,30 @@ export function CompanySettings({
             deposit_pct: rs.deposit_pct != null ? String(rs.deposit_pct) : "",
             max_discount_pct: rs.max_discount_pct != null ? String(rs.max_discount_pct) : "",
             agent_model_fast: rs.agent_model_fast ?? "",
+            subq_enabled: rs.subq_enabled === true ? "true" : rs.subq_enabled === false ? "false" : "",
+            subq_api_key: "",
+            subq_base_url: rs.subq_base_url ?? "",
+            subq_model: rs.subq_model ?? "",
+            local_vision_pwa_enabled:
+              rs.local_vision_pwa_enabled === true
+                ? "true"
+                : rs.local_vision_pwa_enabled === false
+                ? "false"
+                : "",
+            local_vision_model_id: rs.local_vision_model_id ?? "",
+            local_vision_endpoint: rs.local_vision_endpoint ?? "",
+            local_vision_api_key: "",
           });
+          setRuntimeMeta({
+            subq_effective_enabled: Boolean(rs.subq_effective_enabled),
+            subq_api_key_configured: Boolean(rs.subq_api_key_configured),
+            subq_api_key_source: rs.subq_api_key_source ?? "unset",
+            local_vision_effective_pwa_enabled: rs.local_vision_effective_pwa_enabled ?? true,
+            local_vision_api_key_configured: Boolean(rs.local_vision_api_key_configured),
+            local_vision_api_key_source: rs.local_vision_api_key_source ?? "unset",
+          });
+          setClearSubqKey(false);
+          setClearLvKey(false);
         } else {
           setRuntimeError("Could not load platform settings. Saving is disabled.");
         }
@@ -269,9 +325,28 @@ export function CompanySettings({
         deposit_pct: runtimeForm.deposit_pct.trim() ? parseInt(runtimeForm.deposit_pct, 10) || null : null,
         max_discount_pct: runtimeForm.max_discount_pct.trim() ? parseInt(runtimeForm.max_discount_pct, 10) || null : null,
         agent_model_fast: runtimeForm.agent_model_fast.trim() || null,
+        subq_enabled: runtimeForm.subq_enabled === "" ? null : runtimeForm.subq_enabled === "true",
+        subq_base_url: runtimeForm.subq_base_url.trim() || null,
+        subq_model: runtimeForm.subq_model.trim() || null,
+        local_vision_pwa_enabled:
+          runtimeForm.local_vision_pwa_enabled === "" ? null : runtimeForm.local_vision_pwa_enabled === "true",
+        local_vision_model_id: runtimeForm.local_vision_model_id.trim() || null,
+        local_vision_endpoint: runtimeForm.local_vision_endpoint.trim() || null,
       };
       const mapsKey = runtimeForm.google_maps_api_key.trim();
       if (mapsKey) body.google_maps_api_key = mapsKey;
+      const subqKey = runtimeForm.subq_api_key.trim();
+      if (subqKey) {
+        body.subq_api_key = subqKey;
+      } else if (clearSubqKey) {
+        body.subq_api_key = null;
+      }
+      const lvKey = runtimeForm.local_vision_api_key.trim();
+      if (lvKey) {
+        body.local_vision_api_key = lvKey;
+      } else if (clearLvKey) {
+        body.local_vision_api_key = null;
+      }
       const rs = await updateRuntimeSettings(body);
       setRuntimeForm({
         agent_engine_enabled: rs.agent_engine_enabled,
@@ -282,7 +357,30 @@ export function CompanySettings({
         deposit_pct: rs.deposit_pct != null ? String(rs.deposit_pct) : "",
         max_discount_pct: rs.max_discount_pct != null ? String(rs.max_discount_pct) : "",
         agent_model_fast: rs.agent_model_fast ?? "",
+        subq_enabled: rs.subq_enabled === true ? "true" : rs.subq_enabled === false ? "false" : "",
+        subq_api_key: "",
+        subq_base_url: rs.subq_base_url ?? "",
+        subq_model: rs.subq_model ?? "",
+        local_vision_pwa_enabled:
+          rs.local_vision_pwa_enabled === true
+            ? "true"
+            : rs.local_vision_pwa_enabled === false
+            ? "false"
+            : "",
+        local_vision_model_id: rs.local_vision_model_id ?? "",
+        local_vision_endpoint: rs.local_vision_endpoint ?? "",
+        local_vision_api_key: "",
       });
+      setRuntimeMeta({
+        subq_effective_enabled: Boolean(rs.subq_effective_enabled),
+        subq_api_key_configured: Boolean(rs.subq_api_key_configured),
+        subq_api_key_source: rs.subq_api_key_source ?? "unset",
+        local_vision_effective_pwa_enabled: rs.local_vision_effective_pwa_enabled ?? true,
+        local_vision_api_key_configured: Boolean(rs.local_vision_api_key_configured),
+        local_vision_api_key_source: rs.local_vision_api_key_source ?? "unset",
+      });
+      setClearSubqKey(false);
+      setClearLvKey(false);
       setRuntimeSavedAt(Date.now());
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save runtime settings");
@@ -975,6 +1073,262 @@ export function CompanySettings({
               Model identifier for standard responses.{" "}
               <strong>Requires restart.</strong>
             </p>
+
+            {/* SubQ Savant (4M-Context Long-Horizon Reasoning) */}
+            <hr style={{ margin: "24px 0", border: "none", borderTop: "1px solid #e5e7eb" }} />
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+              <h4 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>
+                SubQ Savant (4M-Context Long-Horizon Reasoning)
+              </h4>
+              <span
+                style={{
+                  fontSize: 12,
+                  padding: "2px 8px",
+                  borderRadius: 999,
+                  background: runtimeMeta.subq_effective_enabled ? "#ecfdf5" : "#f3f4f6",
+                  color: runtimeMeta.subq_effective_enabled ? "#047857" : "#4b5563",
+                  fontWeight: 600,
+                }}
+              >
+                {runtimeMeta.subq_effective_enabled ? "Active" : "Disabled / Fallback"}
+              </span>
+            </div>
+            <p className="admin-form-hint" style={{ marginTop: 0, marginBottom: 14 }}>
+              Powers full-trip safari memoir synthesis, 30-day hotel deep property audits, and long OTA email thread reconciliation. Works live immediately upon save.
+            </p>
+
+            <div className="settings-field">
+              <label htmlFor="runtime-subq-enabled">
+                SubQ Savant Routing{" "}
+                <span className="settings-field-hint">(SUBQ_ENABLED override)</span>
+              </label>
+              <select
+                id="runtime-subq-enabled"
+                className="admin-form-input"
+                value={runtimeForm.subq_enabled}
+                onChange={(e) =>
+                  setRuntimeForm((f) => ({
+                    ...f,
+                    subq_enabled: e.target.value as "" | "true" | "false",
+                  }))
+                }
+                data-component-id="select-runtime-subq-enabled"
+              >
+                <option value="">Inherit environment default (SUBQ_ENABLED)</option>
+                <option value="true">Enabled (Force active when key is set)</option>
+                <option value="false">Disabled (Instant kill switch)</option>
+              </select>
+            </div>
+
+            <div className="settings-field">
+              <label htmlFor="runtime-subq-api-key">
+                SubQ API Key{" "}
+                <span className="settings-field-hint">
+                  ({runtimeMeta.subq_api_key_configured
+                    ? `Configured via ${runtimeMeta.subq_api_key_source === "admin_override" ? "Admin override" : "Environment variable"}`
+                    : "Not set"}
+                  {clearSubqKey ? " — marked to clear on save" : ""})
+                </span>
+              </label>
+              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <input
+                  id="runtime-subq-api-key"
+                  className="admin-form-input"
+                  type="password"
+                  autoComplete="new-password"
+                  value={runtimeForm.subq_api_key}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setClearSubqKey(false);
+                    setRuntimeForm((f) => ({ ...f, subq_api_key: val }));
+                  }}
+                  placeholder={
+                    runtimeMeta.subq_api_key_configured
+                      ? "Leave blank to keep stored key (enter to replace)"
+                      : "Enter SubQ API key (env: SUBQ_API_KEY)"
+                  }
+                  data-component-id="input-runtime-subq-api-key"
+                />
+                {runtimeMeta.subq_api_key_source === "admin_override" && (
+                  <button
+                    type="button"
+                    className="admin-btn-secondary"
+                    onClick={() => {
+                      setClearSubqKey((prev) => !prev);
+                      setRuntimeForm((f) => ({ ...f, subq_api_key: "" }));
+                    }}
+                    style={{ whiteSpace: "nowrap" }}
+                    data-component-id="btn-clear-subq-key"
+                  >
+                    {clearSubqKey ? "Keep key" : "Clear override"}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="settings-field">
+              <label htmlFor="runtime-subq-base-url">
+                SubQ Base URL{" "}
+                <span className="settings-field-hint">(OpenAI-compatible /v1 endpoint)</span>
+              </label>
+              <input
+                id="runtime-subq-base-url"
+                className="admin-form-input"
+                type="url"
+                value={runtimeForm.subq_base_url}
+                onChange={(e) =>
+                  setRuntimeForm((f) => ({ ...f, subq_base_url: e.target.value }))
+                }
+                placeholder="https://api.subq.ai/v1 (env: SUBQ_BASE_URL)"
+                data-component-id="input-runtime-subq-base-url"
+              />
+            </div>
+
+            <div className="settings-field">
+              <label htmlFor="runtime-subq-model">
+                SubQ Model ID{" "}
+                <span className="settings-field-hint">(sparse-attention reasoning model)</span>
+              </label>
+              <input
+                id="runtime-subq-model"
+                className="admin-form-input"
+                type="text"
+                value={runtimeForm.subq_model}
+                onChange={(e) =>
+                  setRuntimeForm((f) => ({ ...f, subq_model: e.target.value }))
+                }
+                placeholder="subq-savant-1.4 (env: SUBQ_MODEL)"
+                data-component-id="input-runtime-subq-model"
+              />
+            </div>
+
+            {/* QVAC VisionPsy2 (On-Device PWA & Edge VLM) */}
+            <hr style={{ margin: "24px 0", border: "none", borderTop: "1px solid #e5e7eb" }} />
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+              <h4 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>
+                QVAC VisionPsy2 (On-Device PWA &amp; Edge Vision)
+              </h4>
+              <span
+                style={{
+                  fontSize: 12,
+                  padding: "2px 8px",
+                  borderRadius: 999,
+                  background: runtimeMeta.local_vision_effective_pwa_enabled ? "#ecfdf5" : "#f3f4f6",
+                  color: runtimeMeta.local_vision_effective_pwa_enabled ? "#047857" : "#4b5563",
+                  fontWeight: 600,
+                }}
+              >
+                {runtimeMeta.local_vision_effective_pwa_enabled ? "PWA Active" : "PWA Paused"}
+              </span>
+            </div>
+            <p className="admin-form-hint" style={{ marginTop: 0, marginBottom: 14 }}>
+              Enables zero-cloud offline wildlife identification in the Safari PWA, DPPA-safe on-device ID verification in Hotel Guest Check-In, and optional local VisionPsy2-850M housekeeping verification sidecar.
+            </p>
+
+            <div className="settings-field">
+              <label htmlFor="runtime-lv-pwa-enabled">
+                PWA On-Device Vision{" "}
+                <span className="settings-field-hint">(LOCAL_VISION_PWA_ENABLED)</span>
+              </label>
+              <select
+                id="runtime-lv-pwa-enabled"
+                className="admin-form-input"
+                value={runtimeForm.local_vision_pwa_enabled}
+                onChange={(e) =>
+                  setRuntimeForm((f) => ({
+                    ...f,
+                    local_vision_pwa_enabled: e.target.value as "" | "true" | "false",
+                  }))
+                }
+                data-component-id="select-runtime-lv-pwa-enabled"
+              >
+                <option value="">Inherit environment default (Enabled by default)</option>
+                <option value="true">Enabled (WebGPU/ONNX + DPPA ID pre-fill)</option>
+                <option value="false">Disabled (Hide on-device vision prompts)</option>
+              </select>
+            </div>
+
+            <div className="settings-field">
+              <label htmlFor="runtime-lv-model-id">
+                PWA / Edge Model ID{" "}
+                <span className="settings-field-hint">(WebGPU ONNX / HuggingFace ID)</span>
+              </label>
+              <input
+                id="runtime-lv-model-id"
+                className="admin-form-input"
+                type="text"
+                value={runtimeForm.local_vision_model_id}
+                onChange={(e) =>
+                  setRuntimeForm((f) => ({ ...f, local_vision_model_id: e.target.value }))
+                }
+                placeholder="qvac/VisionPsy2-490M (env: LOCAL_VISION_MODEL_ID)"
+                data-component-id="input-runtime-lv-model-id"
+              />
+            </div>
+
+            <div className="settings-field">
+              <label htmlFor="runtime-lv-endpoint">
+                Self-Hosted Edge Vision Endpoint{" "}
+                <span className="settings-field-hint">(optional VisionPsy2-850M sidecar URL)</span>
+              </label>
+              <input
+                id="runtime-lv-endpoint"
+                className="admin-form-input"
+                type="url"
+                value={runtimeForm.local_vision_endpoint}
+                onChange={(e) =>
+                  setRuntimeForm((f) => ({ ...f, local_vision_endpoint: e.target.value }))
+                }
+                placeholder="http://localhost:8081/v1 (env: LOCAL_VISION_ENDPOINT)"
+                data-component-id="input-runtime-lv-endpoint"
+              />
+            </div>
+
+            <div className="settings-field">
+              <label htmlFor="runtime-lv-api-key">
+                Edge Vision API Key{" "}
+                <span className="settings-field-hint">
+                  ({runtimeMeta.local_vision_api_key_configured
+                    ? `Configured via ${runtimeMeta.local_vision_api_key_source === "admin_override" ? "Admin override" : "Environment variable"}`
+                    : "Not set"}
+                  {clearLvKey ? " — marked to clear on save" : ""})
+                </span>
+              </label>
+              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <input
+                  id="runtime-lv-api-key"
+                  className="admin-form-input"
+                  type="password"
+                  autoComplete="new-password"
+                  value={runtimeForm.local_vision_api_key}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setClearLvKey(false);
+                    setRuntimeForm((f) => ({ ...f, local_vision_api_key: val }));
+                  }}
+                  placeholder={
+                    runtimeMeta.local_vision_api_key_configured
+                      ? "Leave blank to keep stored token (enter to replace)"
+                      : "Optional bearer token (env: LOCAL_VISION_API_KEY)"
+                  }
+                  data-component-id="input-runtime-lv-api-key"
+                />
+                {runtimeMeta.local_vision_api_key_source === "admin_override" && (
+                  <button
+                    type="button"
+                    className="admin-btn-secondary"
+                    onClick={() => {
+                      setClearLvKey((prev) => !prev);
+                      setRuntimeForm((f) => ({ ...f, local_vision_api_key: "" }));
+                    }}
+                    style={{ whiteSpace: "nowrap" }}
+                    data-component-id="btn-clear-lv-key"
+                  >
+                    {clearLvKey ? "Keep key" : "Clear override"}
+                  </button>
+                )}
+              </div>
+            </div>
 
             {/* Runtime save button */}
             <div style={{ marginTop: 20, display: "flex", alignItems: "center", gap: 12 }}>

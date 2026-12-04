@@ -591,6 +591,22 @@ class RuntimeSettingsUpdate(BaseModel):
     """Model id for non-reasoning / fast-turn agents. Overrides
     ``AGENT_MODEL_FAST`` env var. Requires restart to take effect (model
     instances are constructed at agent initialization time)."""
+    subq_enabled: bool | None = None
+    """Enable/disable SubQ Savant 4M-context reasoning immediately without restart."""
+    subq_api_key: str | None = None
+    """Write-only SubQ.AI bearer credential; overrides ``SUBQ_API_KEY`` env var."""
+    subq_base_url: str | None = None
+    """Override OpenAI-compatible SubQ base URL (defaults to ``https://api.subq.ai/v1``)."""
+    subq_model: str | None = None
+    """Override SubQ Savant model identifier (defaults to ``subq-savant-1.4``)."""
+    local_vision_pwa_enabled: bool | None = None
+    """Enable/disable opt-in on-device QVAC VisionPsy2-490M browser vision features."""
+    local_vision_model_id: str | None = None
+    """Override QVAC VisionPsy2 model identifier (defaults to ``qvac/VisionPsy2-490M``)."""
+    local_vision_endpoint: str | None = None
+    """Optional self-hosted QVAC VisionPsy2-850M-GGUF OpenAI-compatible edge sidecar URL."""
+    local_vision_api_key: str | None = None
+    """Write-only bearer API key for the optional VisionPsy2-850M edge sidecar."""
     model_config = ConfigDict(extra="forbid")
 
 

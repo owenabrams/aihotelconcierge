@@ -614,6 +614,26 @@
     </div>
   </section>
 
+  {# ------------------------- Editorial foreword ------------------------- #}
+  {% if subq_narrative and subq_narrative.opening_letter %}
+  <section class="section">
+    <div class="section-head">
+      <p class="kicker">Chronicle foreword</p>
+      <h2>A Note From the Trail</h2>
+    </div>
+    <div class="memory">
+      <p class="memory-text">{{ subq_narrative.opening_letter | nl2br }}</p>
+    </div>
+    {% if subq_narrative.highlight_quotes %}
+    <div style="margin-top: 12px;">
+      {% for quote in subq_narrative.highlight_quotes %}
+      <p class="stat-note">"{{ quote }}"</p>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </section>
+  {% endif %}
+
   {# ------------------------------ Trip stats ----------------------------- #}
   <section class="section">
     <div class="section-head">
@@ -864,6 +884,17 @@
   {% endif %}
 
   {# ------------------------------ Back page ------------------------------ #}
+  {% if subq_narrative and subq_narrative.closing_reflection %}
+  <section class="section">
+    <div class="section-head">
+      <p class="kicker">Closing reflection</p>
+      <h2>The Road Home</h2>
+    </div>
+    <div class="memory">
+      <p class="memory-text">{{ subq_narrative.closing_reflection | nl2br }}</p>
+    </div>
+  </section>
+  {% endif %}
   <section class="back-cover">
     <p class="crest">Wanderlust<span class="dot"> · </span>Safaris</p>
     <p class="crest-sub">Crafted by Wanderlust</p>

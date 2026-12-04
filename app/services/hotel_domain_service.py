@@ -5363,5 +5363,242 @@ class HotelDomainService:
             },
         }
 
+    @classmethod
+    async def generate_deep_property_audit(
+        cls,
+        session: AsyncSession,
+        property_id: str,
+        *,
+        days: int = 30,
+    ) -> dict[str, Any]:
+        """Compile tenant-isolated operational logs and synthesize a Night Audit & Handover brief.
+
+        Always computes deterministic revenue/SLA/housekeeping metrics locally; when
+        SubQ Savant (4M context) is enabled in Admin Runtime Settings, passes the
+        full historical slice for deep cross-record pattern analysis.
+        """
+        from app.adapters.subq_client import (
+            PropertyAuditBrief,
+            PropertyAuditFinding,
+            get_subq_client,
+        )
+        from app.hotel_models import HotelRoomChangeRequestORM, HotelStaffNotificationORM
+
+        window_days = max(1, min(int(days or 30), 365))
+        cutoff = _utcnow() - timedelta(days=window_days)
+
+        bookings = (
+            await session.execute(
+                select(OtaBookingLogORM)
+                .where(
+                    OtaBookingLogORM.property_id == property_id,
+                    OtaBookingLogORM.created_at >= cutoff,
+                )
+                .order_by(OtaBookingLogORM.created_at.desc())
+                .limit(500)
+            )
+        ).scalars().all()
+        folios = (
+            await session.execute(
+                select(FolioChargeRecordORM)
+                .where(
+                    FolioChargeRecordORM.property_id == property_id,
+                    FolioChargeRecordORM.posted_at >= cutoff,
+                )
+                .order_by(FolioChargeRecordORM.posted_at.desc())
+                .limit(1000)
+            )
+        ).scalars().all()
+        approvals = (
+            await session.execute(
+                select(ApprovalRequestORM)
+                .where(
+                    ApprovalRequestORM.property_id == property_id,
+                    ApprovalRequestORM.created_at >= cutoff,
+                )
+                .order_by(ApprovalRequestORM.created_at.desc())
+                .limit(500)
+            )
+        ).scalars().all()
+        notifications = (
+            await session.execute(
+                select(HotelStaffNotificationORM)
+                .where(
+                    HotelStaffNotificationORM.property_id == property_id,
+                    HotelStaffNotificationORM.created_at >= cutoff,
+                )
+                .order_by(HotelStaffNotificationORM.created_at.desc())
+                .limit(500)
+            )
+        ).scalars().all()
+        room_changes = (
+            await session.execute(
+                select(HotelRoomChangeRequestORM)
+                .where(
+                    HotelRoomChangeRequestORM.property_id == property_id,
+                    HotelRoomChangeRequestORM.created_at >= cutoff,
+                )
+                .order_by(HotelRoomChangeRequestORM.created_at.desc())
+                .limit(300)
+            )
+        ).scalars().all()
+        hk_dirty = (
+            await session.execute(
+                select(RoomHousekeepingStatusORM).where(
+                    RoomHousekeepingStatusORM.property_id == property_id,
+                    RoomHousekeepingStatusORM.status.in_(("vacant_dirty", "cleaning_in_progress")),
+                )
+            )
+        ).scalars().all()
+
+        unpaid_personal = [
+            f for f in folios if f.folio_type == "personal" and f.payment_status in ("pending", "unpaid")
+        ]
+        unpaid_personal_total = round(sum(float(f.amount_usd or 0.0) for f in unpaid_personal), 2)
+        sla_breaches = [n for n in notifications if n.category == "sla_breach"]
+        pending_approvals = [a for a in approvals if a.status in ("pending", "reminded", "escalated")]
+
+        leakage_alerts: list[PropertyAuditFinding] = []
+        if unpaid_personal:
+            leakage_alerts.append(
+                PropertyAuditFinding(
+                    category="revenue_leakage",
+                    severity="high" if unpaid_personal_total >= 150.0 else "medium",
+                    title=f"{len(unpaid_personal)} unsettled Folio B incidental charges",
+                    detail=f"${unpaid_personal_total:,.2f} USD remains pending settlement across guest folios.",
+                    stay_refs=sorted({f.stay_ref for f in unpaid_personal if f.stay_ref})[:10],
+                )
+            )
+
+        vip_counts: dict[str, list[str]] = {}
+        for b in bookings:
+            gname = (b.guest_name or "").strip()
+            if gname:
+                vip_counts.setdefault(gname, []).append(b.ota_confirmation_no)
+        repeat_patterns = [
+            PropertyAuditFinding(
+                category="repeat_guest",
+                severity="info",
+                title=f"Repeat guest / organizer: {gname}",
+                detail=f"{len(refs)} reservations logged within the {window_days}-day window.",
+                stay_refs=refs[:10],
+            )
+            for gname, refs in vip_counts.items()
+            if len(refs) >= 2
+        ][:5]
+
+        sla_findings: list[PropertyAuditFinding] = []
+        if sla_breaches or pending_approvals:
+            sla_findings.append(
+                PropertyAuditFinding(
+                    category="sla",
+                    severity="high" if sla_breaches else "medium",
+                    title=f"{len(sla_breaches)} SLA breach alert(s), {len(pending_approvals)} open approval(s)",
+                    detail="Review escalated GM/Supervisor tickets and settle pending concession approvals.",
+                    stay_refs=sorted({
+                        *(n.stay_ref for n in sla_breaches if n.stay_ref),
+                        *(a.case_id for a in pending_approvals if a.case_id),
+                    })[:10],
+                )
+            )
+
+        priorities: list[str] = []
+        if pending_approvals:
+            priorities.append(f"Clear {len(pending_approvals)} pending concession/approval ticket(s).")
+        if unpaid_personal:
+            priorities.append(f"Verify Folio B collection of ${unpaid_personal_total:,.2f} USD prior to checkout.")
+        if hk_dirty:
+            priorities.append(f"Turn around {len(hk_dirty)} dirty/in-progress room(s) for arrivals.")
+        if not priorities:
+            priorities.append("All queues clear; monitor EBB arrivals and direct checkout links.")
+
+        metrics = {
+            "bookings_count": len(bookings),
+            "folios_count": len(folios),
+            "unsettled_folio_b_count": len(unpaid_personal),
+            "unsettled_folio_b_usd": unpaid_personal_total,
+            "approvals_count": len(approvals),
+            "pending_approvals_count": len(pending_approvals),
+            "sla_breach_count": len(sla_breaches),
+            "room_changes_count": len(room_changes),
+            "dirty_rooms_count": len(hk_dirty),
+        }
+
+        baseline = PropertyAuditBrief(
+            property_id=property_id,
+            window_days=window_days,
+            executive_summary=(
+                f"Audited {len(bookings)} reservations, {len(folios)} folio lines, "
+                f"{len(approvals)} approvals, and {len(sla_breaches)} SLA breach events over {window_days} days "
+                f"(${unpaid_personal_total:,.2f} USD pending Folio B)."
+            ),
+            revenue_leakage_alerts=leakage_alerts,
+            repeat_vip_patterns=repeat_patterns,
+            sla_bottlenecks=sla_findings,
+            shift_handover_priorities=priorities,
+            evaluator="deterministic",
+            metrics=metrics,
+        )
+
+        client = await get_subq_client(session=session)
+        if client is None:
+            return baseline.model_dump()
+
+        history_payload = {
+            "property_id": property_id,
+            "metrics": metrics,
+            "bookings": [
+                {
+                    "ref": b.ota_confirmation_no,
+                    "guest": b.guest_name,
+                    "channel": b.source_channel,
+                    "status": b.processing_status,
+                    "room": b.room_type_name,
+                    "assigned_room": b.assigned_room_number,
+                    "check_in": b.check_in_date,
+                    "check_out": b.check_out_date,
+                    "payout_usd": b.payout_total_usd,
+                }
+                for b in bookings[:250]
+            ],
+            "unsettled_folios": [
+                {
+                    "stay_ref": f.stay_ref,
+                    "dept": f.department,
+                    "desc": f.description,
+                    "amount_usd": f.amount_usd,
+                }
+                for f in unpaid_personal[:150]
+            ],
+            "approvals": [
+                {
+                    "id": a.id,
+                    "stay_ref": a.case_id,
+                    "guest": a.guest_name,
+                    "status": a.status,
+                    "tier": a.current_tier,
+                    "value_usd": a.value_at_risk_usd,
+                    "terms": a.requested_terms,
+                }
+                for a in approvals[:150]
+            ],
+            "sla_breaches": [
+                {"id": n.id, "stay_ref": n.stay_ref, "title": n.title, "message": n.message}
+                for n in sla_breaches[:100]
+            ],
+            "room_changes": [
+                {
+                    "stay_ref": rc.stay_ref,
+                    "from_room": rc.current_room_number,
+                    "to_type": rc.requested_room_type,
+                    "status": rc.status,
+                }
+                for rc in room_changes[:100]
+            ],
+        }
+        enriched = await client.analyze_property_audit(property_id, window_days, baseline, history_payload)
+        return enriched.model_dump()
+
+
 
 

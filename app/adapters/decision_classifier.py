@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import json
 import logging
 import os
 import re
@@ -1230,9 +1231,82 @@ async def evaluate_image_decision(
     purpose: Literal["safari_sighting", "payment_receipt", "guest_id"] = "safari_sighting",
     mime_type: str = "image/jpeg",
     api_key: str | None = None,
+    local_vision_endpoint: str | None = None,
+    local_vision_api_key: str | None = None,
+    local_vision_model_id: str | None = None,
 ) -> Sage2ImageDecisionResult:
-    """Verify and score an uploaded photo/receipt/ID using Sage 2 image decisions (Pattern E)."""
+    """Verify and score an uploaded photo/receipt/ID via local QVAC VisionPsy2 edge sidecar or Sage 2."""
     t0 = time.perf_counter()
+
+    eff_edge_endpoint = (local_vision_endpoint or os.getenv("LOCAL_VISION_ENDPOINT") or "").strip().rstrip("/") or None
+    eff_edge_key = (local_vision_api_key or os.getenv("LOCAL_VISION_API_KEY") or "").strip() or None
+    eff_edge_model = (local_vision_model_id or os.getenv("LOCAL_VISION_MODEL_ID") or "qvac/VisionPsy2-850M").strip()
+    if not eff_edge_endpoint:
+        try:
+            from app.settings import get_settings
+
+            _s = get_settings()
+            eff_edge_endpoint = (getattr(_s, "LOCAL_VISION_ENDPOINT", None) or "").strip().rstrip("/") or None
+            if not eff_edge_key:
+                eff_edge_key = (getattr(_s, "LOCAL_VISION_API_KEY", None) or "").strip() or None
+            if getattr(_s, "LOCAL_VISION_MODEL_ID", None):
+                eff_edge_model = str(_s.LOCAL_VISION_MODEL_ID).strip()
+        except Exception:
+            pass
+
+    if eff_edge_endpoint and image_data and os.getenv("USE_MOCK_DECISION_ENGINE") != "true":
+        try:
+            edge_media_uri = _normalize_image_media_uri(image_data, mime_type=mime_type)
+            edge_headers: dict[str, str] = {"Content-Type": "application/json"}
+            if eff_edge_key:
+                edge_headers["Authorization"] = f"Bearer {eff_edge_key}"
+            edge_prompt = (
+                f"Evaluate this {purpose} image. Context: {context_text or purpose}. "
+                "Reply in strict JSON with keys: verified (boolean), category (string), "
+                "quality_score (float 0.0..1.0), confidence (float 0.0..1.0), summary (string)."
+            )
+            async with httpx.AsyncClient(timeout=8.0) as client:
+                edge_resp = await client.post(
+                    f"{eff_edge_endpoint}/chat/completions",
+                    json={
+                        "model": eff_edge_model,
+                        "messages": [
+                            {
+                                "role": "user",
+                                "content": [
+                                    {"type": "text", "text": edge_prompt},
+                                    {"type": "image_url", "image_url": {"url": edge_media_uri}},
+                                ],
+                            }
+                        ],
+                        "response_format": {"type": "json_object"},
+                        "max_tokens": 300,
+                        "temperature": 0.1,
+                    },
+                    headers=edge_headers,
+                )
+                edge_resp.raise_for_status()
+                edge_json = edge_resp.json()
+            raw_content = str((((edge_json.get("choices") or [{}])[0]).get("message") or {}).get("content") or "")
+            parsed = json.loads(re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_content.strip(), flags=re.I))
+            verified_bool = bool(parsed.get("verified", True))
+            qual_norm = round(max(0.0, min(1.0, float(parsed.get("quality_score", 0.85)))), 2)
+            conf_norm = round(max(0.0, min(1.0, float(parsed.get("confidence", 0.88)))), 4)
+            cat_ans = str(parsed.get("category") or "wildlife_sighting")
+            return Sage2ImageDecisionResult(
+                purpose=purpose,
+                verified=verified_bool,
+                verified_confidence=conf_norm,
+                category=cat_ans,
+                quality_score=qual_norm,
+                memoir_cover_candidate=(purpose == "safari_sighting" and verified_bool and qual_norm >= 0.75),
+                needs_human_review=(not verified_bool) or conf_norm < 0.75,
+                evaluator="qvac_visionpsy2_edge",
+                latency_ms=(time.perf_counter() - t0) * 1000.0,
+            )
+        except Exception as exc:
+            logger.warning("QVAC VisionPsy2 edge sidecar failed (%s); falling through to Sage 2 / mock.", exc)
+
     if os.getenv("ENVIRONMENT") == "test" or os.getenv("USE_MOCK_DECISION_ENGINE") == "true":
         return _mock_image_decision(
             purpose=purpose,

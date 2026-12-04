@@ -24,6 +24,17 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { ReactElement } from "react";
+import {
+  checkLocalVisionSupport,
+  clearLocalVisionCache,
+  fetchAiCapabilities,
+  getCachedAiCapabilities,
+  getLocalVisionState,
+  prepareLocalVisionCache,
+  setLocalVisionOptIn,
+  type AiCapabilities,
+  type LocalVisionState,
+} from "../offline/localVision";
 
 import {
   getOfflineGuideWithFallback,
@@ -336,6 +347,210 @@ export function OfflineContentPanel({ caseId, proposalToken, onClose }: OfflineC
           </div>
         )}
       </section>
+      <OfflineVisionControls />
     </div>
+  );
+}
+
+function OfflineVisionControls(): ReactElement {
+  const support = checkLocalVisionSupport();
+  const [caps, setCaps] = useState<AiCapabilities>(() => getCachedAiCapabilities());
+  const [visionState, setVisionState] = useState<LocalVisionState>(() => getLocalVisionState());
+  const [busy, setBusy] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void fetchAiCapabilities().then((next) => {
+      if (active) setCaps(next);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleToggleOptIn = async (checked: boolean): Promise<void> => {
+    setStatusMsg(null);
+    const updated = setLocalVisionOptIn(checked);
+    setVisionState(updated);
+    if (checked && !updated.ready) {
+      setBusy(true);
+      try {
+        const prepared = await prepareLocalVisionCache(caps.local_vision_model_id);
+        setVisionState(prepared);
+        setStatusMsg(
+          prepared.ready
+            ? "Offline vision model manifest cached on this device."
+            : prepared.lastError || "Unable to prepare local vision cache.",
+        );
+      } finally {
+        setBusy(false);
+      }
+    }
+  };
+
+  const handlePrepare = async (): Promise<void> => {
+    setBusy(true);
+    setStatusMsg(null);
+    try {
+      const prepared = await prepareLocalVisionCache(caps.local_vision_model_id);
+      setVisionState(prepared);
+      setStatusMsg(
+        prepared.ready
+          ? `Prepared ${prepared.modelId} for offline use.`
+          : prepared.lastError || "Could not prepare offline vision cache.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleClear = async (): Promise<void> => {
+    setBusy(true);
+    setStatusMsg(null);
+    try {
+      const cleared = await clearLocalVisionCache();
+      setVisionState(cleared);
+      setStatusMsg("Cleared offline vision cache from this device.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const badgeLabel = !caps.local_vision_pwa_enabled
+    ? "Disabled by Admin"
+    : visionState.ready
+    ? "Ready Offline"
+    : visionState.optIn
+    ? "Opted In"
+    : "Optional";
+
+  const hardwareLabel = support.hasWebGPU
+    ? "WebGPU GPU Acceleration"
+    : support.hasWasm
+    ? "On-Device WASM / Canvas"
+    : "On-Device Heuristic";
+
+  return (
+    <section
+      className="offline-section"
+      data-component-id="section-offline-local-vision"
+      style={{
+        marginTop: 20,
+        padding: 16,
+        borderRadius: 12,
+        border: "1px solid #e2e8f0",
+        backgroundColor: "#ffffff",
+      }}
+    >
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+        <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>
+          Offline Wildlife Vision AI (QVAC VisionPsy2-490M)
+        </h3>
+        <span
+          data-component-id="badge-local-vision-status"
+          style={{
+            fontSize: 12,
+            fontWeight: 600,
+            padding: "2px 8px",
+            borderRadius: 999,
+            backgroundColor: !caps.local_vision_pwa_enabled
+              ? "#f1f5f9"
+              : visionState.ready
+              ? "#ecfdf5"
+              : "#eef2ff",
+            color: !caps.local_vision_pwa_enabled
+              ? "#475569"
+              : visionState.ready
+              ? "#047857"
+              : "#3730a3",
+          }}
+        >
+          {badgeLabel}
+        </span>
+      </div>
+      <p style={{ margin: "6px 0 12px", fontSize: 13, color: "#475569", lineHeight: 1.45 }}>
+        Identifies wildlife species and drafts sighting captions directly on your phone with zero
+        cellular network and zero cloud photo uploads. Hardware detected:{" "}
+        <strong>{hardwareLabel}</strong>. Model: <code>{caps.local_vision_model_id}</code>.
+      </p>
+
+      {caps.local_vision_pwa_enabled ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <label
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              fontSize: 13,
+              fontWeight: 500,
+              cursor: "pointer",
+            }}
+          >
+            <input
+              type="checkbox"
+              data-component-id="checkbox-local-vision-opt-in"
+              checked={visionState.optIn}
+              disabled={busy}
+              onChange={(e) => {
+                void handleToggleOptIn(e.target.checked);
+              }}
+            />
+            <span>Enable on-device wildlife identification in field journal</span>
+          </label>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+            <button
+              type="button"
+              data-component-id="btn-prepare-local-vision"
+              disabled={busy}
+              onClick={() => {
+                void handlePrepare();
+              }}
+              style={{
+                padding: "8px 12px",
+                borderRadius: 8,
+                border: "1px solid #312e81",
+                backgroundColor: "#312e81",
+                color: "#ffffff",
+                fontSize: 13,
+                fontWeight: 600,
+                cursor: busy ? "wait" : "pointer",
+              }}
+            >
+              {busy ? "Working..." : visionState.ready ? "Refresh Offline Vision" : "Prepare Offline Vision"}
+            </button>
+            {(visionState.ready || visionState.optIn) && (
+              <button
+                type="button"
+                data-component-id="btn-clear-local-vision"
+                disabled={busy}
+                onClick={() => {
+                  void handleClear();
+                }}
+                style={{
+                  padding: "8px 12px",
+                  borderRadius: 8,
+                  border: "1px solid #cbd5e1",
+                  backgroundColor: "#ffffff",
+                  color: "#334155",
+                  fontSize: 13,
+                  fontWeight: 600,
+                  cursor: busy ? "wait" : "pointer",
+                }}
+              >
+                Clear Cached Vision
+              </button>
+            )}
+          </div>
+          {statusMsg && (
+            <p style={{ margin: 0, fontSize: 12, color: "#0f766e" }}>{statusMsg}</p>
+          )}
+        </div>
+      ) : (
+        <p style={{ margin: 0, fontSize: 12, color: "#64748b" }}>
+          On-device vision prompts are currently paused in Platform Settings.
+        </p>
+      )}
+    </section>
   );
 }

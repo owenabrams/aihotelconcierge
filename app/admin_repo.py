@@ -1204,6 +1204,14 @@ class AdminRepository:
                 "community_map_enabled",
                 "map_3d_enabled",
                 "zaabu_post_trip_enabled",
+                "subq_enabled",
+                "subq_api_key",
+                "subq_base_url",
+                "subq_model",
+                "local_vision_pwa_enabled",
+                "local_vision_model_id",
+                "local_vision_endpoint",
+                "local_vision_api_key",
             ):
                 setattr(row, key, value)
         await self._session.commit()

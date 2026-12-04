@@ -1000,6 +1000,22 @@ export interface RuntimeSettings {
   deposit_pct: number | null;
   max_discount_pct: number | null;
   agent_model_fast: string | null;
+  subq_enabled: boolean | null;
+  subq_effective_enabled: boolean;
+  /** Write-only: GET returns null; use configured & source flags instead. */
+  subq_api_key: string | null;
+  subq_api_key_configured: boolean;
+  subq_api_key_source: "admin_override" | "env" | "unset";
+  subq_base_url: string | null;
+  subq_model: string | null;
+  local_vision_pwa_enabled: boolean | null;
+  local_vision_effective_pwa_enabled: boolean;
+  local_vision_model_id: string | null;
+  local_vision_endpoint: string | null;
+  /** Write-only: GET returns null; use configured & source flags instead. */
+  local_vision_api_key: string | null;
+  local_vision_api_key_configured: boolean;
+  local_vision_api_key_source: "admin_override" | "env" | "unset";
   updated_at: string | null;
 }
 

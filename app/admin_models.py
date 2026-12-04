@@ -658,6 +658,14 @@ class RuntimeSettingsORM(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow, onupdate=_utcnow, nullable=False
     )
+    subq_enabled: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    subq_api_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    subq_base_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    subq_model: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    local_vision_pwa_enabled: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    local_vision_model_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    local_vision_endpoint: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    local_vision_api_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
 
 
 class TenantControlsORM(Base):

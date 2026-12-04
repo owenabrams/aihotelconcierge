@@ -43,6 +43,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+from dataclasses import dataclass
 from functools import lru_cache
 from typing import Literal
 
@@ -75,6 +76,8 @@ _SECRET_MANAGER_FIELDS: tuple[str, ...] = (
     "PROPOSAL_TOKEN_SECRET",
     "MAPBOX_ACCESS_TOKEN",
     "CESIUM_ION_ACCESS_TOKEN",
+    "SUBQ_API_KEY",
+    "LOCAL_VISION_API_KEY",
 )
 
 # Canonical outfitter slug shape: lowercase letters, digits, and hyphens
@@ -383,6 +386,48 @@ class Settings(BaseSettings):
     LEVANTO_API_KEY: str | None = Field(
         default=None,
         description="Alias for SAGE2_API_KEY.",
+    )
+
+    # -- SubQ Savant (4M-Token Sparse Attention Long-Context Reasoning) -------
+    SUBQ_ENABLED: bool = Field(
+        default=False,
+        description="Enable SubQ Savant long-context reasoning for memoirs, audits, and OTA reconciliation.",
+    )
+    SUBQ_API_KEY: str | None = Field(
+        default=None,
+        description="SubQ.AI bearer API key (admin runtime override supported via Admin Settings).",
+    )
+    SUBQ_BASE_URL: str = Field(
+        default="https://api.subq.ai/v1",
+        description="OpenAI-compatible SubQ API base URL.",
+    )
+    SUBQ_MODEL: str = Field(
+        default="subq-savant-1.4",
+        description="SubQ Savant model identifier.",
+    )
+    SUBQ_TIMEOUT_SECONDS: float = Field(
+        default=45.0,
+        ge=2.0,
+        le=180.0,
+        description="HTTP timeout for SubQ Savant long-context reasoning requests.",
+    )
+
+    # -- QVAC VisionPsy2 (On-Device PWA & Optional Edge VLM Sidecar) -----------
+    LOCAL_VISION_PWA_ENABLED: bool = Field(
+        default=False,
+        description="Allow opt-in on-device QVAC VisionPsy2-490M browser vision features in the PWA.",
+    )
+    LOCAL_VISION_MODEL_ID: str = Field(
+        default="qvac/VisionPsy2-490M",
+        description="Hugging Face / ONNX model identifier for QVAC VisionPsy2.",
+    )
+    LOCAL_VISION_ENDPOINT: str | None = Field(
+        default=None,
+        description="Optional self-hosted QVAC VisionPsy2-850M-GGUF OpenAI-compatible sidecar base URL.",
+    )
+    LOCAL_VISION_API_KEY: str | None = Field(
+        default=None,
+        description="Optional bearer token for self-hosted LOCAL_VISION_ENDPOINT.",
     )
 
     # -- OTA Inbound Email Host & cPanel / IMAP Ingestion Bridge ---------------
@@ -822,6 +867,131 @@ def _load_secret_manager_overrides(settings: Settings) -> None:
 
 _LOCALHOST_MARKERS: tuple[str, ...] = ("localhost", "127.0.0.1")
 _DEFAULT_PUBLIC_BASE_URL = "http://localhost:8000"
+
+
+@dataclass(frozen=True)
+class SubQEffectiveConfig:
+    """Resolved SubQ Savant runtime configuration (Admin override > env > defaults)."""
+
+    enabled: bool
+    api_key: str | None
+    api_key_source: Literal["admin_override", "env", "unset"]
+    base_url: str
+    model: str
+    timeout_seconds: float
+
+
+@dataclass(frozen=True)
+class LocalVisionEffectiveConfig:
+    """Resolved QVAC VisionPsy2 runtime configuration (Admin override > env > defaults)."""
+
+    pwa_enabled: bool
+    model_id: str
+    endpoint: str | None
+    api_key: str | None
+    api_key_source: Literal["admin_override", "env", "unset"]
+
+
+async def effective_subq_config(
+    settings: Settings,
+    session: AsyncSession | None = None,
+    company_id: str | None = None,
+) -> SubQEffectiveConfig:
+    """Return effective SubQ Savant settings, checking platform runtime overrides first."""
+    resolved_company_id = company_id or settings.DEFAULT_COMPANY_ID
+    row = None
+    if session is not None:
+        try:
+            from app.admin_repo import AdminRepository
+
+            row = await AdminRepository(session).get_runtime_settings(resolved_company_id)
+        except Exception:
+            row = None
+
+    admin_key = (getattr(row, "subq_api_key", None) or "").strip() if row else ""
+    env_key = (settings.SUBQ_API_KEY or "").strip()
+    if admin_key:
+        eff_key: str | None = admin_key
+        key_source: Literal["admin_override", "env", "unset"] = "admin_override"
+    elif env_key:
+        eff_key = env_key
+        key_source = "env"
+    else:
+        eff_key = None
+        key_source = "unset"
+
+    admin_enabled = getattr(row, "subq_enabled", None) if row else None
+    if admin_enabled is False:
+        eff_enabled = False
+    elif admin_enabled is True:
+        eff_enabled = True
+    else:
+        eff_enabled = bool(settings.SUBQ_ENABLED or eff_key)
+
+    eff_base_url = (
+        (getattr(row, "subq_base_url", None) or "").strip()
+        or (settings.SUBQ_BASE_URL or "https://api.subq.ai/v1").strip()
+    ).rstrip("/")
+    eff_model = (
+        (getattr(row, "subq_model", None) or "").strip()
+        or (settings.SUBQ_MODEL or "subq-savant-1.4").strip()
+    )
+    return SubQEffectiveConfig(
+        enabled=eff_enabled,
+        api_key=eff_key,
+        api_key_source=key_source,
+        base_url=eff_base_url,
+        model=eff_model,
+        timeout_seconds=float(settings.SUBQ_TIMEOUT_SECONDS),
+    )
+
+
+async def effective_local_vision_config(
+    settings: Settings,
+    session: AsyncSession | None = None,
+    company_id: str | None = None,
+) -> LocalVisionEffectiveConfig:
+    """Return effective QVAC VisionPsy2 settings, checking platform runtime overrides first."""
+    resolved_company_id = company_id or settings.DEFAULT_COMPANY_ID
+    row = None
+    if session is not None:
+        try:
+            from app.admin_repo import AdminRepository
+
+            row = await AdminRepository(session).get_runtime_settings(resolved_company_id)
+        except Exception:
+            row = None
+
+    admin_pwa = getattr(row, "local_vision_pwa_enabled", None) if row else None
+    eff_pwa = bool(admin_pwa) if admin_pwa is not None else bool(settings.LOCAL_VISION_PWA_ENABLED)
+    eff_model = (
+        (getattr(row, "local_vision_model_id", None) or "").strip()
+        or (settings.LOCAL_VISION_MODEL_ID or "qvac/VisionPsy2-490M").strip()
+    )
+    eff_endpoint = (
+        (getattr(row, "local_vision_endpoint", None) or "").strip()
+        or (settings.LOCAL_VISION_ENDPOINT or "").strip()
+    ).rstrip("/") or None
+
+    admin_key = (getattr(row, "local_vision_api_key", None) or "").strip() if row else ""
+    env_key = (settings.LOCAL_VISION_API_KEY or "").strip()
+    if admin_key:
+        eff_key: str | None = admin_key
+        key_source: Literal["admin_override", "env", "unset"] = "admin_override"
+    elif env_key:
+        eff_key = env_key
+        key_source = "env"
+    else:
+        eff_key = None
+        key_source = "unset"
+
+    return LocalVisionEffectiveConfig(
+        pwa_enabled=eff_pwa,
+        model_id=eff_model,
+        endpoint=eff_endpoint,
+        api_key=eff_key,
+        api_key_source=key_source,
+    )
 
 
 async def effective_public_base_url(

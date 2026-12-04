@@ -26,6 +26,12 @@ import type { ReactElement } from "react";
 import { getCurrentPosition } from "../offline/geolocation";
 import { enqueue } from "../offline/outbox";
 import {
+  analyzeSafariPhotoOnDevice,
+  fetchAiCapabilities,
+  getCachedAiCapabilities,
+  type LocalVisionAnalysisResult,
+} from "../offline/localVision";
+import {
   detectSafariBiome,
   getBiomeChips,
   isProtectedSpecies,
@@ -274,6 +280,45 @@ export function SightingForm({
     );
   }
 
+  const [visionEnabled, setVisionEnabled] = useState<boolean>(
+    () => getCachedAiCapabilities().local_vision_pwa_enabled,
+  );
+  const [visionBusy, setVisionBusy] = useState(false);
+  const [visionResult, setVisionResult] = useState<LocalVisionAnalysisResult | null>(null);
+
+  useEffect(() => {
+    void fetchAiCapabilities().then((caps) => {
+      setVisionEnabled(caps.local_vision_pwa_enabled);
+    });
+  }, []);
+
+  async function handleIdentifyWildlife(): Promise<void> {
+    if (!mediaBlob || mediaType !== "image") return;
+    setVisionBusy(true);
+    setError(null);
+    try {
+      const result = await analyzeSafariPhotoOnDevice(mediaBlob, {
+        speciesHints: biomeChips,
+        parkName: biomeInfo.label,
+        momentKind,
+      });
+      setVisionResult(result);
+      if (result.species.length > 0) {
+        setSpeciesSlugs((prev) => Array.from(new Set([...prev, ...result.species])));
+      }
+      setNote((prev) => {
+        const trimmed = prev.trim();
+        if (!trimmed) return result.caption;
+        if (trimmed.includes(result.caption)) return prev;
+        return `${trimmed}\n\n${result.caption}`;
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "On-device vision analysis failed.");
+    } finally {
+      setVisionBusy(false);
+    }
+  }
+
   // -- media preview blob URL lifecycle -----------------------------------
   useEffect(() => {
     return () => {
@@ -314,6 +359,7 @@ export function SightingForm({
     setMediaBlob(null);
     setMediaType(null);
     setMediaUrl(null);
+    setVisionResult(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
@@ -673,9 +719,50 @@ export function SightingForm({
             )}
           </div>
           {mediaBlob && (
-            <button className="btn-retake" data-component-id="btn-retake-photo" onClick={clearMedia}>
-              Remove {mediaType === "video" ? "video" : "photo"}
-            </button>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginTop: 8 }}>
+              <button className="btn-retake" data-component-id="btn-retake-photo" onClick={clearMedia}>
+                Remove {mediaType === "video" ? "video" : "photo"}
+              </button>
+              {mediaType === "image" && visionEnabled && (
+                <button
+                  type="button"
+                  className="btn-retake"
+                  data-component-id="btn-identify-wildlife"
+                  disabled={visionBusy}
+                  onClick={() => { void handleIdentifyWildlife(); }}
+                  style={{
+                    backgroundColor: "#eef2ff",
+                    color: "#312e81",
+                    borderColor: "#c7d2fe",
+                  }}
+                >
+                  {visionBusy ? "Analyzing on device..." : "Identify Wildlife On-Device"}
+                </button>
+              )}
+            </div>
+          )}
+          {visionResult && (
+            <div
+              data-component-id="card-local-vision-result"
+              style={{
+                marginTop: 8,
+                padding: "10px 12px",
+                borderRadius: 10,
+                backgroundColor: "#f8fafc",
+                border: "1px solid #cbd5e1",
+                fontSize: 13,
+                lineHeight: 1.45,
+                color: "#0f172a",
+              }}
+            >
+              <div style={{ fontWeight: 600, marginBottom: 4 }}>
+                {visionResult.primaryLabel} ({Math.round(visionResult.confidence * 100)}% confidence)
+              </div>
+              <div style={{ color: "#334155" }}>{visionResult.caption}</div>
+              <div style={{ marginTop: 4, fontSize: 11, color: "#475569" }}>
+                Processed 100% locally ({visionResult.modelId} via {visionResult.engine}, {visionResult.inferenceMs} ms)
+              </div>
+            </div>
           )}
 
           <div className="field-label">Note</div>
