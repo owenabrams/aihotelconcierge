@@ -2971,7 +2971,7 @@ def render_hotel_ops_page(
 
   <!-- Native HTML <dialog closedby="any"> for Proactive Staff Notifications (OTA Emails, Escalations, SLA &amp; Room Changes) -->
   <dialog id="opsNotificationsDialog" closedby="any" aria-labelledby="opsNotifModalTitle" class="rounded-3xl max-w-2xl w-[calc(100vw-2rem)] sm:w-full p-0 shadow-2xl border border-[#EBEBEB] backdrop:bg-black/50 backdrop:backdrop-blur-xs mx-auto">
-    <div class="p-5 sm:p-6 bg-white space-y-4 max-h-[85vh] flex flex-col">
+    <div class="p-5 sm:p-6 bg-white space-y-3.5 max-h-[85vh] flex flex-col">
       <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#EBEBEB] pb-3 shrink-0">
         <div class="flex items-center space-x-2.5">
           <div class="w-9 h-9 shrink-0 rounded-2xl bg-rose-50 text-[#FF385C] flex items-center justify-center text-sm">
@@ -2987,11 +2987,31 @@ def render_hotel_ops_page(
         </button>
       </div>
 
-      <!-- Controls Row -->
+      <!-- Inbox Status + Search + Bulk Cleanup Row -->
+      <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
+        <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-full" id="opsNotifStatusBar" role="tablist" aria-label="Alert inbox status">
+          <button type="button" onclick="setOpsNotifStatus('open')" data-ns="open" class="ops-ns-btn px-2.5 py-1 rounded-full font-bold bg-[#222222] text-white cursor-pointer">Open / Actionable</button>
+          <button type="button" onclick="setOpsNotifStatus('resolved')" data-ns="resolved" class="ops-ns-btn px-2.5 py-1 rounded-full font-bold text-[#222222] hover:bg-white/70 cursor-pointer">Resolved</button>
+          <button type="button" onclick="setOpsNotifStatus('all')" data-ns="all" class="ops-ns-btn px-2.5 py-1 rounded-full font-bold text-[#222222] hover:bg-white/70 cursor-pointer">All</button>
+        </div>
+        <div class="flex-1 min-w-[160px] max-w-xs relative">
+          <i class="fa-solid fa-magnifying-glass text-[10px] text-[#717171] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+          <input id="opsNotifSearchInput" type="search" oninput="onOpsNotifSearchInput(this.value)" placeholder="Search guest, ref, alert..." class="w-full pl-8 pr-3 py-1.5 rounded-full border border-[#DDDDDD] bg-[#FAFAFA] focus:bg-white focus:border-[#222222] focus:outline-none text-[11px] text-[#222222]" />
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button type="button" id="opsNotifArchiveStaleBtn" onclick="archiveStaleOpsNotifications()" class="px-2.5 py-1 rounded-full border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold cursor-pointer" title="Archive open alerts whose bookings were deleted, cancelled, or checked out">
+            <i class="fa-solid fa-box-archive mr-1"></i><span>Archive Stale</span>
+          </button>
+          <button type="button" onclick="acknowledgeAllOpsNotifications()" class="px-2.5 py-1 rounded-full bg-emerald-700 hover:bg-emerald-800 text-white font-bold cursor-pointer">
+            <i class="fa-solid fa-check-double mr-1"></i>Mark All Read
+          </button>
+        </div>
+      </div>
+
+      <!-- Category Filter + Audio Controls Row -->
       <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
         <div class="flex flex-wrap items-center gap-1.5" id="opsNotifFilterBar">
-          <button type="button" onclick="setOpsNotifFilter('all')" data-nf="all" class="ops-nf-btn px-2.5 py-1 rounded-full font-bold bg-[#222222] text-white cursor-pointer">All</button>
-          <button type="button" onclick="setOpsNotifFilter('unread')" data-nf="unread" class="ops-nf-btn px-2.5 py-1 rounded-full font-bold bg-slate-100 text-[#222222] hover:bg-slate-200 cursor-pointer">Unread</button>
+          <button type="button" onclick="setOpsNotifFilter('all')" data-nf="all" class="ops-nf-btn px-2.5 py-1 rounded-full font-bold bg-[#222222] text-white cursor-pointer">All Types</button>
           <button type="button" onclick="setOpsNotifFilter('ota_booking')" data-nf="ota_booking" class="ops-nf-btn px-2.5 py-1 rounded-full font-bold bg-slate-100 text-[#222222] hover:bg-slate-200 cursor-pointer">OTA Emails</button>
           <button type="button" onclick="setOpsNotifFilter('escalation')" data-nf="escalation" class="ops-nf-btn px-2.5 py-1 rounded-full font-bold bg-slate-100 text-[#222222] hover:bg-slate-200 cursor-pointer">Escalations &amp; SLA</button>
           <button type="button" onclick="setOpsNotifFilter('room_change')" data-nf="room_change" class="ops-nf-btn px-2.5 py-1 rounded-full font-bold bg-slate-100 text-[#222222] hover:bg-slate-200 cursor-pointer">Room Changes</button>
@@ -3003,9 +3023,6 @@ def render_hotel_ops_page(
           <button type="button" id="opsNotifBrowserBtn" onclick="requestOpsBrowserNotificationPermission()" class="px-2.5 py-1 rounded-full border border-[#DDDDDD] bg-white hover:bg-slate-50 text-[#222222] font-semibold cursor-pointer" title="Enable desktop push notifications">
             <i class="fa-solid fa-desktop mr-1 text-sky-700"></i><span>Browser Alerts</span>
           </button>
-          <button type="button" onclick="acknowledgeAllOpsNotifications()" class="px-2.5 py-1 rounded-full bg-emerald-700 hover:bg-emerald-800 text-white font-bold cursor-pointer">
-            <i class="fa-solid fa-check-double mr-1"></i>Mark All Read
-          </button>
         </div>
       </div>
 
@@ -3013,6 +3030,9 @@ def render_hotel_ops_page(
       <div id="opsNotifList" class="flex-1 overflow-y-auto space-y-2.5 pr-1 text-xs">
         <div class="p-4 rounded-2xl bg-[#FAFAFA] border border-[#EBEBEB] text-center text-[#717171]">Loading alerts...</div>
       </div>
+
+      <!-- Pagination Footer -->
+      <div id="opsNotifPaginationBar" class="hidden pt-2 border-t border-[#EBEBEB] flex items-center justify-between gap-2 text-[11px] shrink-0"></div>
     </div>
   </dialog>
 
@@ -9759,7 +9779,7 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
     }}
 
     // Slide-Over Guest Dossier Drawer Functions
-    async function openDossier(refOrId, fallbackRef = null, notifId = null, alertContext = null) {{
+    async function openDossier(refOrId, fallbackRef = null, notifId = null, alertContext = null, snapshotOnly = false) {{
       try {{
         const candidates = [refOrId, fallbackRef, notifId].filter(
           (v, idx, arr) => v && String(v).trim() && arr.indexOf(v) === idx
@@ -9777,46 +9797,62 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
         ) || null;
 
         const primaryCandidate = String(candidates[0]);
-        const qs = new URLSearchParams();
-        qs.set('ref', primaryCandidate);
-        if (typeof PROP_ID !== 'undefined' && PROP_ID) qs.set('property_id', PROP_ID);
-        if (fallbackRef && String(fallbackRef).trim() && String(fallbackRef) !== primaryCandidate) {{
-          qs.set('fallback_ref', String(fallbackRef));
-        }}
-        if (notifId && String(notifId).trim()) qs.set('notif_id', String(notifId));
+        let res = null;
+        let lastErrText = '';
 
-        let res = await fetch(`/api/guests/dossier?${{qs.toString()}}`);
-        let lastErrText = res.ok ? '' : `HTTP ${{res.status}}`;
+        if (!(snapshotOnly && cachedAlert)) {{
+          const qs = new URLSearchParams();
+          qs.set('ref', primaryCandidate);
+          if (typeof PROP_ID !== 'undefined' && PROP_ID) qs.set('property_id', PROP_ID);
+          if (fallbackRef && String(fallbackRef).trim() && String(fallbackRef) !== primaryCandidate) {{
+            qs.set('fallback_ref', String(fallbackRef));
+          }}
+          if (notifId && String(notifId).trim()) qs.set('notif_id', String(notifId));
 
-        if (!res.ok && !cachedAlert) {{
-          for (const candidate of candidates) {{
-            const legacyQs = new URLSearchParams();
-            if (typeof PROP_ID !== 'undefined' && PROP_ID) legacyQs.set('property_id', PROP_ID);
-            if (fallbackRef && fallbackRef !== candidate) legacyQs.set('fallback_ref', String(fallbackRef));
-            if (notifId && notifId !== candidate) legacyQs.set('notif_id', String(notifId));
-            const attempt = await fetch(`/api/guests/dossier/${{encodeURIComponent(String(candidate))}}?${{legacyQs.toString()}}`);
-            if (attempt.ok) {{
-              res = attempt;
-              break;
+          res = await fetch(`/api/guests/dossier?${{qs.toString()}}`);
+          lastErrText = res.ok ? '' : `HTTP ${{res.status}}`;
+
+          if (!res.ok && !cachedAlert) {{
+            for (const candidate of candidates) {{
+              const legacyQs = new URLSearchParams();
+              if (typeof PROP_ID !== 'undefined' && PROP_ID) legacyQs.set('property_id', PROP_ID);
+              if (fallbackRef && fallbackRef !== candidate) legacyQs.set('fallback_ref', String(fallbackRef));
+              if (notifId && notifId !== candidate) legacyQs.set('notif_id', String(notifId));
+              const attempt = await fetch(`/api/guests/dossier/${{encodeURIComponent(String(candidate))}}?${{legacyQs.toString()}}`);
+              if (attempt.ok) {{
+                res = attempt;
+                break;
+              }}
+              lastErrText = `HTTP ${{attempt.status}}`;
             }}
-            lastErrText = `HTTP ${{attempt.status}}`;
           }}
         }}
 
         if (res && res.ok) {{
           currentDossierData = await res.json();
         }} else if (cachedAlert) {{
-          const sev = String(cachedAlert.severity || '').toLowerCase();
+          const snap = (cachedAlert.snapshot && typeof cachedAlert.snapshot === 'object') ? cachedAlert.snapshot : cachedAlert;
+          const sev = String(snap.severity || cachedAlert.severity || '').toLowerCase();
+          const occ = Number(cachedAlert.occurrence_count || 1);
+          const snapSlots = {{
+            status: cachedAlert.target_status === 'archived' ? 'Record Archived (Snapshot View)' : 'Alert Snapshot',
+            category: String(snap.category || cachedAlert.category || 'alert'),
+            occurrences: `${{occ}}x`,
+          }};
+          if (snap.captured_at || cachedAlert.created_at) {{
+            snapSlots.captured = new Date(snap.captured_at || cachedAlert.created_at).toLocaleString();
+          }}
           currentDossierData = {{
             ref_or_id: primaryCandidate,
-            ref_code: cachedAlert.stay_ref || cachedAlert.approval_id || cachedAlert.id || primaryCandidate,
+            ref_code: snap.stay_ref || cachedAlert.stay_ref || snap.approval_id || cachedAlert.approval_id || cachedAlert.id || primaryCandidate,
             property_id: cachedAlert.property_id || (typeof PROP_ID !== 'undefined' ? PROP_ID : ''),
-            guest_name: cachedAlert.title || 'Staff Alert Record',
+            guest_name: snap.title || cachedAlert.title || 'Staff Alert Record',
             guest_email: cachedAlert.target_staff_email || null,
             guest_phone: null,
-            source_channel: cachedAlert.source_channel || cachedAlert.category || 'Alert',
-            qualification_notes: cachedAlert.message || 'Opened directly from alert feed (linked booking record not synced).',
-            whatsapp_url: cachedAlert.whatsapp_alert_url || null,
+            source_channel: snap.source_channel || cachedAlert.source_channel || snap.category || cachedAlert.category || 'Alert Snapshot',
+            qualification_notes: snap.message || cachedAlert.message || 'Immutable snapshot preserved from alert inbox (original booking record archived).',
+            sage2_extracted_slots: snapSlots,
+            whatsapp_url: snap.whatsapp_alert_url || cachedAlert.whatsapp_alert_url || null,
             lead_temperature: (sev === 'critical' || sev === 'urgent') ? 'hot' : 'warm',
             conversion_probability: 0,
             lead_score_breakdown: [],
@@ -12713,7 +12749,15 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
     // Proactive Staff Notifications (OTA Emails, Escalations, SLA & Room Changes)
     // ========================================================================
     let _opsNotificationsCache = [];
+    let _opsNotifStatus = 'open';
     let _opsNotifFilter = 'all';
+    let _opsNotifQuery = '';
+    let _opsNotifOffset = 0;
+    const _opsNotifLimit = 25;
+    let _opsNotifTotal = 0;
+    let _opsNotifHasMore = false;
+    let _opsNotifStaleCount = 0;
+    let _opsNotifSearchTimer = null;
     let _opsSeenNotifIds = new Set();
     let _opsNotifBootstrapped = false;
     let _opsChimeMuted = localStorage.getItem(`ops_chime_muted_${{PROP_ID}}`) === 'true';
@@ -12802,14 +12846,21 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
       const sevClass = (n.severity === 'urgent' || n.severity === 'critical')
         ? 'border-rose-300 bg-rose-50 text-rose-950'
         : ((n.severity === 'warning' || n.severity === 'high') ? 'border-amber-300 bg-amber-50 text-amber-950' : 'border-emerald-300 bg-white text-[#222222]');
+      const tStatus = n.target_status || ((n.stay_ref || n.approval_id) ? 'live' : 'alert_only');
       const dossierTarget = n.dossier_ref || n.approval_id || n.stay_ref || n.id;
       const dossierFallback = (dossierTarget === n.approval_id ? n.stay_ref : n.approval_id) || n.id;
+      const primaryActionHtml = tStatus === 'live'
+        ? `<button type="button" class="toast-open-btn px-2.5 py-1 rounded-lg bg-[#222222] text-white text-[10px] font-bold cursor-pointer">Open Dossier</button>`
+        : (tStatus === 'archived'
+          ? `<button type="button" class="toast-open-btn px-2.5 py-1 rounded-lg bg-slate-700 text-white text-[10px] font-bold cursor-pointer">View Snapshot</button>`
+          : '');
       toast.innerHTML = `
         <div class="p-3.5 rounded-2xl border ${{sevClass}} shadow-2xl space-y-1.5 text-xs">
           <div class="flex items-start justify-between gap-2">
             <div class="font-extrabold flex items-center space-x-1.5">
               <i class="fa-solid fa-bell text-[#FF385C]"></i>
               <span>${{escapeHtml(n.title || 'Staff Alert')}}</span>
+              ${{(Number(n.occurrence_count || 1) > 1) ? `<span class="px-1.5 py-0.5 rounded-full bg-rose-200 text-rose-950 text-[9px] font-extrabold">x${{Number(n.occurrence_count)}}</span>` : ''}}
             </div>
             <button type="button" class="text-[#717171] hover:text-[#222222] cursor-pointer" aria-label="Dismiss notification">
               <i class="fa-solid fa-xmark"></i>
@@ -12817,7 +12868,7 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
           </div>
           <p class="text-[11px] leading-snug opacity-90">${{escapeHtml(n.message || '')}}</p>
           <div class="flex items-center gap-2 pt-0.5">
-            ${{dossierTarget ? `<button type="button" class="toast-open-btn px-2.5 py-1 rounded-lg bg-[#222222] text-white text-[10px] font-bold cursor-pointer">Open Dossier</button>` : ''}}
+            ${{primaryActionHtml}}
             <button type="button" class="toast-ack-btn px-2.5 py-1 rounded-lg bg-white border border-black/15 text-[#222222] text-[10px] font-bold cursor-pointer">Acknowledge</button>
           </div>
         </div>
@@ -12835,7 +12886,11 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
       toast.querySelector('[aria-label="Dismiss notification"]')?.addEventListener('click', dismiss);
       toast.querySelector('.toast-open-btn')?.addEventListener('click', () => {{
         dismiss();
-        if (dossierTarget) openDossier(dossierTarget, dossierFallback, n.id, n);
+        if (tStatus === 'archived') {{
+          openDossier(dossierTarget, null, n.id, n, true);
+        }} else if (dossierTarget) {{
+          openDossier(dossierTarget, dossierFallback, n.id, n, false);
+        }}
       }});
       toast.querySelector('.toast-ack-btn')?.addEventListener('click', async () => {{
         await acknowledgeOpsNotification(n.id);
@@ -12844,14 +12899,42 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
       setTimeout(dismiss, 9000);
     }}
 
-    async function loadOpsNotifications(includeRenderModal) {{
+    function _updateOpsArchiveStaleButton() {{
+      const btn = document.getElementById('opsNotifArchiveStaleBtn');
+      if (!btn) return;
+      const labelEl = btn.querySelector('span');
+      if (labelEl) {{
+        labelEl.textContent = _opsNotifStaleCount > 0 ? `Archive Stale (${{_opsNotifStaleCount}})` : 'Archive Stale';
+      }}
+    }}
+
+    async function loadOpsNotifications(includeRenderModal, opts = {{}}) {{
+      const append = Boolean(opts && opts.append);
+      const reqOffset = append ? _opsNotifOffset : 0;
       try {{
-        const res = await fetch(`/api/properties/${{encodeURIComponent(PROP_ID)}}/notifications?limit=40`);
+        const qs = new URLSearchParams();
+        qs.set('status', _opsNotifStatus || 'open');
+        if (_opsNotifFilter && _opsNotifFilter !== 'all') qs.set('category', _opsNotifFilter);
+        if (_opsNotifQuery && _opsNotifQuery.trim()) qs.set('q', _opsNotifQuery.trim());
+        qs.set('offset', String(reqOffset));
+        qs.set('limit', String(_opsNotifLimit));
+
+        const res = await fetch(`/api/properties/${{encodeURIComponent(PROP_ID)}}/notifications?${{qs.toString()}}`);
         if (!res.ok) return;
         const data = await res.json();
-        const list = data.notifications || [];
+        const incoming = data.notifications || [];
         const unreadCount = Number(data.unread_count || 0);
-        _opsNotificationsCache = list;
+        _opsNotifTotal = Number(data.total_count ?? incoming.length);
+        _opsNotifHasMore = Boolean(data.has_more);
+        _opsNotifStaleCount = Number(data.stale_count || 0);
+
+        if (append) {{
+          const existingIds = new Set((_opsNotificationsCache || []).map(item => item.id));
+          _opsNotificationsCache = [...(_opsNotificationsCache || []), ...incoming.filter(item => !existingIds.has(item.id))];
+        }} else {{
+          _opsNotificationsCache = incoming;
+        }}
+        _opsNotifOffset = _opsNotificationsCache.length;
 
         const badge = document.getElementById('opsNotifBadge');
         if (badge) {{
@@ -12859,13 +12942,14 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
           if (unreadCount > 0) badge.classList.remove('hidden');
           else badge.classList.add('hidden');
         }}
+        _updateOpsArchiveStaleButton();
 
         if (!_opsNotifBootstrapped) {{
-          list.forEach(n => _opsSeenNotifIds.add(n.id));
+          incoming.forEach(n => _opsSeenNotifIds.add(n.id));
           _opsNotifBootstrapped = true;
         }} else {{
-          const newlyArrived = list.filter(n => !n.is_acknowledged && !_opsSeenNotifIds.has(n.id));
-          list.forEach(n => _opsSeenNotifIds.add(n.id));
+          const newlyArrived = incoming.filter(n => !n.is_acknowledged && !_opsSeenNotifIds.has(n.id));
+          incoming.forEach(n => _opsSeenNotifIds.add(n.id));
           if (newlyArrived.length > 0) {{
             _playOpsAlertChime();
             const top = newlyArrived[0];
@@ -12877,7 +12961,8 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
                   window.focus();
                   const t = top.dossier_ref || top.approval_id || top.stay_ref || top.id;
                   const fb = (t === top.approval_id ? top.stay_ref : top.approval_id) || top.id;
-                  if (t) openDossier(t, fb, top.id, top);
+                  if (top.target_status === 'archived') openDossier(t, null, top.id, top, true);
+                  else if (top.target_status !== 'alert_only' && t) openDossier(t, fb, top.id, top, false);
                 }};
               }} catch (_e) {{}}
             }}
@@ -12890,15 +12975,52 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
       }} catch (_e) {{}}
     }}
 
+    function setOpsNotifStatus(s) {{
+      _opsNotifStatus = s || 'open';
+      document.querySelectorAll('.ops-ns-btn').forEach(b => {{
+        const active = b.getAttribute('data-ns') === _opsNotifStatus;
+        b.className = active
+          ? 'ops-ns-btn px-2.5 py-1 rounded-full font-bold bg-[#222222] text-white cursor-pointer'
+          : 'ops-ns-btn px-2.5 py-1 rounded-full font-bold text-[#222222] hover:bg-white/70 cursor-pointer';
+      }});
+      loadOpsNotifications(true, {{ append: false }});
+    }}
+
     function setOpsNotifFilter(f) {{
-      _opsNotifFilter = f;
+      _opsNotifFilter = f || 'all';
       document.querySelectorAll('.ops-nf-btn').forEach(b => {{
-        const active = b.getAttribute('data-nf') === f;
+        const active = b.getAttribute('data-nf') === _opsNotifFilter;
         b.className = active
           ? 'ops-nf-btn px-2.5 py-1 rounded-full font-bold bg-[#222222] text-white cursor-pointer'
           : 'ops-nf-btn px-2.5 py-1 rounded-full font-bold bg-slate-100 text-[#222222] hover:bg-slate-200 cursor-pointer';
       }});
-      renderOpsNotificationsList();
+      loadOpsNotifications(true, {{ append: false }});
+    }}
+
+    function onOpsNotifSearchInput(val) {{
+      _opsNotifQuery = String(val || '');
+      if (_opsNotifSearchTimer) clearTimeout(_opsNotifSearchTimer);
+      _opsNotifSearchTimer = setTimeout(() => {{
+        loadOpsNotifications(true, {{ append: false }});
+      }}, 250);
+    }}
+
+    async function loadMoreOpsNotifications() {{
+      await loadOpsNotifications(true, {{ append: true }});
+    }}
+
+    async function archiveStaleOpsNotifications() {{
+      const staffName = (typeof activeOperatorProfile !== 'undefined' && activeOperatorProfile?.name) || 'Front Desk';
+      try {{
+        const res = await fetch(
+          `/api/properties/${{encodeURIComponent(PROP_ID)}}/notifications/archive-stale?staff_name=${{encodeURIComponent(staffName)}}`,
+          {{ method: 'POST' }}
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        await loadOpsNotifications(true, {{ append: false }});
+        showToast(data.archived_count > 0 ? `Archived ${{data.archived_count}} stale alert(s).` : 'No stale alerts to archive.');
+      }} catch (_e) {{}}
     }}
 
     function openNotificationDossier(notifId) {{
@@ -12909,73 +13031,115 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
         openDossier(notifId, null, notifId);
         return;
       }}
+      if (n.target_status === 'archived') {{
+        openAlertSnapshot(notifId);
+        return;
+      }}
       const primaryRef = n.dossier_ref || n.approval_id || n.stay_ref || n.id;
       const fallbackRef = (primaryRef === n.approval_id ? n.stay_ref : n.approval_id) || n.id;
-      openDossier(primaryRef, fallbackRef, n.id, n);
+      openDossier(primaryRef, fallbackRef, n.id, n, false);
+    }}
+
+    function openAlertSnapshot(notifId) {{
+      const n = (_opsNotificationsCache || []).find(item => item.id === notifId);
+      const dlg = document.getElementById('opsNotificationsDialog');
+      if (dlg && dlg.open) dlg.close();
+      if (!n) return;
+      const primaryRef = n.stay_ref || n.approval_id || n.dossier_ref || n.id;
+      openDossier(primaryRef, null, n.id, n, true);
     }}
 
     function renderOpsNotificationsList() {{
       const box = document.getElementById('opsNotifList');
+      const pagBar = document.getElementById('opsNotifPaginationBar');
       if (!box) return;
-      let items = _opsNotificationsCache || [];
-      if (_opsNotifFilter === 'unread') {{
-        items = items.filter(n => !n.is_acknowledged);
-      }} else if (_opsNotifFilter === 'escalation') {{
-        items = items.filter(n => n.category === 'escalation' || n.category === 'sla_breach');
-      }} else if (_opsNotifFilter === 'ota_booking') {{
-        items = items.filter(n => n.category === 'ota_inbound' || n.category === 'ota_booking');
-      }} else if (_opsNotifFilter !== 'all') {{
-        items = items.filter(n => n.category === _opsNotifFilter);
-      }}
+      const items = _opsNotificationsCache || [];
 
       if (!items.length) {{
-        box.innerHTML = '<div class="p-6 rounded-2xl bg-[#FAFAFA] border border-[#EBEBEB] text-center text-[#717171]">No notifications match this filter.</div>';
+        box.innerHTML = `<div class="p-6 rounded-2xl bg-[#FAFAFA] border border-[#EBEBEB] text-center text-[#717171]">${{
+          _opsNotifStatus === 'open'
+            ? 'All clear. No open alerts match this filter.'
+            : 'No notifications match this filter.'
+        }}</div>`;
+        if (pagBar) {{
+          pagBar.classList.add('hidden');
+          pagBar.innerHTML = '';
+        }}
         return;
       }}
+
       box.innerHTML = items.map(n => {{
-        const sevBadge = (n.severity === 'urgent' || n.severity === 'critical')
+        const sevLower = String(n.severity || '').toLowerCase();
+        const isCritical = sevLower === 'urgent' || sevLower === 'critical';
+        const sevBadge = isCritical
           ? 'bg-rose-100 text-rose-900 border-rose-200'
-          : ((n.severity === 'warning' || n.severity === 'high') ? 'bg-amber-100 text-amber-900 border-amber-200' : 'bg-emerald-100 text-emerald-900 border-emerald-200');
-        const dossierTarget = n.dossier_ref || n.approval_id || n.stay_ref || n.id;
+          : ((sevLower === 'warning' || sevLower === 'high') ? 'bg-amber-100 text-amber-900 border-amber-200' : 'bg-emerald-100 text-emerald-900 border-emerald-200');
         const dossierLabel = n.stay_ref || n.approval_id || 'View';
         const safeNotifArg = encodeURIComponent(String(n.id || ''));
+        const occCount = Number(n.occurrence_count || 1);
+        const tStatus = n.target_status || ((n.stay_ref || n.approval_id) ? 'live' : 'alert_only');
+        const tsDisplay = n.last_seen_at ? new Date(n.last_seen_at).toLocaleString() : (n.created_at ? new Date(n.created_at).toLocaleString() : '');
+
+        let actionBtnHtml = '';
+        if (tStatus === 'live') {{
+          actionBtnHtml = `<button type="button" onclick="openNotificationDossier(decodeURIComponent('${{safeNotifArg}}'))" class="px-2.5 py-1 rounded-lg bg-[#222222] hover:bg-black text-white text-[11px] font-bold cursor-pointer">Open Dossier #${{escapeHtml(dossierLabel)}}</button>`;
+          if (n.stay_closed) {{
+            actionBtnHtml += `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">Stay Closed</span>`;
+          }}
+        }} else if (tStatus === 'archived') {{
+          actionBtnHtml = `
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">Record Archived</span>
+            <button type="button" onclick="openAlertSnapshot(decodeURIComponent('${{safeNotifArg}}'))" class="px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-800 text-white text-[11px] font-bold cursor-pointer"><i class="fa-solid fa-clock-rotate-left mr-1"></i>View Snapshot</button>
+          `;
+        }}
+
         return `
-          <div class="p-3.5 rounded-2xl border ${{n.is_acknowledged ? 'border-[#EBEBEB] bg-[#FAFAFA] opacity-80' : 'border-rose-200 bg-rose-50/40'}} space-y-2">
+          <div class="p-3.5 rounded-2xl border ${{n.is_acknowledged ? 'border-[#EBEBEB] bg-[#FAFAFA] opacity-80' : (isCritical ? 'border-rose-300 bg-rose-50/60' : 'border-rose-200 bg-rose-50/35')}} space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="flex items-center gap-1.5">
+              <div class="flex flex-wrap items-center gap-1.5">
+                ${{(isCritical && !n.is_acknowledged) ? '<span class="px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase bg-[#FF385C] text-white"><i class="fa-solid fa-thumbtack mr-1"></i>Pinned</span>' : ''}}
                 <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border ${{sevBadge}}">${{escapeHtml(n.severity)}}</span>
                 <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-white border border-[#DDDDDD] text-[#222222]">${{escapeHtml(n.category)}}</span>
+                ${{occCount > 1 ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-900 border border-amber-300" title="Grouped duplicate alerts">x${{occCount}}</span>` : ''}}
                 <span class="font-bold text-[#222222]">${{escapeHtml(n.title)}}</span>
               </div>
-              <span class="text-[10px] text-[#717171]">${{n.created_at ? new Date(n.created_at).toLocaleString() : ''}}</span>
+              <span class="text-[10px] text-[#717171]">${{escapeHtml(tsDisplay)}}</span>
             </div>
             <p class="text-[11px] text-[#222222] leading-snug">${{escapeHtml(n.message)}}</p>
             <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
               <div class="flex flex-wrap items-center gap-2">
-                ${{dossierTarget ? `<button type="button" onclick="openNotificationDossier(decodeURIComponent('${{safeNotifArg}}'))" class="px-2.5 py-1 rounded-lg bg-[#222222] hover:bg-black text-white text-[11px] font-bold cursor-pointer">Open Dossier #${{escapeHtml(dossierLabel)}}</button>` : ''}}
+                ${{actionBtnHtml}}
                 ${{n.whatsapp_alert_url ? `<a href="${{escapeHtml(n.whatsapp_alert_url)}}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 text-[11px] font-bold">Share WhatsApp</a>` : ''}}
               </div>
               ${{n.is_acknowledged
-                ? `<span class="text-[10px] font-semibold text-emerald-700"><i class="fa-solid fa-check mr-1"></i>Acknowledged${{n.acknowledged_by ? ` (${{escapeHtml(n.acknowledged_by)}})` : ''}}</span>`
+                ? `<span class="text-[10px] font-semibold text-emerald-700"><i class="fa-solid fa-check mr-1"></i>Resolved${{n.acknowledged_by ? ` (${{escapeHtml(n.acknowledged_by)}})` : ''}}</span>`
                 : `<button type="button" onclick="acknowledgeOpsNotification(decodeURIComponent('${{safeNotifArg}}'))" class="px-2.5 py-1 rounded-lg bg-white hover:bg-emerald-50 border border-[#DDDDDD] text-[#222222] text-[11px] font-bold cursor-pointer"><i class="fa-solid fa-check mr-1 text-emerald-700"></i>Acknowledge</button>`
               }}
             </div>
           </div>
         `;
       }}).join('');
+
+      if (pagBar) {{
+        pagBar.classList.remove('hidden');
+        pagBar.innerHTML = `
+          <span class="text-[#717171]">Showing <strong>${{items.length}}</strong> of <strong>${{_opsNotifTotal || items.length}}</strong> alert(s)</span>
+          ${{_opsNotifHasMore ? `<button type="button" onclick="loadMoreOpsNotifications()" class="px-3 py-1 rounded-full bg-[#222222] hover:bg-black text-white font-bold cursor-pointer">Load more (${{Math.max(0, (_opsNotifTotal || items.length) - items.length)}} remaining)</button>` : ''}}
+        `;
+      }}
     }}
 
     async function openOpsNotificationsModal() {{
       const dlg = document.getElementById('opsNotificationsDialog');
       if (dlg && typeof dlg.showModal === 'function') dlg.showModal();
-      await loadOpsNotifications(true);
+      await loadOpsNotifications(true, {{ append: false }});
     }}
 
     async function acknowledgeOpsNotification(notifId) {{
       const staffName = (typeof activeOperatorProfile !== 'undefined' && activeOperatorProfile?.name) || 'Front Desk';
       try {{
         await fetch(`/api/properties/${{encodeURIComponent(PROP_ID)}}/notifications/${{encodeURIComponent(notifId)}}/acknowledge?staff_name=${{encodeURIComponent(staffName)}}`, {{ method: 'POST' }});
-        await loadOpsNotifications(true);
+        await loadOpsNotifications(true, {{ append: false }});
       }} catch (_e) {{}}
     }}
 
@@ -12983,7 +13147,7 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
       const staffName = (typeof activeOperatorProfile !== 'undefined' && activeOperatorProfile?.name) || 'Front Desk';
       try {{
         await fetch(`/api/properties/${{encodeURIComponent(PROP_ID)}}/notifications/acknowledge-all?staff_name=${{encodeURIComponent(staffName)}}`, {{ method: 'POST' }});
-        await loadOpsNotifications(true);
+        await loadOpsNotifications(true, {{ append: false }});
         showToast('All staff alerts acknowledged.');
       }} catch (_e) {{}}
     }}

@@ -326,3 +326,303 @@ async def test_query_param_dossier_and_folios_handle_slashes_hashes_case_and_roo
         ops_html = (await client.get("/hotel/khotels-entebbe/ops")).text
         assert "/api/guests/dossier?" in ops_html
         assert "/folios?stay_ref=" in ops_html
+        assert "opsNotifSearchInput" in ops_html
+        assert "archiveStaleOpsNotifications" in ops_html
+        assert "openAlertSnapshot" in ops_html
+        assert "View Snapshot" in ops_html
+        assert "Record Archived" in ops_html
+        assert "let _opsNotifStatus = 'open';" in ops_html
+
+
+@pytest.mark.asyncio
+async def test_alert_inbox_dedup_target_status_filtering_and_pagination():
+    """Verify batch target_status, deduplication, severity pinning, search, and pagination."""
+    await create_all_tables()
+    suffix = uuid.uuid4().hex[:8]
+    live_stay_ref = f"LIVE-INBOX-{suffix}"
+    archived_stay_ref = f"hcase_deleted_guest_{suffix}"
+
+    async with session_scope() as session:
+        await ensure_hotel_seed_data(session, get_settings().DEFAULT_COMPANY_ID)
+        session.add(
+            OtaBookingLogORM(
+                id=f"ota_live_{suffix}",
+                property_id="prop_khotels_entebbe",
+                source_channel="booking_com",
+                ota_confirmation_no=live_stay_ref,
+                guest_name="Inbox Live Guest",
+                check_in_date="2026-12-15",
+                check_out_date="2026-12-17",
+                room_type_name="Lakeview Deluxe",
+                num_adults=2,
+                num_children=0,
+                payout_total_usd=380.0,
+                raw_email_subject="Confirmed Stay",
+                raw_email_snippet="Live booking for inbox test",
+                processing_status="confirmed",
+            )
+        )
+        await session.flush()
+
+        # Dispatch twice for the same live booking -> should deduplicate into 1 open alert with occurrence_count == 2 and severity upgraded
+        first = await dispatch_staff_notification(
+            session,
+            "prop_khotels_entebbe",
+            category="ota_inbound",
+            severity="high",
+            title=f"Booking Update {suffix}",
+            message="Initial booking arrival notice",
+            stay_ref=live_stay_ref,
+            source_channel="booking_com",
+            notify_email=False,
+            commit=False,
+        )
+        second = await dispatch_staff_notification(
+            session,
+            "prop_khotels_entebbe",
+            category="ota_inbound",
+            severity="critical",
+            title=f"Booking Update {suffix}",
+            message="Urgent VIP arrival update",
+            stay_ref=live_stay_ref,
+            source_channel="booking_com",
+            notify_email=False,
+            commit=False,
+        )
+        assert first["id"] == second["id"]
+        assert second["occurrence_count"] == 2
+        assert second["severity"] == "critical"
+        assert second["snapshot"]["title"] == f"Booking Update {suffix}"
+
+        # Archived / orphaned booking alert (booking deleted/missing)
+        archived_notif = await dispatch_staff_notification(
+            session,
+            "prop_khotels_entebbe",
+            category="escalation",
+            severity="high",
+            title=f"Orphaned Alert {suffix}",
+            message="Legacy deleted record alert",
+            stay_ref=archived_stay_ref,
+            notify_email=False,
+            commit=False,
+        )
+
+        # Alert-only broadcast (no stay_ref, no approval_id)
+        info_notif = await dispatch_staff_notification(
+            session,
+            "prop_khotels_entebbe",
+            category="room_change",
+            severity="info",
+            title=f"Shift Notice {suffix}",
+            message="Morning shift briefing update",
+            stay_ref=None,
+            approval_id=None,
+            notify_email=False,
+            commit=True,
+        )
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        # Filter by unique suffix -> returns all 3 matching alerts in severity order (critical -> high -> info)
+        res = await client.get(
+            "/api/properties/prop_khotels_entebbe/notifications",
+            params={"status": "open", "q": suffix, "limit": 10},
+        )
+        assert res.status_code == 200, res.text
+        data = res.json()
+        assert data["total_count"] == 3
+        assert data["has_more"] is False
+        notifs = data["notifications"]
+        assert [n["id"] for n in notifs] == [second["id"], archived_notif["id"], info_notif["id"]]
+        assert notifs[0]["target_status"] == "live"
+        assert notifs[0]["occurrence_count"] == 2
+        assert notifs[1]["target_status"] == "archived"
+        assert notifs[1]["snapshot"]["stay_ref"] == archived_stay_ref
+        assert notifs[2]["target_status"] == "alert_only"
+
+        # Pagination check (limit=2, offset=0 -> has_more=True; offset=2 -> 1 item, has_more=False)
+        p1 = (
+            await client.get(
+                "/api/properties/prop_khotels_entebbe/notifications",
+                params={"status": "open", "q": suffix, "offset": 0, "limit": 2},
+            )
+        ).json()
+        assert len(p1["notifications"]) == 2
+        assert p1["has_more"] is True
+        p2 = (
+            await client.get(
+                "/api/properties/prop_khotels_entebbe/notifications",
+                params={"status": "open", "q": suffix, "offset": 2, "limit": 2},
+            )
+        ).json()
+        assert len(p2["notifications"]) == 1
+        assert p2["has_more"] is False
+        assert p2["notifications"][0]["id"] == info_notif["id"]
+
+        # Category filter check
+        esc_res = (
+            await client.get(
+                "/api/properties/prop_khotels_entebbe/notifications",
+                params={"status": "open", "q": suffix, "category": "escalation"},
+            )
+        ).json()
+        assert [n["id"] for n in esc_res["notifications"]] == [archived_notif["id"]]
+
+
+@pytest.mark.asyncio
+async def test_auto_resolve_on_approval_cancel_and_archive_stale():
+    """Verify auto-resolve on approval resolution + stay cancel and archive-stale cleanup endpoint."""
+    await create_all_tables()
+    suffix = uuid.uuid4().hex[:8]
+    appr_id = f"appr_auto_{suffix}"
+    cancel_stay_id = f"ota_cancel_{suffix}"
+    cancel_ref = f"CANCEL-{suffix}"
+    live_keep_ref = f"KEEP-LIVE-{suffix}"
+    orphan_ref = f"hcase_missing_{suffix}"
+
+    async with session_scope() as session:
+        await ensure_hotel_seed_data(session, get_settings().DEFAULT_COMPANY_ID)
+        session.add(
+            ApprovalRequestORM(
+                id=appr_id,
+                property_id="prop_khotels_entebbe",
+                case_id=f"case_appr_{suffix}",
+                request_type="discount_negotiation",
+                requested_by="AI Concierge",
+                current_tier=2,
+                current_assignee_role="General Manager",
+                current_assignee_name="Mr Kash",
+                guest_name="Auto Resolve Guest",
+                requested_terms="5% early bird",
+                value_at_risk_usd=250.0,
+                status="pending",
+                due_at=datetime.now(timezone.utc),
+            )
+        )
+        session.add(
+            OtaBookingLogORM(
+                id=cancel_stay_id,
+                property_id="prop_khotels_entebbe",
+                source_channel="booking_com",
+                ota_confirmation_no=cancel_ref,
+                guest_name="Cancel Hook Guest",
+                check_in_date="2026-12-20",
+                check_out_date="2026-12-22",
+                room_type_name="Lakeview Deluxe",
+                num_adults=2,
+                num_children=0,
+                payout_total_usd=400.0,
+                raw_email_subject="Stay Cancel Test",
+                raw_email_snippet="Booking to cancel",
+                processing_status="confirmed",
+            )
+        )
+        session.add(
+            OtaBookingLogORM(
+                id=f"ota_keep_{suffix}",
+                property_id="prop_khotels_entebbe",
+                source_channel="direct_concierge",
+                ota_confirmation_no=live_keep_ref,
+                guest_name="Live Keep Guest",
+                check_in_date="2026-12-25",
+                check_out_date="2026-12-27",
+                room_type_name="Lakeview Deluxe",
+                num_adults=2,
+                num_children=0,
+                payout_total_usd=300.0,
+                raw_email_subject="Keep Stay",
+                raw_email_snippet="Live booking should stay open",
+                processing_status="confirmed",
+            )
+        )
+        await session.flush()
+
+        n_appr = await dispatch_staff_notification(
+            session,
+            "prop_khotels_entebbe",
+            category="escalation",
+            severity="critical",
+            title=f"Approval Alert {suffix}",
+            message="Pending approval test",
+            approval_id=appr_id,
+            notify_email=False,
+            commit=False,
+        )
+        n_cancel = await dispatch_staff_notification(
+            session,
+            "prop_khotels_entebbe",
+            category="ota_inbound",
+            severity="high",
+            title=f"Cancel Target Alert {suffix}",
+            message="Stay pending arrival",
+            stay_ref=cancel_ref,
+            notify_email=False,
+            commit=False,
+        )
+        n_live = await dispatch_staff_notification(
+            session,
+            "prop_khotels_entebbe",
+            category="ota_inbound",
+            severity="high",
+            title=f"Live Stay Alert {suffix}",
+            message="Should remain open",
+            stay_ref=live_keep_ref,
+            notify_email=False,
+            commit=False,
+        )
+        n_orphan = await dispatch_staff_notification(
+            session,
+            "prop_khotels_entebbe",
+            category="ota_inbound",
+            severity="high",
+            title=f"Orphan Alert {suffix}",
+            message="Linked stay missing",
+            stay_ref=orphan_ref,
+            notify_email=False,
+            commit=True,
+        )
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        # 1. Resolve approval -> auto-resolves n_appr
+        r_appr = await client.post(
+            f"/api/approvals/{appr_id}/resolve",
+            json={"outcome": "approved", "resolved_by": "Mr Kash", "notes": "Approved in test"},
+        )
+        assert r_appr.status_code == 200, r_appr.text
+
+        # 2. Cancel stay -> auto-resolves n_cancel
+        r_can = await client.post(
+            f"/api/properties/prop_khotels_entebbe/stays/{cancel_stay_id}/cancel",
+            json={"reason": "Guest cancelled test", "cancelled_by": "Alice Namubiru"},
+        )
+        assert r_can.status_code == 200, r_can.text
+
+        # Check resolved filter contains both n_appr and n_cancel
+        resolved_res = (
+            await client.get(
+                "/api/properties/prop_khotels_entebbe/notifications",
+                params={"status": "resolved", "q": suffix},
+            )
+        ).json()
+        resolved_ids = {n["id"] for n in resolved_res["notifications"]}
+        assert n_appr["id"] in resolved_ids
+        assert n_cancel["id"] in resolved_ids
+
+        # 3. Archive stale -> archives n_orphan while keeping n_live open
+        r_stale = await client.post(
+            "/api/properties/prop_khotels_entebbe/notifications/archive-stale",
+            params={"staff_name": "Alice Namubiru"},
+        )
+        assert r_stale.status_code == 200, r_stale.text
+        assert r_stale.json()["archived_count"] >= 1
+
+        open_after = (
+            await client.get(
+                "/api/properties/prop_khotels_entebbe/notifications",
+                params={"status": "open", "q": suffix},
+            )
+        ).json()
+        open_ids = {n["id"] for n in open_after["notifications"]}
+        assert n_live["id"] in open_ids
+        assert n_orphan["id"] not in open_ids
+        assert n_appr["id"] not in open_ids
+        assert n_cancel["id"] not in open_ids

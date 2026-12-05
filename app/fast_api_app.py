@@ -8027,6 +8027,21 @@ async def resolve_approval_endpoint(
                 is_gm_override=body.is_gm_override,
             )
 
+            try:
+                from app.services.hotel_notification_service import auto_resolve_notifications
+
+                resolved_cnt = await auto_resolve_notifications(
+                    session,
+                    approval.property_id,
+                    approval_id=approval.id,
+                    stay_ref=approval.case_id,
+                    resolved_by=f"Auto-Resolved ({body.resolved_by or 'Management'})",
+                )
+                if resolved_cnt:
+                    await session.commit()
+            except Exception as notif_exc:
+                logger.warning("Auto-resolve notifications skipped for approval %s: %s", approval_id, notif_exc)
+
             import re
             import urllib.parse
             from app.hotel_models import PropertyORM
@@ -15756,14 +15771,48 @@ async def send_guest_resume_link_endpoint(
 async def list_staff_notifications_endpoint(
     property_id: str,
     unread_only: bool = False,
+    status: str | None = None,
+    category: str | None = None,
+    q: str | None = None,
+    offset: int = 0,
     limit: int = 30,
 ) -> dict[str, Any]:
-    """List proactive staff notifications (inbound OTA emails, escalations, SLA breaches, room changes)."""
+    """List proactive staff notifications (filtering, severity pinning, pagination, batch target_status)."""
     from app.services.hotel_notification_service import list_staff_notifications
 
     async with session_scope() as session:
         property_id = await _resolve_property_id(session, property_id, allow_unknown=True)
-        return await list_staff_notifications(session, property_id, unread_only=unread_only, limit=limit)
+        return await list_staff_notifications(
+            session,
+            property_id,
+            unread_only=unread_only,
+            status=status,
+            category=category,
+            q=q,
+            offset=offset,
+            limit=limit,
+        )
+
+
+@app.post("/api/properties/{property_id}/notifications/archive-stale")
+async def archive_stale_staff_notifications_endpoint(
+    property_id: str,
+    staff_name: str = "Front Desk Staff",
+    older_than_days: int | None = None,
+) -> dict[str, Any]:
+    """Archive open notifications whose linked booking/approval was archived, cancelled, or checked out."""
+    from app.services.hotel_notification_service import archive_stale_notifications
+
+    async with session_scope() as session:
+        property_id = await _resolve_property_id(session, property_id, allow_unknown=True)
+        res = await archive_stale_notifications(
+            session,
+            property_id,
+            staff_name=staff_name,
+            older_than_days=older_than_days,
+        )
+        await session.commit()
+        return res
 
 
 @app.post("/api/properties/{property_id}/notifications/{notif_id}/acknowledge")
@@ -16140,6 +16189,17 @@ async def cancel_stay_endpoint(
                 ota_waiver_code=ota_waiver,
                 cancelled_by=cancelled_by,
             )
+            try:
+                from app.services.hotel_notification_service import auto_resolve_notifications
+
+                await auto_resolve_notifications(
+                    session,
+                    property_id,
+                    stay_refs=[stay_id, res.get("ota_confirmation_no"), res.get("case_id")],
+                    resolved_by=f"Auto-Resolved (Stay Cancelled by {cancelled_by})",
+                )
+            except Exception as notif_exc:
+                logger.warning("Auto-resolve notifications skipped on stay cancel %s: %s", stay_id, notif_exc)
             await session.commit()
             return res
         except KeyError as exc:
@@ -16174,6 +16234,18 @@ async def transition_stay_status_endpoint(
                 actor=body.actor,
                 reason=body.reason,
             )
+            if (body.target_status or "").strip().lower() in ("cancelled", "checked_out"):
+                try:
+                    from app.services.hotel_notification_service import auto_resolve_notifications
+
+                    await auto_resolve_notifications(
+                        session,
+                        property_id,
+                        stay_refs=[stay_id, res.get("ota_confirmation_no"), res.get("case_id")],
+                        resolved_by=f"Auto-Resolved ({body.target_status})",
+                    )
+                except Exception as notif_exc:
+                    logger.warning("Auto-resolve notifications skipped on stay transition %s: %s", stay_id, notif_exc)
             await session.commit()
             return res
         except KeyError as exc:
@@ -16268,6 +16340,17 @@ async def check_out_stay_front_desk_endpoint(
                 actor=actor,
                 reason="Front desk departure & folio checkout" + (" [force]" if force else ""),
             )
+            try:
+                from app.services.hotel_notification_service import auto_resolve_notifications
+
+                await auto_resolve_notifications(
+                    session,
+                    property_id,
+                    stay_refs=[stay_id, res.get("ota_confirmation_no"), res.get("case_id")],
+                    resolved_by="Auto-Resolved (Checked Out)",
+                )
+            except Exception as notif_exc:
+                logger.warning("Auto-resolve notifications skipped on checkout %s: %s", stay_id, notif_exc)
             await session.commit()
             email_dispatched = False
             try:

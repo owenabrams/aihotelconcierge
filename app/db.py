@@ -354,6 +354,10 @@ _ADDED_COLUMNS: list[tuple[str, str, str]] = [
     ("runtime_settings", "local_vision_model_id", "VARCHAR(255)"),
     ("runtime_settings", "local_vision_endpoint", "VARCHAR(512)"),
     ("runtime_settings", "local_vision_api_key", "VARCHAR(512)"),
+    ("hotel_staff_notifications", "dedup_key", "VARCHAR(255)"),
+    ("hotel_staff_notifications", "occurrence_count", "INTEGER DEFAULT 1"),
+    ("hotel_staff_notifications", "last_seen_at", "TIMESTAMP"),
+    ("hotel_staff_notifications", "snapshot_json", "TEXT"),
 ]
 
 _ADDITIVE_INDEXES: tuple[tuple[str, str], ...] = (
@@ -366,6 +370,7 @@ _ADDITIVE_INDEXES: tuple[tuple[str, str], ...] = (
         "ix_package_itinerary_days_package_sort_order",
         "package_itinerary_days (package_id, sort_order)",
     ),
+    ("ix_hotel_notif_prop_dedup", "hotel_staff_notifications (property_id, dedup_key)"),
 )
 
 
