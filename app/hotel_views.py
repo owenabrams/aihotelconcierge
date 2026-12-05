@@ -7331,8 +7331,9 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
     let currentDossierFoliosCache = null;
 
     async function loadDossierFolios(stayRef) {{
+      if (!stayRef || !String(stayRef).trim()) return;
       try {{
-        const res = await fetch(`/api/properties/${{PROP_ID}}/folios/${{encodeURIComponent(stayRef)}}`);
+        const res = await fetch(`/api/properties/${{encodeURIComponent(PROP_ID)}}/folios?stay_ref=${{encodeURIComponent(String(stayRef))}}`);
         if (!res.ok) return;
         const data = await res.json();
         currentDossierFoliosCache = data;
@@ -9758,30 +9759,75 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
     }}
 
     // Slide-Over Guest Dossier Drawer Functions
-    async function openDossier(refOrId, fallbackRef = null, notifId = null) {{
+    async function openDossier(refOrId, fallbackRef = null, notifId = null, alertContext = null) {{
       try {{
         const candidates = [refOrId, fallbackRef, notifId].filter(
           (v, idx, arr) => v && String(v).trim() && arr.indexOf(v) === idx
         );
         if (!candidates.length) throw new Error('Missing dossier reference');
 
-        let res = null;
-        let lastErrText = '';
-        for (const candidate of candidates) {{
-          const qs = new URLSearchParams();
-          if (typeof PROP_ID !== 'undefined' && PROP_ID) qs.set('property_id', PROP_ID);
-          if (fallbackRef && fallbackRef !== candidate) qs.set('fallback_ref', String(fallbackRef));
-          if (notifId && notifId !== candidate) qs.set('notif_id', String(notifId));
-          const url = `/api/guests/dossier/${{encodeURIComponent(String(candidate))}}?${{qs.toString()}}`;
-          const attempt = await fetch(url);
-          if (attempt.ok) {{
-            res = attempt;
-            break;
-          }}
-          lastErrText = `HTTP ${{attempt.status}}`;
+        const cachedAlert = alertContext || (_opsNotificationsCache || []).find(
+          item => item && (
+            item.id === notifId ||
+            item.id === refOrId ||
+            item.stay_ref === refOrId ||
+            item.approval_id === refOrId ||
+            item.dossier_ref === refOrId
+          )
+        ) || null;
+
+        const primaryCandidate = String(candidates[0]);
+        const qs = new URLSearchParams();
+        qs.set('ref', primaryCandidate);
+        if (typeof PROP_ID !== 'undefined' && PROP_ID) qs.set('property_id', PROP_ID);
+        if (fallbackRef && String(fallbackRef).trim() && String(fallbackRef) !== primaryCandidate) {{
+          qs.set('fallback_ref', String(fallbackRef));
         }}
-        if (!res || !res.ok) throw new Error(lastErrText || 'Dossier not found');
-        currentDossierData = await res.json();
+        if (notifId && String(notifId).trim()) qs.set('notif_id', String(notifId));
+
+        let res = await fetch(`/api/guests/dossier?${{qs.toString()}}`);
+        let lastErrText = res.ok ? '' : `HTTP ${{res.status}}`;
+
+        if (!res.ok && !cachedAlert) {{
+          for (const candidate of candidates) {{
+            const legacyQs = new URLSearchParams();
+            if (typeof PROP_ID !== 'undefined' && PROP_ID) legacyQs.set('property_id', PROP_ID);
+            if (fallbackRef && fallbackRef !== candidate) legacyQs.set('fallback_ref', String(fallbackRef));
+            if (notifId && notifId !== candidate) legacyQs.set('notif_id', String(notifId));
+            const attempt = await fetch(`/api/guests/dossier/${{encodeURIComponent(String(candidate))}}?${{legacyQs.toString()}}`);
+            if (attempt.ok) {{
+              res = attempt;
+              break;
+            }}
+            lastErrText = `HTTP ${{attempt.status}}`;
+          }}
+        }}
+
+        if (res && res.ok) {{
+          currentDossierData = await res.json();
+        }} else if (cachedAlert) {{
+          const sev = String(cachedAlert.severity || '').toLowerCase();
+          currentDossierData = {{
+            ref_or_id: primaryCandidate,
+            ref_code: cachedAlert.stay_ref || cachedAlert.approval_id || cachedAlert.id || primaryCandidate,
+            property_id: cachedAlert.property_id || (typeof PROP_ID !== 'undefined' ? PROP_ID : ''),
+            guest_name: cachedAlert.title || 'Staff Alert Record',
+            guest_email: cachedAlert.target_staff_email || null,
+            guest_phone: null,
+            source_channel: cachedAlert.source_channel || cachedAlert.category || 'Alert',
+            qualification_notes: cachedAlert.message || 'Opened directly from alert feed (linked booking record not synced).',
+            whatsapp_url: cachedAlert.whatsapp_alert_url || null,
+            lead_temperature: (sev === 'critical' || sev === 'urgent') ? 'hot' : 'warm',
+            conversion_probability: 0,
+            lead_score_breakdown: [],
+            deposit_amount_usd: 0,
+            total_value_usd: 0,
+            service_requests: [],
+            room_change_requests: [],
+          }};
+        }} else {{
+          throw new Error(lastErrText || 'Dossier not found');
+        }}
         const d = currentDossierData;
 
         const setText = (id, val) => {{
@@ -12789,7 +12835,7 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
       toast.querySelector('[aria-label="Dismiss notification"]')?.addEventListener('click', dismiss);
       toast.querySelector('.toast-open-btn')?.addEventListener('click', () => {{
         dismiss();
-        if (dossierTarget) openDossier(dossierTarget, dossierFallback, n.id);
+        if (dossierTarget) openDossier(dossierTarget, dossierFallback, n.id, n);
       }});
       toast.querySelector('.toast-ack-btn')?.addEventListener('click', async () => {{
         await acknowledgeOpsNotification(n.id);
@@ -12831,7 +12877,7 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
                   window.focus();
                   const t = top.dossier_ref || top.approval_id || top.stay_ref || top.id;
                   const fb = (t === top.approval_id ? top.stay_ref : top.approval_id) || top.id;
-                  if (t) openDossier(t, fb, top.id);
+                  if (t) openDossier(t, fb, top.id, top);
                 }};
               }} catch (_e) {{}}
             }}
@@ -12865,7 +12911,7 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
       }}
       const primaryRef = n.dossier_ref || n.approval_id || n.stay_ref || n.id;
       const fallbackRef = (primaryRef === n.approval_id ? n.stay_ref : n.approval_id) || n.id;
-      openDossier(primaryRef, fallbackRef, n.id);
+      openDossier(primaryRef, fallbackRef, n.id, n);
     }}
 
     function renderOpsNotificationsList() {{

@@ -13108,6 +13108,24 @@ async def get_registration_card_scan_endpoint(
         )
 
 
+@app.get("/api/guests/dossier")
+async def get_guest_dossier_query_endpoint(
+    ref: str | None = Query(default=None),
+    ref_or_id: str | None = Query(default=None),
+    fallback_ref: str | None = Query(default=None),
+    notif_id: str | None = Query(default=None),
+    property_id: str | None = Query(default=None),
+) -> dict[str, Any]:
+    """Query-parameter guest dossier resolver (proxy-safe for slash/hash/special stay refs)."""
+    primary = (ref or ref_or_id or fallback_ref or notif_id or "").strip()
+    return await _resolve_guest_dossier_impl(
+        ref_or_id=primary,
+        fallback_ref=fallback_ref,
+        notif_id=notif_id,
+        property_id=property_id,
+    )
+
+
 @app.get("/api/guests/dossier/{ref_or_id:path}")
 async def get_guest_dossier_endpoint(
     ref_or_id: str,
@@ -13116,14 +13134,31 @@ async def get_guest_dossier_endpoint(
     property_id: str | None = Query(default=None),
 ) -> dict[str, Any]:
     """Retrieve unified Guest Dossier strictly derived from persisted booking, approval, folio, service, and notification state."""
+    return await _resolve_guest_dossier_impl(
+        ref_or_id=ref_or_id,
+        fallback_ref=fallback_ref,
+        notif_id=notif_id,
+        property_id=property_id,
+    )
+
+
+async def _resolve_guest_dossier_impl(
+    ref_or_id: str,
+    fallback_ref: str | None = None,
+    notif_id: str | None = None,
+    property_id: str | None = None,
+) -> dict[str, Any]:
+    """Shared implementation for path- and query-based guest dossier resolution."""
     from datetime import date, datetime, timezone
     import re
-    from sqlalchemy import or_
+    from urllib.parse import unquote
+    from sqlalchemy import func, or_
     from app.hotel_models import (
         ApprovalRequestORM,
         FlightArrivalTrackingORM,
         FolioChargeRecordORM,
         GuestServiceRequestORM,
+        HotelRegistrationCardORM,
         HotelRoomChangeRequestORM,
         HotelStaffNotificationORM,
         OtaBookingLogORM,
@@ -13134,10 +13169,22 @@ async def get_guest_dossier_endpoint(
     lookup_candidates: list[str] = []
     for raw_candidate in (ref_or_id, fallback_ref, notif_id):
         cleaned = (raw_candidate or "").strip()
-        if cleaned and cleaned not in lookup_candidates:
-            lookup_candidates.append(cleaned)
+        if not cleaned:
+            continue
+        variants = [cleaned]
+        decoded = unquote(cleaned).strip()
+        if decoded:
+            variants.append(decoded)
+        for v in list(variants):
+            stripped_hash = v.lstrip("#").strip()
+            if stripped_hash:
+                variants.append(stripped_hash)
+        for variant in variants:
+            if variant and variant not in lookup_candidates:
+                lookup_candidates.append(variant)
     if not lookup_candidates:
         raise HTTPException(status_code=404, detail="Guest dossier not found")
+    lookup_lower = [c.lower() for c in lookup_candidates]
 
     async with session_scope() as session:
         resolved_prop_param = (
@@ -13146,11 +13193,13 @@ async def get_guest_dossier_endpoint(
             else None
         )
 
-        # 1. Search in approvals across all candidates
+        # 1. Search in approvals across all candidates (case-insensitive)
         appr_stmt = select(ApprovalRequestORM).where(
             or_(
                 ApprovalRequestORM.id.in_(lookup_candidates),
                 ApprovalRequestORM.case_id.in_(lookup_candidates),
+                func.lower(ApprovalRequestORM.id).in_(lookup_lower),
+                func.lower(ApprovalRequestORM.case_id).in_(lookup_lower),
             )
         ).order_by(ApprovalRequestORM.created_at.desc()).limit(1)
         res_appr = await session.execute(appr_stmt)
@@ -13161,6 +13210,9 @@ async def get_guest_dossier_endpoint(
             OtaBookingLogORM.ota_confirmation_no.in_(lookup_candidates),
             OtaBookingLogORM.id.in_(lookup_candidates),
             OtaBookingLogORM.case_id.in_(lookup_candidates),
+            func.lower(OtaBookingLogORM.ota_confirmation_no).in_(lookup_lower),
+            func.lower(OtaBookingLogORM.id).in_(lookup_lower),
+            func.lower(OtaBookingLogORM.case_id).in_(lookup_lower),
         ]
         if appr is not None and appr.guest_name:
             stay_preds.append(OtaBookingLogORM.guest_name == appr.guest_name)
@@ -13180,6 +13232,9 @@ async def get_guest_dossier_endpoint(
                     HotelStaffNotificationORM.id.in_(lookup_candidates),
                     HotelStaffNotificationORM.stay_ref.in_(lookup_candidates),
                     HotelStaffNotificationORM.approval_id.in_(lookup_candidates),
+                    func.lower(HotelStaffNotificationORM.id).in_(lookup_lower),
+                    func.lower(HotelStaffNotificationORM.stay_ref).in_(lookup_lower),
+                    func.lower(HotelStaffNotificationORM.approval_id).in_(lookup_lower),
                 )
             )
             .order_by(HotelStaffNotificationORM.created_at.desc())
@@ -13193,10 +13248,15 @@ async def get_guest_dossier_endpoint(
                 OtaBookingLogORM.ota_confirmation_no.in_(lookup_candidates),
                 OtaBookingLogORM.id.in_(lookup_candidates),
                 OtaBookingLogORM.case_id.in_(lookup_candidates),
+                func.lower(OtaBookingLogORM.ota_confirmation_no).in_(lookup_lower),
+                func.lower(OtaBookingLogORM.id).in_(lookup_lower),
+                func.lower(OtaBookingLogORM.case_id).in_(lookup_lower),
             ]
             if notif.stay_ref:
+                clean_notif_ref = notif.stay_ref.strip().lstrip("#").strip()
                 bridge_preds.extend([
                     OtaBookingLogORM.ota_confirmation_no == notif.stay_ref,
+                    func.lower(OtaBookingLogORM.ota_confirmation_no) == clean_notif_ref.lower(),
                     OtaBookingLogORM.id == notif.stay_ref,
                     OtaBookingLogORM.case_id == notif.stay_ref,
                 ])
@@ -13204,6 +13264,7 @@ async def get_guest_dossier_endpoint(
                 if appr.case_id:
                     bridge_preds.extend([
                         OtaBookingLogORM.ota_confirmation_no == appr.case_id,
+                        func.lower(OtaBookingLogORM.ota_confirmation_no) == appr.case_id.lower(),
                         OtaBookingLogORM.case_id == appr.case_id,
                     ])
                 if appr.guest_name:
@@ -13214,7 +13275,7 @@ async def get_guest_dossier_endpoint(
                 bridge_stmt = bridge_stmt.where(OtaBookingLogORM.property_id == scoped_prop)
             stay = (await session.execute(bridge_stmt.order_by(OtaBookingLogORM.created_at.desc()).limit(1))).scalars().first()
 
-        # 2c. In-house service requests, room changes, flight, folio, and durable Case fallbacks
+        # 2c. In-house service requests, room changes, registration card, flight, folio, room-number & durable Case fallbacks
         srv_lookup_refs = [
             r for r in {
                 *lookup_candidates,
@@ -13223,9 +13284,16 @@ async def get_guest_dossier_endpoint(
                 stay.case_id if stay else None,
             } if r
         ]
-        srv_conds = [GuestServiceRequestORM.id.in_(lookup_candidates)]
+        srv_lookup_lower = [r.lower() for r in srv_lookup_refs]
+        srv_conds = [
+            GuestServiceRequestORM.id.in_(lookup_candidates),
+            func.lower(GuestServiceRequestORM.id).in_(lookup_lower),
+        ]
         if srv_lookup_refs:
-            srv_conds.append(GuestServiceRequestORM.stay_ref.in_(srv_lookup_refs))
+            srv_conds.extend([
+                GuestServiceRequestORM.stay_ref.in_(srv_lookup_refs),
+                func.lower(GuestServiceRequestORM.stay_ref).in_(srv_lookup_lower),
+            ])
         srv_stmt = (
             select(GuestServiceRequestORM)
             .where(or_(*srv_conds))
@@ -13240,6 +13308,7 @@ async def get_guest_dossier_endpoint(
             if primary_srv.stay_ref:
                 srv_stay_preds.extend([
                     OtaBookingLogORM.ota_confirmation_no == primary_srv.stay_ref,
+                    func.lower(OtaBookingLogORM.ota_confirmation_no) == primary_srv.stay_ref.strip().lower(),
                     OtaBookingLogORM.case_id == primary_srv.stay_ref,
                 ])
             clean_srv_guest = (primary_srv.guest_name or "").strip()
@@ -13263,11 +13332,73 @@ async def get_guest_dossier_endpoint(
                         select(OtaBookingLogORM)
                         .where(
                             OtaBookingLogORM.property_id == primary_srv.property_id,
-                            OtaBookingLogORM.raw_email_snippet.contains(f"[Room: {primary_srv.room_number}]"),
+                            func.lower(OtaBookingLogORM.raw_email_snippet).contains(
+                                f"[room: {primary_srv.room_number.strip().lower()}]"
+                            ),
                         )
                         .order_by(OtaBookingLogORM.created_at.desc())
                         .limit(1)
                     )
+                ).scalars().first()
+
+        # Registration Card & Room-Number bridges when alert ref is a paper serial or room label
+        if stay is None:
+            reg_card = (
+                await session.execute(
+                    select(HotelRegistrationCardORM)
+                    .where(
+                        or_(
+                            func.lower(HotelRegistrationCardORM.stay_ref).in_(lookup_lower),
+                            func.lower(HotelRegistrationCardORM.paper_form_serial).in_(lookup_lower),
+                            HotelRegistrationCardORM.id.in_(lookup_candidates),
+                        )
+                    )
+                    .order_by(HotelRegistrationCardORM.created_at.desc())
+                    .limit(1)
+                )
+            ).scalars().first()
+            if reg_card is not None:
+                reg_preds = [
+                    func.lower(OtaBookingLogORM.ota_confirmation_no) == reg_card.stay_ref.lower(),
+                ]
+                if reg_card.ota_booking_id:
+                    reg_preds.append(OtaBookingLogORM.id == reg_card.ota_booking_id)
+                stay = (
+                    await session.execute(
+                        select(OtaBookingLogORM)
+                        .where(OtaBookingLogORM.property_id == reg_card.property_id, or_(*reg_preds))
+                        .order_by(OtaBookingLogORM.created_at.desc())
+                        .limit(1)
+                    )
+                ).scalars().first()
+
+        if stay is None:
+            room_tokens: list[str] = []
+            for source_txt in (*lookup_candidates, notif.title if notif else None, notif.message if notif else None):
+                if not source_txt:
+                    continue
+                for rm_match in re.finditer(r"(?:room\s*#?\s*|#)(\d{2,4}[A-Za-z]?)\b", str(source_txt), re.IGNORECASE):
+                    rm_val = rm_match.group(1).strip().lower()
+                    if rm_val and rm_val not in room_tokens:
+                        room_tokens.append(rm_val)
+                if re.fullmatch(r"\d{2,4}[A-Za-z]?", str(source_txt).strip()):
+                    rm_exact = str(source_txt).strip().lower()
+                    if rm_exact not in room_tokens:
+                        room_tokens.append(rm_exact)
+            if room_tokens:
+                rm_preds = [
+                    func.lower(OtaBookingLogORM.raw_email_snippet).contains(f"[room: {tok}]")
+                    for tok in room_tokens
+                ]
+                rm_stmt = select(OtaBookingLogORM).where(
+                    or_(*rm_preds),
+                    OtaBookingLogORM.processing_status.notin_(["cancelled", "duplicate_ignored"]),
+                )
+                rm_prop = (notif.property_id if notif else None) or resolved_prop_param
+                if rm_prop:
+                    rm_stmt = rm_stmt.where(OtaBookingLogORM.property_id == rm_prop)
+                stay = (
+                    await session.execute(rm_stmt.order_by(OtaBookingLogORM.created_at.desc()).limit(1))
                 ).scalars().first()
 
         fallback_rc: HotelRoomChangeRequestORM | None = None
@@ -13281,6 +13412,7 @@ async def get_guest_dossier_endpoint(
                         or_(
                             HotelRoomChangeRequestORM.id.in_(lookup_candidates),
                             HotelRoomChangeRequestORM.stay_ref.in_(lookup_candidates),
+                            func.lower(HotelRoomChangeRequestORM.stay_ref).in_(lookup_lower),
                         )
                     )
                     .order_by(HotelRoomChangeRequestORM.created_at.desc())
@@ -13288,7 +13420,10 @@ async def get_guest_dossier_endpoint(
                 )
             ).scalars().first()
             if fallback_rc is not None:
-                rc_preds = [OtaBookingLogORM.ota_confirmation_no == fallback_rc.stay_ref]
+                rc_preds = [
+                    OtaBookingLogORM.ota_confirmation_no == fallback_rc.stay_ref,
+                    func.lower(OtaBookingLogORM.ota_confirmation_no) == fallback_rc.stay_ref.lower(),
+                ]
                 if fallback_rc.ota_booking_id:
                     rc_preds.append(OtaBookingLogORM.id == fallback_rc.ota_booking_id)
                 stay = (
@@ -13306,6 +13441,7 @@ async def get_guest_dossier_endpoint(
                             or_(
                                 FlightArrivalTrackingORM.id.in_(lookup_candidates),
                                 FlightArrivalTrackingORM.stay_ref.in_(lookup_candidates),
+                                func.lower(FlightArrivalTrackingORM.stay_ref).in_(lookup_lower),
                             )
                         )
                         .order_by(FlightArrivalTrackingORM.created_at.desc())
@@ -13315,7 +13451,12 @@ async def get_guest_dossier_endpoint(
                 fallback_folio = (
                     await session.execute(
                         select(FolioChargeRecordORM)
-                        .where(FolioChargeRecordORM.stay_ref.in_(lookup_candidates))
+                        .where(
+                            or_(
+                                FolioChargeRecordORM.stay_ref.in_(lookup_candidates),
+                                func.lower(FolioChargeRecordORM.stay_ref).in_(lookup_lower),
+                            )
+                        )
                         .order_by(FolioChargeRecordORM.posted_at.desc())
                         .limit(1)
                     )
@@ -16463,6 +16604,25 @@ class FolioSettleBody(BaseModel):
     payment_reference: str | None = None
     cashier_staff_id: str | None = None
     cashier_pin: str | None = None
+
+
+@app.get("/api/properties/{property_id}/folios")
+async def get_split_folios_query_endpoint(
+    property_id: str,
+    stay_ref: str = Query(...),
+    is_guest_facing: bool = False,
+) -> dict[str, Any]:
+    """Query-parameter split billing folios lookup (safe for stay_refs containing slashes)."""
+    from app.services.hotel_domain_service import HotelDomainService
+
+    async with session_scope() as session:
+        property_id = await _resolve_property_id(session, property_id, allow_unknown=True)
+        return await HotelDomainService.get_split_folios(
+            session=session,
+            property_id=property_id,
+            stay_ref=stay_ref,
+            is_guest_facing=is_guest_facing,
+        )
 
 
 @app.get("/api/properties/{property_id}/folios/{stay_ref}")

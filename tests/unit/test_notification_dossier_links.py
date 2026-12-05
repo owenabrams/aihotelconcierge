@@ -247,3 +247,82 @@ async def test_slash_stay_ref_alert_only_and_null_numeric_fields_resolve_dossier
         res_null = await client.get(f"/api/guests/dossier/{appr_null_id}")
         assert res_null.status_code == 200, res_null.text
         assert res_null.json()["guest_name"] == "Null Numeric Guest"
+
+
+@pytest.mark.asyncio
+async def test_query_param_dossier_and_folios_handle_slashes_hashes_case_and_room_numbers():
+    """Query-param /api/guests/dossier & /folios resolve slash refs, hashes, case differences, and Room NNN alerts."""
+    await create_all_tables()
+    suffix = uuid.uuid4().hex[:8]
+    slash_ref = f"KHE/2026/{suffix}"
+    room_num = f"9{int(suffix[:3], 16) % 89 + 10}"
+    room_stay_ref = f"STAY-RM-{suffix}"
+
+    async with session_scope() as session:
+        await ensure_hotel_seed_data(session, get_settings().DEFAULT_COMPANY_ID)
+        session.add(
+            OtaBookingLogORM(
+                id=f"ota_q_{suffix}",
+                property_id="prop_khotels_entebbe",
+                source_channel="direct_concierge",
+                ota_confirmation_no=slash_ref,
+                guest_name="Query Param Guest",
+                check_in_date="2026-12-10",
+                check_out_date="2026-12-12",
+                room_type_name="Lakeview Deluxe",
+                num_adults=2,
+                num_children=0,
+                payout_total_usd=420.0,
+                raw_email_subject="Booking Confirmation",
+                raw_email_snippet="Query param dossier check",
+                processing_status="confirmed",
+            )
+        )
+        session.add(
+            OtaBookingLogORM(
+                id=f"ota_rm_{suffix}",
+                property_id="prop_khotels_entebbe",
+                source_channel="booking_com",
+                ota_confirmation_no=room_stay_ref,
+                guest_name="Room Alert Guest",
+                check_in_date="2026-12-10",
+                check_out_date="2026-12-12",
+                room_type_name="Presidential Suite",
+                num_adults=2,
+                num_children=0,
+                payout_total_usd=650.0,
+                raw_email_subject="Checked In Room Alert",
+                raw_email_snippet=f"[Room: {room_num}] Assigned room {room_num}",
+                processing_status="checked_in",
+            )
+        )
+        await session.commit()
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        # 1. Query-param dossier with hash prefix + lowercase slash ref
+        res_q = await client.get(
+            "/api/guests/dossier",
+            params={"ref": f"#{slash_ref.lower()}", "property_id": "khotels-entebbe"},
+        )
+        assert res_q.status_code == 200, res_q.text
+        assert res_q.json()["guest_name"] == "Query Param Guest"
+
+        # 2. Query-param dossier by Room # string
+        res_rm = await client.get(
+            "/api/guests/dossier",
+            params={"ref": f"Room {room_num}", "property_id": "khotels-entebbe"},
+        )
+        assert res_rm.status_code == 200, res_rm.text
+        assert res_rm.json()["guest_name"] == "Room Alert Guest"
+
+        # 3. Query-param split folios with slash ref
+        res_folio = await client.get(
+            "/api/properties/khotels-entebbe/folios",
+            params={"stay_ref": slash_ref},
+        )
+        assert res_folio.status_code == 200, res_folio.text
+
+        # 4. Ops HTML uses query-param dossier + folios URLs
+        ops_html = (await client.get("/hotel/khotels-entebbe/ops")).text
+        assert "/api/guests/dossier?" in ops_html
+        assert "/folios?stay_ref=" in ops_html
