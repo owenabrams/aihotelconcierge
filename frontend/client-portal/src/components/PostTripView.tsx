@@ -24,6 +24,7 @@ import type { MouseEvent, ReactElement } from "react";
 import { ThinkingOrb } from "thinking-orbs";
 
 import { memoirDownloadUrl, submitRating } from "../api";
+import { readPhotoFavorites } from "../lib/photoFavorites";
 import type { CaseEnvelope, CaseEventRecord, SafariCase } from "../types";
 import { CampfireChat } from "./CampfireChat";
 import { InstagramExport } from "./InstagramExport";
@@ -33,6 +34,8 @@ import { SafariFolioCard } from "./SafariFolioCard";
 import { SafariPassCard } from "./SafariPassCard";
 import { SofiaPortraitHero } from "./SofiaPortraitHero";
 import { Stepper } from "./Stepper";
+import { DynamicIslandToast } from "./TripHubBar";
+import { TripPhotosGallery } from "./TripPhotosGallery";
 import { MemoirPreview } from "../story/MemoirPreview";
 import { nextPostTripAction, PostTripNextAction } from "../story/PostTripNextAction";
 
@@ -119,6 +122,17 @@ export function PostTripView({
   const memoirReady = memoirArtifactId != null;
   const [replayCompleted, setReplayCompleted] = useState(false);
   const [memoirRead, setMemoirRead] = useState(false);
+  const [favoriteIds, setFavoriteIds] = useState<string[]>(() => readPhotoFavorites(safariCase.id));
+  const [islandToast, setIslandToast] = useState<string | null>(null);
+  const islandTimerRef = useRef<number | null>(null);
+
+  function showIslandToast(msg: string): void {
+    setIslandToast(msg);
+    if (typeof window !== "undefined") {
+      if (islandTimerRef.current) window.clearTimeout(islandTimerRef.current);
+      islandTimerRef.current = window.setTimeout(() => setIslandToast(null), 2400);
+    }
+  }
   const action = nextPostTripAction({
     hasMemories: sightingCount > 0, replayCompleted, reflectionOpen: false,
     memoirReady, memoirRead, rated: events.some((event) => event.kind === "rating_submitted"),
@@ -548,7 +562,16 @@ export function PostTripView({
       </section>
 
       <section id="instagram-export">
-        <InstagramExport sightings={safariCase.sightings || []} caseData={safariCase} />
+        <DynamicIslandToast message={islandToast} />
+        <div style={{ marginBottom: "18px" }}>
+          <TripPhotosGallery
+            safariCase={safariCase}
+            readOnly
+            onFavoriteChange={setFavoriteIds}
+            onNotify={showIslandToast}
+          />
+        </div>
+        <InstagramExport sightings={safariCase.sightings || []} caseData={safariCase} favoriteIds={favoriteIds} />
       </section>
     </div>
   );

@@ -26,12 +26,14 @@
 import { useState } from "react";
 import type { ReactElement } from "react";
 
+import { isPhotoFavorited, readPhotoFavorites, sortSightingsWithFavorites } from "../lib/photoFavorites";
 import type { SafariCase, SightingRecord } from "../types";
 import { sightingSurfaceUrl } from "../sightingMedia";
 
 interface InstagramExportProps {
   sightings: SightingRecord[];
   caseData: SafariCase;
+  favoriteIds?: string[];
 }
 
 /** The three cycling card background treatments, in order. */
@@ -78,12 +80,14 @@ function noteParts(note: string | null): { headline: string; quote: string | nul
   return { headline, quote: showQuote ? quote : null };
 }
 
-export function InstagramExport({ sightings, caseData }: InstagramExportProps): ReactElement {
+export function InstagramExport({ sightings, caseData, favoriteIds }: InstagramExportProps): ReactElement {
   // Watermark brand: the traveller's name when present, else the Wanderlust
   // house brand — the payload carries no operator/company display name.
   const brand = caseData.client.name?.trim() || "Wanderlust";
+  const resolvedFavs = favoriteIds ?? readPhotoFavorites(caseData.id);
+  const orderedSightings = sortSightingsWithFavorites(sightings, resolvedFavs);
 
-  if (sightings.length === 0) {
+  if (orderedSightings.length === 0) {
     return (
       <div className="igx-empty" data-component-id="instagram-empty">
         Captured moments will appear here after your safari
@@ -98,12 +102,13 @@ export function InstagramExport({ sightings, caseData }: InstagramExportProps): 
         <p className="igx-sub">Your story, ready for Instagram</p>
       </div>
       <div className="igx-grid">
-        {sightings.map((sighting, i) => (
+        {orderedSightings.map((sighting, i) => (
           <StoryCard
             key={sighting.id}
             sighting={sighting}
             brand={brand}
             variant={GRADIENT_VARIANTS[i % GRADIENT_VARIANTS.length]}
+            isFavorite={isPhotoFavorited(resolvedFavs, sighting.id)}
           />
         ))}
       </div>
@@ -115,10 +120,12 @@ function StoryCard({
   sighting,
   brand,
   variant,
+  isFavorite = false,
 }: {
   sighting: SightingRecord;
   brand: string;
   variant: GradientVariant;
+  isFavorite?: boolean;
 }): ReactElement {
   const [showHint, setShowHint] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
@@ -148,6 +155,7 @@ function StoryCard({
         )}
         <div className="igx-scrim" aria-hidden="true" />
         <div className="igx-inner">
+          {isFavorite && <span className="igx-fav-badge">Favorite</span>}
           <h3 className="igx-species serif">{headline}</h3>
           <div className="igx-meta">
             <span className="igx-date">{formatStoryDate(sighting.captured_at)}</span>

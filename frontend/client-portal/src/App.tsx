@@ -943,6 +943,7 @@ export default function App(): ReactElement {
         lastSyncedAt={lastSyncedAt}
         onSyncNow={handleSyncNow}
         onOpenCapture={handleOpenCapture}
+        onQuickMemorySaved={handleSavedCapture}
         onDiscardFailed={handleDiscardFailed}
         onCaseUpdated={applyCase}
         companyName={companyBranding?.name}

@@ -10,6 +10,7 @@ import App from "./App";
 import { PWAUpdateToast } from "./components/PWAUpdateToast";
 import "@wanderlust-tokens";
 import "./styles.css";
+import "./styles/tripHub.css";
 
 // Auto-heal from stale dynamic chunk imports on new deployments
 if (typeof window !== "undefined") {

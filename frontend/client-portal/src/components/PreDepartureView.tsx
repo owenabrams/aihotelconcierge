@@ -20,11 +20,16 @@ import {
   updateChecklistItem,
   uploadTravelDocument,
 } from "../api";
+import type { LodgePOI } from "../api";
 import { resolveCardImageUrl } from "../lib/safariGraphics";
+import { ExpandableItineraryTimeline } from "./ExpandableItineraryTimeline";
 import { OfflineContentPanel } from "./OfflineContentPanel";
 import { SafariFolioCard } from "./SafariFolioCard";
 import { SafariPassCard } from "./SafariPassCard";
 import { Stepper } from "./Stepper";
+import { DynamicIslandToast, HeroShareButton, TripHubBar } from "./TripHubBar";
+import type { TripHubTabId } from "./TripHubBar";
+import { TripPhotosGallery } from "./TripPhotosGallery";
 import { ExpeditionPreview } from "../story/ExpeditionPreview";
 import type {
   CaseEnvelope,
@@ -493,7 +498,19 @@ export function PreDepartureView({
   const [editingTravelDate, setEditingTravelDate] = useState(false);
   const [refreshWarning, setRefreshWarning] = useState<string | null>(null);
   const [story, setStory] = useState<JourneyStoryPage | null>(null);
+  const [lodges, setLodges] = useState<LodgePOI[]>([]);
   const [showOfflineContent, setShowOfflineContent] = useState(false);
+  const [hubTab, setHubTab] = useState<TripHubTabId>("readiness");
+  const [islandToast, setIslandToast] = useState<string | null>(null);
+  const islandTimerRef = useRef<number | null>(null);
+
+  function showIslandToast(msg: string): void {
+    setIslandToast(msg);
+    if (typeof window !== "undefined") {
+      if (islandTimerRef.current) window.clearTimeout(islandTimerRef.current);
+      islandTimerRef.current = window.setTimeout(() => setIslandToast(null), 2400);
+    }
+  }
   const showRefreshWarning = (): void => setRefreshWarning("Saved, but latest details could not be refreshed.");
 
   const latestProposal = safariCase.latest_proposal;
@@ -515,6 +532,7 @@ export function PreDepartureView({
       .then((data) => {
         if (!cancelled) {
           setPredepResolvedHeroUrl(data.hero_image_url ?? null);
+          setLodges(data.lodges ?? []);
         }
       })
       .catch(() => {
@@ -557,6 +575,7 @@ export function PreDepartureView({
 
   return (
     <div className="phone predeparturepage">
+      <DynamicIslandToast message={islandToast} />
       <Stepper currentStep={safariCase.current_step} />
       <header
         className="hero predep-hero"
@@ -570,6 +589,10 @@ export function PreDepartureView({
             : undefined
         }
       >
+        <HeroShareButton
+          shareTitle={bookedPackageTitle ? `${bookedPackageTitle} · Big Ten Safaris` : "My Big Ten Safaris Trip"}
+          onCopied={showIslandToast}
+        />
         <div className="kicker">Pre-departure{bookedPackageTitle ? ` · ${bookedPackageTitle}` : ""}</div>
         {refreshWarning && <div className="honest predep-refresh-warning" role="status">{refreshWarning}</div>}
         {days != null && !editingTravelDate ? (
@@ -602,6 +625,17 @@ export function PreDepartureView({
         )}
       </header>
 
+      <TripHubBar
+        activeTab={hubTab}
+        onSelect={setHubTab}
+        ariaLabel="Pre-departure trip sections"
+        tabs={[
+          { id: "readiness", label: "Readiness", badge: totalItems > done ? totalItems - done : null },
+          { id: "itinerary", label: "Itinerary", badge: lodges.length > 0 ? lodges.length : null },
+          { id: "photos", label: "Photos" },
+        ]}
+      />
+
       {canStartTrip && (
         <div className="celebrate" role="status" aria-label="Your safari is ready to start">
           <div className="sun" aria-hidden="true" />
@@ -615,6 +649,30 @@ export function PreDepartureView({
         </div>
       )}
 
+      {hubTab === "itinerary" && (
+        <div className="trip-view-panel" style={{ marginBottom: "18px" }}>
+          <ExpandableItineraryTimeline
+            safariCase={safariCase}
+            story={story}
+            lodges={lodges}
+          />
+        </div>
+      )}
+
+      {hubTab === "photos" && (
+        <div className="trip-view-panel" style={{ marginBottom: "18px" }}>
+          <TripPhotosGallery
+            safariCase={safariCase}
+            lodges={lodges}
+            story={story}
+            readOnly
+            onNotify={showIslandToast}
+          />
+        </div>
+      )}
+
+      {hubTab === "readiness" && (
+      <>
       <ExpeditionPreview
         story={story}
         onGetReadyOffline={() => setShowOfflineContent(true)}
@@ -792,6 +850,8 @@ export function PreDepartureView({
           </section>
         </aside>
       </div>
+      </>
+      )}
 
       {canStartTrip && <StartTripCta onStartTrip={onStartTrip} />}
     </div>

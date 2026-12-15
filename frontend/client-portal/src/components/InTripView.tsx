@@ -43,12 +43,17 @@ import type { OutboxEntry } from "../offline/outbox";
 import { formatTimeOfDay, tripDayFromTravel } from "../utils";
 import { hasActivePushSubscription, isPushSupported, optInToPush, optOutOfPush } from "../lib/push";
 import { supportsWebGL } from "../lib/webgl";
+import { ExpandableItineraryTimeline } from "./ExpandableItineraryTimeline";
 import { JournalTimeline } from "./JournalTimeline";
 import { LiveJourneyCompanionBar, describeSharingMode } from "./LiveJourneyCompanionBar";
+import { QuickMemorySheet } from "./QuickMemorySheet";
 import { SafariFolioCard } from "./SafariFolioCard";
 import { Stepper } from "./Stepper";
 import { TravelMap } from "./TravelMap";
 import type { GPSPosition } from "./TravelMap";
+import { DynamicIslandToast, HeroShareButton, TripHubBar } from "./TripHubBar";
+import type { TripHubTabId } from "./TripHubBar";
+import { TripPhotosGallery } from "./TripPhotosGallery";
 import type { LocationSharingScope, TrackerSightingItem } from "../types";
 import { InTripContextBundles } from "../story/ContextBundles";
 import { JourneyStoryProvider, useJourneyStory } from "../story/JourneyStoryProvider";
@@ -87,6 +92,7 @@ type InTripViewProps = {
   lastSyncedAt: string | null;
   onSyncNow: () => void;
   onOpenCapture: (prefill?: Partial<SightingDraft>) => void;
+  onQuickMemorySaved?: () => void;
   onDiscardFailed: (id: string) => void;
   /** Called when location sharing is toggled and the case payload is updated. */
   onCaseUpdated: (envelope: CaseEnvelope) => void;
@@ -106,6 +112,7 @@ export function InTripView({
   lastSyncedAt,
   onSyncNow,
   onOpenCapture,
+  onQuickMemorySaved,
   onDiscardFailed,
   onCaseUpdated,
   companyName = "Big Ten Safaris",
@@ -113,6 +120,19 @@ export function InTripView({
   mapCommands = [],
 }: InTripViewProps): ReactElement {
   const tripDay = tripDayFromTravel(safariCase.travel_date);
+  const [hubTab, setHubTab] = useState<TripHubTabId>("map");
+  const [quickSheetOpen, setQuickSheetOpen] = useState(false);
+  const [quickDefaultLocation, setQuickDefaultLocation] = useState<string | null>(null);
+  const [islandToast, setIslandToast] = useState<string | null>(null);
+  const islandTimerRef = useRef<number | null>(null);
+
+  function showIslandToast(msg: string): void {
+    setIslandToast(msg);
+    if (typeof window !== "undefined") {
+      if (islandTimerRef.current) window.clearTimeout(islandTimerRef.current);
+      islandTimerRef.current = window.setTimeout(() => setIslandToast(null), 2400);
+    }
+  }
   // Post-trip views reuse this component for a read-only itinerary/map. Never
   // start browser location watches or client proximity beacons once the trip
   // has ended, regardless of a stale sharing preference.
@@ -476,8 +496,14 @@ export function InTripView({
         : "All synced";
   const syncDisabled = !online || syncing || (online && pendingCount === 0);
 
+  const photoCount =
+    (safariCase.sightings?.filter((s) => Boolean(s.photo?.has_photo && s.photo?.url)).length ?? 0) +
+    pendingEntries.filter((e) => Boolean(e.photo)).length;
+  const journalCount = (safariCase.sightings?.length ?? 0) + pendingEntries.length;
+
   return (
     <div className="phone intrippage">
+      <DynamicIslandToast message={islandToast} />
       <header className="appbar">
         <div className="logo" aria-hidden="true">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
@@ -504,6 +530,10 @@ export function InTripView({
           backgroundPosition: "center",
         } : undefined}
       >
+        <HeroShareButton
+          shareTitle={`${heroTitle} · Big Ten Safaris`}
+          onCopied={showIslandToast}
+        />
         <div className="kicker">
           <span className="trip-pill">In trip</span>
           {dayOf}
@@ -517,6 +547,18 @@ export function InTripView({
           <div className="mdate">Your trip began {formatTravelDate(safariCase.travel_date)}</div>
         )}
       </header>
+
+      <TripHubBar
+        activeTab={hubTab}
+        onSelect={setHubTab}
+        ariaLabel="Safari journey modes"
+        tabs={[
+          { id: "map", label: "Map" },
+          { id: "itinerary", label: "Itinerary", badge: lodges.length > 0 ? lodges.length : null },
+          { id: "journal", label: "Journal", badge: journalCount > 0 ? journalCount : null, dot: pendingCount > 0 },
+          { id: "photos", label: "Photos", badge: photoCount > 0 ? photoCount : null },
+        ]}
+      />
 
       <div className="companion-live-region" aria-live="polite" role="status">
         {companionToast && (
@@ -816,6 +858,13 @@ export function InTripView({
         mapCommands={mergedMapCommands}
         currentDay={isActiveTrip ? tripDay ?? undefined : undefined}
         failedCount={failedCount}
+        hubTab={hubTab}
+        onHubTabChange={setHubTab}
+        onNotify={showIslandToast}
+        onOpenQuickMemory={(locLabel) => {
+          setQuickDefaultLocation(locLabel ?? null);
+          setQuickSheetOpen(true);
+        }}
         mapMode={mapMode}
         onMapModeChange={setMapMode}
         onOpenCapture={onOpenCapture}
@@ -984,14 +1033,35 @@ export function InTripView({
         </div>
       )}
 
+      <QuickMemorySheet
+        open={quickSheetOpen}
+        safariCase={safariCase}
+        lodges={lodges}
+        online={online}
+        defaultLocationLabel={quickDefaultLocation ?? heroParkSubtitle ?? null}
+        onSaved={(msg) => {
+          showIslandToast(msg);
+          if (onQuickMemorySaved) {
+            onQuickMemorySaved();
+          } else {
+            onSyncNow();
+          }
+        }}
+        onClose={() => setQuickSheetOpen(false)}
+        onOpenFullLogger={(prefill) => onOpenCapture(prefill)}
+      />
+
       <div className="addbar">
         <button
           className="btn-add"
           data-component-id="btn-add-sighting"
-          aria-label="Add a new sighting"
-          onClick={() => onOpenCapture()}
+          aria-label="Add a new memory or sighting"
+          onClick={() => {
+            setQuickDefaultLocation(heroParkSubtitle ?? null);
+            setQuickSheetOpen(true);
+          }}
         >
-          <span className="plus" aria-hidden="true">+</span> Add sighting
+          <span className="plus" aria-hidden="true">+</span> Add Memory
         </button>
       </div>
     </div>
@@ -1007,6 +1077,10 @@ type InTripStorySurfaceProps = Pick<InTripViewProps, "safariCase" | "events" | "
   currentPosition: GPSPosition | null;
   currentDay?: number;
   failedCount: number;
+  hubTab: TripHubTabId;
+  onHubTabChange: (tab: TripHubTabId) => void;
+  onNotify: (msg: string) => void;
+  onOpenQuickMemory: (locLabel?: string | null) => void;
   mapMode: "2d" | "3d";
   onMapModeChange: (mode: "2d" | "3d") => void;
   onOpenEncounterForCompanion: (comp: TrailCompanionItem) => void;
@@ -1014,7 +1088,7 @@ type InTripStorySurfaceProps = Pick<InTripViewProps, "safariCase" | "events" | "
 };
 
 /** Keeps map pins, journal rows and the detail card on one case-scoped selection. */
-function InTripStorySurface({ safariCase, events, pendingEntries, onDiscardFailed, onCaseUpdated, lodges, pointsOfInterest, notices, trailCompanions, trailPulse, currentPosition, online, proposalToken, mapCommands, currentDay, failedCount, mapMode, onMapModeChange, onOpenCapture, onOpenEncounterForCompanion, onOpenEncounterForEntity }: InTripStorySurfaceProps): ReactElement {
+function InTripStorySurface({ safariCase, events, pendingEntries, onDiscardFailed, onCaseUpdated, lodges, pointsOfInterest, notices, trailCompanions, trailPulse, currentPosition, online, proposalToken, mapCommands, currentDay, failedCount, hubTab, onHubTabChange, onNotify, onOpenQuickMemory, mapMode, onMapModeChange, onOpenCapture, onOpenEncounterForCompanion, onOpenEncounterForEntity }: InTripStorySurfaceProps): ReactElement {
   const refreshKey = safariCase.sightings.map((sighting) => sighting.id).join("|");
   return (
     <JourneyStoryProvider caseId={safariCase.id} proposalToken={proposalToken} refreshKey={refreshKey}>
@@ -1035,6 +1109,10 @@ function InTripStorySurface({ safariCase, events, pendingEntries, onDiscardFaile
         mapCommands={mapCommands}
         currentDay={currentDay}
         failedCount={failedCount}
+        hubTab={hubTab}
+        onHubTabChange={onHubTabChange}
+        onNotify={onNotify}
+        onOpenQuickMemory={onOpenQuickMemory}
         mapMode={mapMode}
         onMapModeChange={onMapModeChange}
         onOpenCapture={onOpenCapture}
@@ -1095,272 +1173,324 @@ function InTripStoryContent(props: InTripStorySurfaceProps): ReactElement {
 
   return (
     <>
-      <div className="safari-map-mode-nav">
-        <div className="safari-segmented-control" role="tablist" aria-label="Map Perspective">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mapMode === "2d"}
-            className={`safari-segment-btn btn-mode-toggle ${mapMode === "2d" ? "active" : ""}`}
-            onClick={() => setMapMode("2d")}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6" />
-              <line x1="8" y1="2" x2="8" y2="18" />
-              <line x1="16" y1="6" x2="16" y2="22" />
-            </svg>
-            Trail Map
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mapMode === "3d"}
-            className={`safari-segment-btn btn-mode-toggle ${mapMode === "3d" ? "active" : ""}`}
-            onClick={() => setMapMode("3d")}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="12" cy="12" r="10" />
-              <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
-              <path d="M2 12h20" />
-            </svg>
-            3D Globe &amp; Replay
-          </button>
-        </div>
-
-        <div className="safari-journey-selector-pill" style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-          {currentSelectValue.startsWith("exp:") ? (
-            <span
-              style={{
-                fontSize: "11px",
-                fontWeight: 700,
-                letterSpacing: "0.04em",
-                textTransform: "uppercase",
-                padding: "3px 8px",
-                borderRadius: "999px",
-                background: "rgba(180, 83, 9, 0.12)",
-                color: "#b45309",
-                border: "1px solid rgba(180, 83, 9, 0.25)",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "4px",
-              }}
-              title="Verified Guest Memoir & Curated Field Mission"
-            >
-              Curated Expedition
-            </span>
-          ) : (
-            <span
-              style={{
-                fontSize: "11px",
-                fontWeight: 700,
-                letterSpacing: "0.04em",
-                textTransform: "uppercase",
-                padding: "3px 8px",
-                borderRadius: "999px",
-                background: "rgba(40, 94, 62, 0.12)",
-                color: "#285e3e",
-                border: "1px solid rgba(40, 94, 62, 0.25)",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "4px",
-              }}
-              title="Official Flagship Circuit Curated by Master Naturalists"
-            >
-              Master Safari Journey
-            </span>
-          )}
-          <select
-            id="signature-journey-select"
-            value={currentSelectValue}
-            aria-label="Switch signature safari journey or 3D expedition"
-            style={{
-              padding: "6px 12px",
-              borderRadius: "999px",
-              border: "1px solid var(--line, rgba(0,0,0,0.15))",
-              background: "#fff",
-              color: "var(--ink, #1c1917)",
-              fontSize: "12px",
-              fontWeight: "600",
-              cursor: "pointer",
-              boxShadow: "0 2px 6px rgba(0,0,0,0.04)",
-            }}
-            onChange={(e) => {
-              const val = e.target.value;
-              if (val.startsWith("exp:")) {
-                const missionId = val.replace("exp:", "");
-                const target = MISSION_CASE_MAP[missionId];
-                if (target) {
-                  window.location.search = `?case_id=${target.caseId}&t=${target.token}&mission_id=${missionId}&mode=3d`;
-                }
-              } else {
-                const tokens: Record<string, string> = {
-                  "a69ca2b5583943ad8591446b23c439bf": "6bce66a92a85eb25e767a2627e5fe131",
-                  "case_tz_migration_2026": "7d8f303869a52bdb10c2147e1ad0902c",
-                  "case_jinja_nile_rafting_extreme": "jinja_rafting_token_2026",
-                  "case_rwenzori_margherita_summit": "rwenzori_summit_token_2026",
-                  "case_rwenzori_clara_botanical": "rwenzori_clara_token_2026",
-                  "case_studio_ea6f090d": "mount_elgon_sipi_token_2026",
-                };
-                const t =
-                  tokens[val] ||
-                  (val === props.safariCase.id ? (props.proposalToken ?? "") : "");
-                window.location.search = t
-                  ? `?case_id=${encodeURIComponent(val)}&t=${encodeURIComponent(t)}`
-                  : `?case_id=${encodeURIComponent(val)}`;
-              }
-            }}
-          >
-            <optgroup label="YOUR ACTIVE SAFARI">
-              <option value={props.safariCase.id}>
-                {props.safariCase.booking?.package_name || "My Active Safari Expedition"} (Current Trip)
-              </option>
-            </optgroup>
-            <optgroup label="MASTER SAFARI JOURNEYS (Flagship Circuits)">
-              <option value="a69ca2b5583943ad8591446b23c439bf">Uganda Gorilla &amp; Savannah Circuit (7 Days)</option>
-              <option value="case_tz_migration_2026">Tanzania Great Migration &amp; Caldera (9 Days)</option>
-              <option value="case_jinja_nile_rafting_extreme">Nile River Explorers: Grade 5 Rafting &amp; Falls (Jinja)</option>
-              <option value="case_rwenzori_margherita_summit">Rwenzori Mountains: Alistair &amp; Elena Summit (8 Days)</option>
-              <option value="case_rwenzori_clara_botanical">Rwenzori Mountains: Clara&apos;s Botanical Trek (8 Days)</option>
-              <option value="case_studio_ea6f090d">Mount Elgon Caldera &amp; Sipi Falls Trek (5 Days)</option>
-            </optgroup>
-            <optgroup label="CURATED EXPEDITIONS &amp; GUEST MEMOIRS">
-              {SAFARI_FIELD_MISSIONS.map((m) => (
-                <option key={m.id} value={`exp:${m.id}`}>
-                  {String(m.number).padStart(2, "0")} · {m.title}
-                </option>
-              ))}
-            </optgroup>
-          </select>
-
-          <button
-            type="button"
-            className={`btn-map-chrome-toggle${mapChromeStyle === "hallstatt" ? " hallstatt" : ""}`}
-            onClick={toggleMapChrome}
-            data-component-id="btn-toggle-map-chrome"
-            title="Switch between Classic and Hallstatt minimalist map chrome (1-click reversible)"
-          >
-            {mapChromeStyle === "hallstatt" ? "Map Style: Hallstatt" : "Map Style: Classic"}
-          </button>
-
-          <button
-            type="button"
-            className="btn-expedition-studio-trigger"
-            onClick={() => setIsStudioOpen(true)}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "6px",
-              padding: "6px 14px",
-              borderRadius: "999px",
-              border: "1px solid #d4a373",
-              background: "linear-gradient(135deg, #1c2219 0%, #293224 100%)",
-              color: "#d4a373",
-              fontSize: "12px",
-              fontWeight: "700",
-              cursor: "pointer",
-              boxShadow: "0 2px 8px rgba(0,0,0,0.12)",
-              transition: "all 0.2s ease",
-            }}
-            title="Open Expedition Studio to build, engineer, and preview a new expedition"
-          >
-            Expedition Studio
-          </button>
-        </div>
-      </div>
-
-      <div className={`map-chrome-stage map-chrome-${mapChromeStyle}`}>
-      {mapMode === "3d" ? (
-        <JourneyReplay3D
-          caseId={props.safariCase.id}
-          proposalToken={props.proposalToken}
-          clientName={props.safariCase.client?.name}
-          selectedStop={selection.selectedStop}
-          segments={story.story?.segments ?? []}
-          storyItems={story.story?.items ?? []}
-          trailCompanions={props.trailCompanions}
-          autoLoad={true}
-          onSelectStop={selection.selectStop}
-          onLogEncounter={props.onOpenEncounterForEntity}
-          onClose={() => setMapMode("2d")}
-        />
-      ) : supportsWebGL() && props.online ? (
-        <Suspense fallback={<div className="map-loading">Loading map…</div>}>
-          <PolarstepsMap
+      {props.hubTab === "photos" ? (
+        <div className="trip-view-panel">
+          <TripPhotosGallery
             safariCase={props.safariCase}
+            pendingEntries={props.pendingEntries}
             lodges={props.lodges}
-            pointsOfInterest={props.pointsOfInterest}
-            sightings={props.safariCase.sightings ?? []}
-            trailCompanions={props.trailCompanions}
-            trailPulse={props.trailPulse}
-            onLogEncounter={props.onOpenEncounterForCompanion}
-            onForkPulseSighting={(item) =>
-              props.onOpenCapture({
-                moment_kind: item.moment_kind ?? "fauna",
-                species_slugs: item.species_slugs,
-                elevation_m: item.elevation_m ?? null,
-                note: item.note
-                  ? `Seen near ${item.park_label ?? "the same circuit"}: ${item.note}`
-                  : "",
-              })
-            }
-            currentPosition={props.currentPosition}
-            online={props.online}
-            proposalToken={props.proposalToken}
-            mapCommands={props.mapCommands}
-            currentDay={props.currentDay}
-            notices={props.notices}
-            selectedSightingId={selectedSightingId}
-            onSelectSighting={selectSighting}
-            onCaseUpdated={props.onCaseUpdated}
+            story={story.story}
+            onAddMemory={() => props.onOpenQuickMemory(plannedStay)}
+            onNotify={props.onNotify}
           />
-        </Suspense>
+        </div>
       ) : (
-        <TravelMap
-          safariCase={props.safariCase}
-          lodges={props.lodges}
-          pointsOfInterest={props.pointsOfInterest}
-          currentPosition={props.currentPosition}
-          online={props.online}
-          proposalToken={props.proposalToken}
-          mapCommands={props.mapCommands}
-          currentDay={props.currentDay}
-        />
+        <div className="trip-dual-workspace">
+          <div className="trip-view-panel" style={{ minWidth: 0 }}>
+            {props.hubTab === "itinerary" && (
+              <div style={{ marginBottom: "18px" }}>
+                <ExpandableItineraryTimeline
+                  safariCase={props.safariCase}
+                  story={story.story}
+                  lodges={props.lodges}
+                  currentDay={props.currentDay}
+                  onAddMemoryForDay={(loc) => props.onOpenQuickMemory(loc)}
+                  onSelectStopId={(stopId) => {
+                    selection.selectStop(stopId);
+                    props.onHubTabChange("map");
+                  }}
+                />
+              </div>
+            )}
+
+            {props.hubTab === "map" && (
+              <>
+                <div className="safari-map-mode-nav">
+                  <div className="safari-segmented-control" role="tablist" aria-label="Map Perspective">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={mapMode === "2d"}
+                      className={`safari-segment-btn btn-mode-toggle ${mapMode === "2d" ? "active" : ""}`}
+                      onClick={() => setMapMode("2d")}
+                    >
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                        <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6" />
+                        <line x1="8" y1="2" x2="8" y2="18" />
+                        <line x1="16" y1="6" x2="16" y2="22" />
+                      </svg>
+                      Trail Map
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={mapMode === "3d"}
+                      className={`safari-segment-btn btn-mode-toggle ${mapMode === "3d" ? "active" : ""}`}
+                      onClick={() => setMapMode("3d")}
+                    >
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                        <circle cx="12" cy="12" r="10" />
+                        <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+                        <path d="M2 12h20" />
+                      </svg>
+                      3D Globe &amp; Replay
+                    </button>
+                  </div>
+
+                  <div className="safari-journey-selector-pill" style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                    {currentSelectValue.startsWith("exp:") ? (
+                      <span
+                        style={{
+                          fontSize: "11px",
+                          fontWeight: 700,
+                          letterSpacing: "0.04em",
+                          textTransform: "uppercase",
+                          padding: "3px 8px",
+                          borderRadius: "999px",
+                          background: "rgba(180, 83, 9, 0.12)",
+                          color: "#b45309",
+                          border: "1px solid rgba(180, 83, 9, 0.25)",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "4px",
+                        }}
+                        title="Verified Guest Memoir & Curated Field Mission"
+                      >
+                        Curated Expedition
+                      </span>
+                    ) : (
+                      <span
+                        style={{
+                          fontSize: "11px",
+                          fontWeight: 700,
+                          letterSpacing: "0.04em",
+                          textTransform: "uppercase",
+                          padding: "3px 8px",
+                          borderRadius: "999px",
+                          background: "rgba(40, 94, 62, 0.12)",
+                          color: "#285e3e",
+                          border: "1px solid rgba(40, 94, 62, 0.25)",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "4px",
+                        }}
+                        title="Official Flagship Circuit Curated by Master Naturalists"
+                      >
+                        Master Safari Journey
+                      </span>
+                    )}
+                    <select
+                      id="signature-journey-select"
+                      value={currentSelectValue}
+                      aria-label="Switch signature safari journey or 3D expedition"
+                      style={{
+                        padding: "6px 12px",
+                        borderRadius: "999px",
+                        border: "1px solid var(--line, rgba(0,0,0,0.15))",
+                        background: "#fff",
+                        color: "var(--ink, #1c1917)",
+                        fontSize: "12px",
+                        fontWeight: "600",
+                        cursor: "pointer",
+                        boxShadow: "0 2px 6px rgba(0,0,0,0.04)",
+                      }}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val.startsWith("exp:")) {
+                          const missionId = val.replace("exp:", "");
+                          const target = MISSION_CASE_MAP[missionId];
+                          if (target) {
+                            window.location.search = `?case_id=${target.caseId}&t=${target.token}&mission_id=${missionId}&mode=3d`;
+                          }
+                        } else {
+                          const tokens: Record<string, string> = {
+                            "a69ca2b5583943ad8591446b23c439bf": "6bce66a92a85eb25e767a2627e5fe131",
+                            "case_tz_migration_2026": "7d8f303869a52bdb10c2147e1ad0902c",
+                            "case_jinja_nile_rafting_extreme": "jinja_rafting_token_2026",
+                            "case_rwenzori_margherita_summit": "rwenzori_summit_token_2026",
+                            "case_rwenzori_clara_botanical": "rwenzori_clara_token_2026",
+                            "case_studio_ea6f090d": "mount_elgon_sipi_token_2026",
+                          };
+                          const t =
+                            tokens[val] ||
+                            (val === props.safariCase.id ? (props.proposalToken ?? "") : "");
+                          window.location.search = t
+                            ? `?case_id=${encodeURIComponent(val)}&t=${encodeURIComponent(t)}`
+                            : `?case_id=${encodeURIComponent(val)}`;
+                        }
+                      }}
+                    >
+                      <optgroup label="YOUR ACTIVE SAFARI">
+                        <option value={props.safariCase.id}>
+                          {props.safariCase.booking?.package_name || "My Active Safari Expedition"} (Current Trip)
+                        </option>
+                      </optgroup>
+                      <optgroup label="MASTER SAFARI JOURNEYS (Flagship Circuits)">
+                        <option value="a69ca2b5583943ad8591446b23c439bf">Uganda Gorilla &amp; Savannah Circuit (7 Days)</option>
+                        <option value="case_tz_migration_2026">Tanzania Great Migration &amp; Caldera (9 Days)</option>
+                        <option value="case_jinja_nile_rafting_extreme">Nile River Explorers: Grade 5 Rafting &amp; Falls (Jinja)</option>
+                        <option value="case_rwenzori_margherita_summit">Rwenzori Mountains: Alistair &amp; Elena Summit (8 Days)</option>
+                        <option value="case_rwenzori_clara_botanical">Rwenzori Mountains: Clara&apos;s Botanical Trek (8 Days)</option>
+                        <option value="case_studio_ea6f090d">Mount Elgon Caldera &amp; Sipi Falls Trek (5 Days)</option>
+                      </optgroup>
+                      <optgroup label="CURATED EXPEDITIONS &amp; GUEST MEMOIRS">
+                        {SAFARI_FIELD_MISSIONS.map((m) => (
+                          <option key={m.id} value={`exp:${m.id}`}>
+                            {String(m.number).padStart(2, "0")} · {m.title}
+                          </option>
+                        ))}
+                      </optgroup>
+                    </select>
+
+                    <button
+                      type="button"
+                      className={`btn-map-chrome-toggle${mapChromeStyle === "hallstatt" ? " hallstatt" : ""}`}
+                      onClick={toggleMapChrome}
+                      data-component-id="btn-toggle-map-chrome"
+                      title="Switch between Classic and Hallstatt minimalist map chrome (1-click reversible)"
+                    >
+                      {mapChromeStyle === "hallstatt" ? "Map Style: Hallstatt" : "Map Style: Classic"}
+                    </button>
+
+                    <button
+                      type="button"
+                      className="btn-expedition-studio-trigger"
+                      onClick={() => setIsStudioOpen(true)}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        padding: "6px 14px",
+                        borderRadius: "999px",
+                        border: "1px solid #d4a373",
+                        background: "linear-gradient(135deg, #1c2219 0%, #293224 100%)",
+                        color: "#d4a373",
+                        fontSize: "12px",
+                        fontWeight: "700",
+                        cursor: "pointer",
+                        boxShadow: "0 2px 8px rgba(0,0,0,0.12)",
+                        transition: "all 0.2s ease",
+                      }}
+                      title="Open Expedition Studio to build, engineer, and preview a new expedition"
+                    >
+                      Expedition Studio
+                    </button>
+                  </div>
+                </div>
+
+                <div className={`map-chrome-stage map-chrome-${mapChromeStyle}`}>
+                {mapMode === "3d" ? (
+                  <JourneyReplay3D
+                    caseId={props.safariCase.id}
+                    proposalToken={props.proposalToken}
+                    clientName={props.safariCase.client?.name}
+                    selectedStop={selection.selectedStop}
+                    segments={story.story?.segments ?? []}
+                    storyItems={story.story?.items ?? []}
+                    trailCompanions={props.trailCompanions}
+                    autoLoad={true}
+                    onSelectStop={selection.selectStop}
+                    onLogEncounter={props.onOpenEncounterForEntity}
+                    onClose={() => setMapMode("2d")}
+                  />
+                ) : supportsWebGL() && props.online ? (
+                  <Suspense fallback={<div className="map-loading">Loading map…</div>}>
+                    <PolarstepsMap
+                      safariCase={props.safariCase}
+                      lodges={props.lodges}
+                      pointsOfInterest={props.pointsOfInterest}
+                      sightings={props.safariCase.sightings ?? []}
+                      trailCompanions={props.trailCompanions}
+                      trailPulse={props.trailPulse}
+                      onLogEncounter={props.onOpenEncounterForCompanion}
+                      onForkPulseSighting={(item) =>
+                        props.onOpenCapture({
+                          moment_kind: item.moment_kind ?? "fauna",
+                          species_slugs: item.species_slugs,
+                          elevation_m: item.elevation_m ?? null,
+                          note: item.note
+                            ? `Seen near ${item.park_label ?? "the same circuit"}: ${item.note}`
+                            : "",
+                        })
+                      }
+                      currentPosition={props.currentPosition}
+                      online={props.online}
+                      proposalToken={props.proposalToken}
+                      mapCommands={props.mapCommands}
+                      currentDay={props.currentDay}
+                      notices={props.notices}
+                      selectedSightingId={selectedSightingId}
+                      onSelectSighting={selectSighting}
+                      onCaseUpdated={props.onCaseUpdated}
+                    />
+                  </Suspense>
+                ) : (
+                  <TravelMap
+                    safariCase={props.safariCase}
+                    lodges={props.lodges}
+                    pointsOfInterest={props.pointsOfInterest}
+                    currentPosition={props.currentPosition}
+                    online={props.online}
+                    proposalToken={props.proposalToken}
+                    mapCommands={props.mapCommands}
+                    currentDay={props.currentDay}
+                  />
+                )}
+                </div>
+              </>
+            )}
+
+            {(props.hubTab === "map" || props.hubTab === "journal") && (
+              <>
+                <section className="intrip-story-surface">
+                  <InTripContextBundles selected={bundle} onSelect={setBundle} />
+                  <TodaysStory
+                    bundle={bundle}
+                    sightings={props.safariCase.sightings}
+                    pendingEntries={props.pendingEntries}
+                    plannedStay={plannedStay}
+                    sources={story.story?.sources ?? []}
+                    selectedSightingId={selectedSightingId}
+                    onSelectSighting={selectSighting}
+                  />
+                  <details className="intrip-story-details">
+                    <summary>Sources & map details</summary>
+                    <SourceStatus sources={story.story?.sources ?? []} />
+                    {story.offlineSavedAt && <p>Showing a saved journey story from {new Date(story.offlineSavedAt).toLocaleString()}.</p>}
+                    {story.error && <p>Journey context is unavailable right now; your journal and map remain available.</p>}
+                  </details>
+                </section>
+
+                <section>
+                  <h2 className="sec serif">Journal <small>{props.pendingEntries.some((entry) => !entry.failed) ? `${props.pendingEntries.filter((entry) => !entry.failed).length} pending sync` : "newest first"}</small></h2>
+                  <JournalTimeline
+                    sightings={props.safariCase.sightings}
+                    pendingEntries={props.pendingEntries}
+                    events={props.events}
+                    travelDate={props.safariCase.travel_date}
+                    onDiscardFailed={props.onDiscardFailed}
+                    selectedSightingId={selectedSightingId}
+                    onSelectSighting={selectSighting}
+                  />
+                  {props.failedCount > 0 && <div className="honest card" data-component-id="failed-entries-note">{props.failedCount} {props.failedCount === 1 ? "entry" : "entries"} couldn’t sync — review and discard {props.failedCount === 1 ? "it" : "them"} in the timeline above.</div>}
+                  <div className="foot">Location is captured only when you add an entry while the app is open.</div>
+                </section>
+              </>
+            )}
+          </div>
+
+          <aside className="trip-dual-aside desktop-paired" aria-label="Trip photos companion gallery">
+            <TripPhotosGallery
+              safariCase={props.safariCase}
+              pendingEntries={props.pendingEntries}
+              lodges={props.lodges}
+              story={story.story}
+              onAddMemory={() => props.onOpenQuickMemory(plannedStay)}
+              onNotify={props.onNotify}
+            />
+          </aside>
+        </div>
       )}
-      </div>
-
-      <section className="intrip-story-surface">
-        <InTripContextBundles selected={bundle} onSelect={setBundle} />
-        <TodaysStory
-          bundle={bundle}
-          sightings={props.safariCase.sightings}
-          pendingEntries={props.pendingEntries}
-          plannedStay={plannedStay}
-          sources={story.story?.sources ?? []}
-          selectedSightingId={selectedSightingId}
-          onSelectSighting={selectSighting}
-        />
-        <details className="intrip-story-details">
-          <summary>Sources & map details</summary>
-          <SourceStatus sources={story.story?.sources ?? []} />
-          {story.offlineSavedAt && <p>Showing a saved journey story from {new Date(story.offlineSavedAt).toLocaleString()}.</p>}
-          {story.error && <p>Journey context is unavailable right now; your journal and map remain available.</p>}
-        </details>
-      </section>
-
-      <section>
-        <h2 className="sec serif">Journal <small>{props.pendingEntries.some((entry) => !entry.failed) ? `${props.pendingEntries.filter((entry) => !entry.failed).length} pending sync` : "newest first"}</small></h2>
-        <JournalTimeline
-          sightings={props.safariCase.sightings}
-          pendingEntries={props.pendingEntries}
-          events={props.events}
-          travelDate={props.safariCase.travel_date}
-          onDiscardFailed={props.onDiscardFailed}
-          selectedSightingId={selectedSightingId}
-          onSelectSighting={selectSighting}
-        />
-        {props.failedCount > 0 && <div className="honest card" data-component-id="failed-entries-note">{props.failedCount} {props.failedCount === 1 ? "entry" : "entries"} couldn’t sync — review and discard {props.failedCount === 1 ? "it" : "them"} in the timeline above.</div>}
-        <div className="foot">Location is captured only when you add an entry while the app is open.</div>
-      </section>
 
       <ExpeditionStudioModal
         isOpen={isStudioOpen}
