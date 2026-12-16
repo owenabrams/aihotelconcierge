@@ -590,6 +590,12 @@ async def _run_local_turn(
             )
 
     from google.genai import types  # noqa: PLC0415 - lazy, mirrors resume_handler style
+    from app.agent_models import sync_loaded_adk_agent_models  # noqa: PLC0415
+
+    try:
+        sync_loaded_adk_agent_models()
+    except Exception:  # noqa: BLE001 - best-effort sync must never block chat
+        logger.debug("sync_loaded_adk_agent_models skipped", exc_info=True)
 
     new_message = types.Content(role="user", parts=[types.Part.from_text(text=message)])
 

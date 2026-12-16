@@ -31,6 +31,7 @@ import json
 import logging
 import os
 import re
+import sys
 import threading
 import time
 import urllib.error
@@ -144,6 +145,7 @@ def clear_runtime_retirements() -> None:
         _runtime_model_overrides.clear()
         _discovery_cache["models"] = []
         _discovery_cache["fetched_at"] = 0.0
+    sync_loaded_adk_agent_models()
 
 
 def set_runtime_model_overrides(*, fast: str | None = None, reasoning: str | None = None) -> None:
@@ -153,6 +155,7 @@ def set_runtime_model_overrides(*, fast: str | None = None, reasoning: str | Non
             _runtime_model_overrides["agent_model_fast"] = _normalize_model_id(fast) or None
         if reasoning is not None:
             _runtime_model_overrides["agent_model_reasoning"] = _normalize_model_id(reasoning) or None
+    sync_loaded_adk_agent_models()
 
 
 def is_model_retired(model_id: str | None) -> bool:
@@ -194,6 +197,7 @@ def mark_model_retired(
                 _runtime_promoted.remove(replacement)
             _runtime_promoted.insert(0, replacement)
     logger.warning("Marked Hotel/Safari model '%s' retired -> replacement '%s'", norm, replacement)
+    sync_loaded_adk_agent_models()
     return replacement
 
 
@@ -352,6 +356,42 @@ def get_effective_reasoning_model_id() -> str:
     return resolve_model_id(model_id, tier="reasoning")
 
 
+_REASONING_AGENT_NAMES = frozenset({"inspiration_agent", "planning_agent"})
+
+
+def sync_loaded_adk_agent_models() -> dict[str, str]:
+    """Update already-imported ADK coordinator and sub-agent models in place."""
+    mod = sys.modules.get("app.safari_coordinator.agent")
+    root = getattr(mod, "root_agent", None) if mod is not None else None
+    if root is None:
+        return {}
+
+    fast_id = get_effective_fast_model_id()
+    reasoning_id = get_effective_reasoning_model_id()
+    synced: dict[str, str] = {}
+    visited: set[int] = set()
+
+    def _walk(agent: Any) -> None:
+        obj_id = id(agent)
+        if obj_id in visited:
+            return
+        visited.add(obj_id)
+
+        name = getattr(agent, "name", "") or ""
+        target_id = reasoning_id if name in _REASONING_AGENT_NAMES else fast_id
+        current_model = getattr(agent, "model", None)
+        current_id = getattr(current_model, "model", current_model)
+        if current_id != target_id:
+            agent.model = Gemini(model=target_id, retry_options=_RETRY_OPTIONS)
+        synced[name] = target_id
+
+        for sub in getattr(agent, "sub_agents", None) or ():
+            _walk(sub)
+
+    _walk(root)
+    return synced
+
+
 def reasoning_model() -> Gemini:
     """`Gemini` configured with the effective reasoning model id (env vars +
     runtime settings override) and standard HTTP retries."""
@@ -410,4 +450,5 @@ __all__ = [
     "reasoning_model",
     "resolve_model_id",
     "set_runtime_model_overrides",
+    "sync_loaded_adk_agent_models",
 ]

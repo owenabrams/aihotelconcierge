@@ -254,4 +254,22 @@ def test_hotel_stay_chat_endpoint_returns_200_with_room_context():
         assert "reply" in body and body["reply"]
 
 
+def test_sync_loaded_adk_agent_models_updates_loaded_agents():
+    from app.safari_coordinator.agent import root_agent
+
+    sub_by_name = {sa.name: sa for sa in (root_agent.sub_agents or ())}
+    planning_agent = sub_by_name["planning_agent"]
+
+    try:
+        agent_models.set_runtime_model_overrides(
+            fast="gemini-2.5-flash",
+            reasoning="gemini-2.5-pro",
+        )
+        assert getattr(root_agent.canonical_model, "model", root_agent.canonical_model) == "gemini-2.5-flash"
+        assert getattr(planning_agent.canonical_model, "model", planning_agent.canonical_model) == "gemini-2.5-pro"
+    finally:
+        agent_models.clear_runtime_retirements()
+
+
+
 
