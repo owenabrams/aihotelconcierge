@@ -8,10 +8,13 @@
  * with compass bearing sync and one-click jump into 3D cockpit mode.
  */
 
-import { useState, useEffect } from "react";
+import { Suspense, lazy, useState, useEffect } from "react";
 import type { ReactElement } from "react";
 import type { TrailImageNode } from "./registry";
 import { fetchTrailNodes } from "./registry";
+import "./openGeoWorld.css";
+
+const OpenGeoWorldLodgeViewer = lazy(() => import("./OpenGeoWorldLodgeViewer"));
 
 type Props = {
   currentLat: number;
@@ -40,6 +43,7 @@ export function StreetLevelPanel({
   const [currentIndex, setCurrentIndex] = useState(0);
   const [syncBearingEnabled, setSyncBearingEnabled] = useState(true);
   const [loading, setLoading] = useState(false);
+  const [panelTab, setPanelTab] = useState<"photos" | "lodge3d">("photos");
 
   useEffect(() => {
     if (!isOpen) return;
@@ -90,6 +94,26 @@ export function StreetLevelPanel({
             </div>
           )}
         </div>
+        <div className="street-mode-tabs" role="tablist" aria-label="Street view mode">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={panelTab === "photos"}
+            className={`street-mode-tab ${panelTab === "photos" ? "is-active" : ""}`}
+            onClick={() => setPanelTab("photos")}
+          >
+            Trail Photos
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={panelTab === "lodge3d"}
+            className={`street-mode-tab ${panelTab === "lodge3d" ? "is-active" : ""}`}
+            onClick={() => setPanelTab("lodge3d")}
+          >
+            3D Lodge Walk
+          </button>
+        </div>
         <button
           type="button"
           className="street-close-btn"
@@ -100,7 +124,18 @@ export function StreetLevelPanel({
         </button>
       </div>
 
-      <div className="street-image-viewport">
+      {panelTab === "lodge3d" ? (
+        <Suspense fallback={<div className="street-loading">Loading OpenGeoWorld 3D lodge viewer...</div>}>
+          <OpenGeoWorldLodgeViewer
+            currentLat={activeNode?.latitude ?? currentLat}
+            currentLng={activeNode?.longitude ?? currentLng}
+            locationHint={activeNode?.locationName ?? activeBeatTitle ?? null}
+            onJumpCockpitAtLocation={onJumpCockpitAtLocation}
+          />
+        </Suspense>
+      ) : (
+        <>
+          <div className="street-image-viewport">
         {loading && <div className="street-loading">Streaming photogrammetry frames...</div>}
         {activeNode && !loading && (
           <img
@@ -177,6 +212,8 @@ export function StreetLevelPanel({
           )}
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }

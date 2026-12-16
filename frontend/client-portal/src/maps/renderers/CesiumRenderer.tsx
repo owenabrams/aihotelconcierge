@@ -50,6 +50,12 @@ import { TrailCruiseHud } from "../replay/TrailCruiseHud";
 import { SeasonalSplitSlider } from "../replay/SeasonalSplitSlider";
 import { WitnessMediaCard } from "../replay/WitnessMediaCard";
 import { StreetLevelPanel } from "../streetLevel/StreetLevelPanel";
+import { OPENGEOWORLD_LODGE_SCENES } from "../streetLevel/openGeoWorldRegistry";
+import {
+  mountOpenGeoWorldTileset,
+  type CesiumModuleLike,
+  type MountedOpenGeoWorldTileset,
+} from "../streetLevel/openGeoWorldTileset";
 import { FieldMissionsModal } from "../missions/FieldMissionsModal";
 import { SAFARI_FIELD_MISSIONS, type FieldMission } from "../missions/fieldMissionsCatalog";
 import type { MapEntity } from "../entities/entityModel";
@@ -679,6 +685,7 @@ export default function CesiumRenderer({
     let removePreRender: (() => void) | undefined;
     let removeWheelListener: (() => void) | undefined;
     let clickHandler: import("cesium").ScreenSpaceEventHandler | undefined;
+    const mountedOgwTilesets: MountedOpenGeoWorldTileset[] = [];
     hasCenteredCorridorRef.current = false;
 
     (window as typeof window & { CESIUM_BASE_URL?: string }).CESIUM_BASE_URL = "/client/cesium/";
@@ -1042,6 +1049,27 @@ export default function CesiumRenderer({
                 // Keyless Esri satellite base layer + 3D terrain already active
               }
             }
+
+            // Optional OpenGeoWorld 3D Tiles 1.1 lodge overlays when tilesetUrl is configured
+            for (const ogwScene of OPENGEOWORLD_LODGE_SCENES) {
+              if (!ogwScene.tilesetUrl || disposed || viewer.isDestroyed()) continue;
+              try {
+                const mounted = await mountOpenGeoWorldTileset(
+                  Cesium as unknown as CesiumModuleLike,
+                  viewer,
+                  ogwScene,
+                );
+                if (mounted) {
+                  if (disposed || viewer.isDestroyed()) {
+                    mounted.unmount();
+                  } else {
+                    mountedOgwTilesets.push(mounted);
+                  }
+                }
+              } catch {
+                // Non-fatal: individual lodge 3D tiles are optional overlays
+              }
+            }
           })();
         } catch (error) {
           onError(error instanceof Error ? error.message : "The 3D map could not start.");
@@ -1071,6 +1099,9 @@ export default function CesiumRenderer({
       }
       if (removePreRender) {
         removePreRender();
+      }
+      for (const ogw of mountedOgwTilesets) {
+        ogw.unmount();
       }
       (window as unknown as { __CESIUM_VIEWER__?: unknown }).__CESIUM_VIEWER__ = undefined;
       viewerRef.current = undefined;

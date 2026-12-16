@@ -566,6 +566,18 @@ async def _lifespan(app: FastAPI):
             await seed_website_landing_for_company(session, company_id)
             from app.hotel_seed import ensure_hotel_seed_data
             await ensure_hotel_seed_data(session, company_id)
+        if os.getenv("ENVIRONMENT") != "test" and not os.getenv("PYTEST_CURRENT_TEST"):
+            try:
+                from app.showcase_seed import ensure_showcase_safari_cases
+
+                seeded_showcase = await ensure_showcase_safari_cases(
+                    session,
+                    company_id=default_company.id,
+                )
+                if seeded_showcase:
+                    logger.info("Seeded showcase Safari cases: %s", ", ".join(seeded_showcase))
+            except Exception as exc:
+                logger.warning("Showcase Safari seed skipped: %s", exc)
         # Load the active DB-backed discovery projection after curated media
         # is ensured so package and lodge hero URLs populate immediately.
         await refresh_db_catalogue(default_company.id, session)
@@ -1118,6 +1130,19 @@ async def create_case(
             logger.warning("failed to send welcome email for case %s: %s", case.id, exc)
 
     return {"case": await manager.case_payload(case)}
+
+
+# ---------------------------------------------------------------------------
+# GET /api/public/showcase-links — signed demo links for flagship journeys
+# ---------------------------------------------------------------------------
+
+
+@app.get("/api/public/showcase-links")
+async def get_public_showcase_links() -> dict[str, Any]:
+    """Return read-only signed entry links for the three showcase Safari trips."""
+    from app.showcase_seed import build_showcase_links_payload
+
+    return {"cases": build_showcase_links_payload()}
 
 
 # ---------------------------------------------------------------------------
