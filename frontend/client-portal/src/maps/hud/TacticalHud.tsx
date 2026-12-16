@@ -103,7 +103,7 @@ export function TacticalHud({
   const cardinal = getCompassDirection(heading);
 
   return (
-    <div className="tactical-hud-overlay" aria-hidden="true">
+    <div className="tactical-hud-overlay" role="region" aria-label="3D globe telemetry and quick actions">
       {/* Top Center: Frosted Compass Pill & Voice Concierge */}
       <div className="tactical-hud-center-top">
         <button

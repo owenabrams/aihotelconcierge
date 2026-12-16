@@ -8,31 +8,40 @@
 
 .street-level-panel {
   position: absolute;
-  bottom: 84px;
-  right: 18px;
+  top: 14px;
+  right: 14px;
+  bottom: auto;
   width: 380px;
-  max-width: calc(100vw - 36px);
+  max-width: calc(100% - 28px);
+  max-height: calc(100% - 28px);
   background: rgba(26, 21, 18, 0.95);
   border: 1px solid rgba(212, 163, 115, 0.35);
   border-radius: 14px;
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   box-shadow: 0 16px 48px rgba(0, 0, 0, 0.7);
-  z-index: 25;
+  z-index: 42;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
   color: #f7f4ed;
 }
 
 .street-level-header {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  flex-shrink: 0;
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
   padding: 12px 16px;
   border-bottom: 1px solid rgba(212, 163, 115, 0.2);
-  background: rgba(36, 30, 24, 0.6);
+  background: rgba(26, 21, 18, 0.96);
 }
 
 .street-level-title {

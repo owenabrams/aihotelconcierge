@@ -66,6 +66,7 @@
 
 .tactical-top-left {
   left: 14px;
+  max-width: min(310px, calc(50% - 92px));
 }
 
 .tactical-top-right {
@@ -108,9 +109,10 @@
   background: rgba(26, 21, 18, 0.82) !important;
   border: 1px solid rgba(212, 163, 115, 0.45) !important;
   color: #f7f4ed !important;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
-  padding: 4px 12px;
+  padding: 4px 10px;
+  white-space: nowrap;
   border-radius: 999px;
   cursor: pointer;
   letter-spacing: 0.2px;
