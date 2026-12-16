@@ -14,6 +14,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import type { JourneyStoryItem } from "../../types";
+import { resolveClientPortalUrl } from "../../lib/assetUrl";
 
 type CesiumModule = typeof import("cesium");
 
@@ -520,16 +521,19 @@ export function WitnessMediaCard({
                 placeholder="/client/landing/... or https://..."
               />
               <div className="witness-media-picker-strip">
-                {PHOTO_PRESETS.map((p) => (
-                  <img
-                    key={p.url}
-                    src={p.url}
-                    alt={p.label}
-                    title={p.label}
-                    className={`witness-media-thumb ${editPhotoUrl === p.url ? "is-selected" : ""}`}
-                    onClick={() => setEditPhotoUrl(p.url)}
-                  />
-                ))}
+                {PHOTO_PRESETS.map((p) => {
+                  const resolvedUrl = resolveClientPortalUrl(p.url);
+                  return (
+                    <img
+                      key={p.url}
+                      src={resolvedUrl}
+                      alt={p.label}
+                      title={p.label}
+                      className={`witness-media-thumb ${editPhotoUrl === resolvedUrl || editPhotoUrl === p.url ? "is-selected" : ""}`}
+                      onClick={() => setEditPhotoUrl(resolvedUrl)}
+                    />
+                  );
+                })}
               </div>
             </div>
 

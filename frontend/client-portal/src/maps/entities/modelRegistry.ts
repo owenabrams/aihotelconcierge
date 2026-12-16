@@ -20,6 +20,7 @@
  */
 
 import type { EntityType } from "./entityModel";
+import { resolveClientPortalUrl } from "../../lib/assetUrl";
 
 /** Same-origin, versioned asset base (portal is served under /client/). */
 export const SAFARI_ASSET_BASE = "/client/models/safari/";
@@ -153,7 +154,7 @@ export function slotForEntityType(entityType: EntityType): SafariModelSlot {
 
 /** 2D icon variant URL — original project artwork, always available offline. */
 export function iconForEntityType(entityType: EntityType): string {
-  return slotForEntityType(entityType).fallback2dIcon;
+  return resolveClientPortalUrl(slotForEntityType(entityType).fallback2dIcon);
 }
 
 export type ResolvedRepresentation =
@@ -169,11 +170,17 @@ export type ResolvedRepresentation =
 export function resolveRepresentation(entityType: EntityType, modelId: string | null = null): ResolvedRepresentation {
   const slot = slotForEntityType(entityType);
   if (modelId && slot.asset && slot.asset.id === modelId && canPublish(slot.asset).ok) {
-    return { kind: "model", asset: slot.asset };
+    return {
+      kind: "model",
+      asset: {
+        ...slot.asset,
+        uri: resolveClientPortalUrl(slot.asset.uri),
+      },
+    };
   }
   return {
     kind: "icon",
-    uri: slot.fallback2dIcon,
+    uri: resolveClientPortalUrl(slot.fallback2dIcon),
     reason: slot.unavailableReason ?? "3D representation unavailable — using the 2D icon.",
   };
 }

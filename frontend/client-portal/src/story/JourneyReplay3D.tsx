@@ -63,7 +63,7 @@ export function JourneyReplay3D({
       setConfig(next);
 
       if (trailCompanionsProp === undefined) {
-        getTrailCompanions(caseId)
+        getTrailCompanions(caseId, proposalToken)
           .then((res) => setFetchedCompanions(res.companions || []))
           .catch(() => {});
       }

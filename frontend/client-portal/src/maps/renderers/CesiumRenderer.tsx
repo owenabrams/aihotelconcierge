@@ -61,6 +61,7 @@ import { SAFARI_FIELD_MISSIONS, type FieldMission } from "../missions/fieldMissi
 import type { MapEntity } from "../entities/entityModel";
 import type { JourneyStoryItem } from "../../types";
 import { MOMENT_KIND_META, type MomentKind } from "../../lib/momentCatalog";
+import { resolveClientPortalUrl } from "../../lib/assetUrl";
 import "../hud/hud.css";
 import "../replay/replay.css";
 import "../streetLevel/streetLevel.css";
@@ -688,7 +689,8 @@ export default function CesiumRenderer({
     const mountedOgwTilesets: MountedOpenGeoWorldTileset[] = [];
     hasCenteredCorridorRef.current = false;
 
-    (window as typeof window & { CESIUM_BASE_URL?: string }).CESIUM_BASE_URL = "/client/cesium/";
+    (window as typeof window & { CESIUM_BASE_URL?: string }).CESIUM_BASE_URL =
+      resolveClientPortalUrl("/client/cesium/");
     void import("cesium")
       .then(async (Cesium) => {
         if (!host.current || disposed) return;

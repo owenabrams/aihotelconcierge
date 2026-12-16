@@ -42,6 +42,9 @@ from app.hotel_models import (
     GuestServiceRequestORM,
     HotelAuditLogORM,
     HotelOperationalPolicyORM,
+    HotelPaymentLinkORM,
+    HotelPaymentSubmissionORM,
+    HotelPaymentTransactionORM,
     HotelStaffORM,
     HotelStkPushTransactionORM,
     OtaBookingLogORM,
@@ -1280,7 +1283,9 @@ class HotelDomainService:
             )
         )
 
-        return {
+        from app.adapters.hotel_payments import build_hotel_payment_capabilities
+
+        result_dict = {
             "property_id": resolved_id,
             "property_slug": prop.slug if prop else resolved_id.replace("prop_", ""),
             "property_name": prop.name if prop else "KHotels Entebbe",
@@ -1322,12 +1327,23 @@ class HotelDomainService:
             "payment_gateway_link": (cfg.payment_gateway_link or "").strip() or default_pg_link,
             "payment_gateway_merchant_id": (cfg.payment_gateway_merchant_id or "").strip() or default_pg_merchant,
             "payment_gateway_api_key": cfg.payment_gateway_api_key or "",
-            "payment_gateway_configured": bool(cfg.payment_gateway_link),
+            "payment_gateway_configured": bool((cfg.payment_gateway_link or "").strip()),
+            "stripe_publishable_key": (getattr(cfg, "stripe_publishable_key", None) or "").strip(),
+            "stripe_secret_key": (getattr(cfg, "stripe_secret_key", None) or "").strip(),
+            "stripe_webhook_secret": (getattr(cfg, "stripe_webhook_secret", None) or "").strip(),
             "flutterwave_public_key": cfg.flutterwave_public_key or "",
             "flutterwave_secret_key": cfg.flutterwave_secret_key or "",
             "flutterwave_encryption_key": cfg.flutterwave_encryption_key or "",
             "flutterwave_merchant_id": (cfg.flutterwave_merchant_id or "").strip() or default_flw_merchant,
-            "flutterwave_configured": bool(cfg.flutterwave_public_key),
+            "flutterwave_webhook_hash": (getattr(cfg, "flutterwave_webhook_hash", None) or "").strip(),
+            "flutterwave_configured": bool((cfg.flutterwave_secret_key or "").strip() or (cfg.flutterwave_public_key or "").strip()),
+            "pesapal_consumer_key": (getattr(cfg, "pesapal_consumer_key", None) or "").strip(),
+            "pesapal_consumer_secret": (getattr(cfg, "pesapal_consumer_secret", None) or "").strip(),
+            "pesapal_ipn_id": (getattr(cfg, "pesapal_ipn_id", None) or "").strip(),
+            "flexipay_client_id": (getattr(cfg, "flexipay_client_id", None) or "").strip(),
+            "flexipay_client_secret": (getattr(cfg, "flexipay_client_secret", None) or "").strip(),
+            "flexipay_merchant_code": (getattr(cfg, "flexipay_merchant_code", None) or "").strip(),
+            "allow_pay_on_arrival": bool(getattr(policy, "allow_pay_on_arrival", False) or False),
             "bank_wire_details": (cfg.bank_wire_details or "").strip() or default_wire,
             "resend_api_key": effective_resend_key,
             "resend_configured": bool(effective_resend_key),
@@ -1359,6 +1375,8 @@ class HotelDomainService:
             "guest_background_url": getattr(cfg, "guest_background_url", None)
             or "https://images.unsplash.com/photo-1542314831-068cd1dbfeeb?auto=format&fit=crop&w=1920&q=80",
         }
+        result_dict["payment_capabilities"] = build_hotel_payment_capabilities(result_dict)
+        return result_dict
 
     @classmethod
     async def resolve_inbound_email_property_id(
@@ -2944,6 +2962,45 @@ class HotelDomainService:
         default_staff_id = "staff_alice_fo" if property_id == "prop_khotels_entebbe" else f"{property_id}_staff_alice_fo"
         chg.verified_by_staff_id = staff.id if staff else (cashier_staff_id or default_staff_id)
         chg.cashier_pin_verified = pin_verified
+
+        # Also log canonical HotelPaymentTransactionORM (idempotent per charge settlement)
+        settle_idem = f"settle:{chg.id}:{chg.payment_reference}"
+        existing_settle_tx = (
+            await session.execute(
+                select(HotelPaymentTransactionORM).where(
+                    HotelPaymentTransactionORM.idempotency_key == settle_idem
+                )
+            )
+        ).scalars().first()
+        if not existing_settle_tx and float(chg.amount_usd or 0.0) > 0:
+            policy_obj = await get_or_create_operational_policy(session, property_id)
+            biz_dt = resolve_operational_business_date(
+                cutoff_hour=policy_obj.business_date_cutoff_hour
+            )["business_date"]
+            tx_row = HotelPaymentTransactionORM(
+                id=f"hpay_{uuid.uuid4().hex[:12]}",
+                property_id=property_id,
+                stay_ref=chg.stay_ref,
+                case_id=None,
+                payment_kind="extra_settlement",
+                folio_target=chg.folio_type or "personal",
+                payment_method=payment_method,
+                provider="folio_settle",
+                amount_usd=float(chg.amount_usd or 0.0),
+                amount_ugx=float(chg.amount_ugx or 0.0),
+                exchange_rate=float(chg.exchange_rate or 3750.0),
+                currency="USD",
+                status="confirmed",
+                external_ref=chg.payment_reference,
+                idempotency_key=settle_idem,
+                verified_by_staff_id=chg.verified_by_staff_id,
+                cashier_pin_verified=pin_verified,
+                notes=f"Settled folio charge '{chg.description}' ({chg.id})",
+                business_date=biz_dt,
+                created_at=_utcnow(),
+            )
+            session.add(tx_row)
+
         await session.commit()
 
         email_dispatched = False
@@ -3626,7 +3683,7 @@ class HotelDomainService:
                 elapsed = (now - init_at).total_seconds()
             else:
                 elapsed = 999.0
-            if auto_complete and elapsed >= simulate_approval_after_seconds:
+            if auto_complete and cls._is_hotel_payment_sandbox_enabled() and elapsed >= simulate_approval_after_seconds:
                 tx.status = "completed"
                 tx.completed_at = now
                 settled_folio_email = False
@@ -3690,6 +3747,44 @@ class HotelDomainService:
                             reason=f"{note_label} of ${tx.amount_usd:.2f} confirmed via {tx.provider.upper()} STK Push",
                         )
 
+                if not tx.folio_charge_id and stk_stay:
+                    stk_idem = f"stk:{tx.transaction_reference}"
+                    existing_stk_tx = (
+                        await session.execute(
+                            select(HotelPaymentTransactionORM).where(
+                                HotelPaymentTransactionORM.idempotency_key == stk_idem
+                            )
+                        )
+                    ).scalars().first()
+                    if not existing_stk_tx:
+                        biz_stk = resolve_operational_business_date(
+                            cutoff_hour=(await get_or_create_operational_policy(session, property_id)).business_date_cutoff_hour
+                        )["business_date"]
+                        session.add(
+                            HotelPaymentTransactionORM(
+                                id=f"hpay_{uuid.uuid4().hex[:12]}",
+                                property_id=property_id,
+                                stay_ref=stk_stay.ota_confirmation_no or tx.stay_ref or "",
+                                case_id=stk_stay.case_id,
+                                payment_kind="deposit",
+                                folio_target="personal",
+                                payment_method=f"{tx.provider.lower()}_momo_stk",
+                                provider="stk_push",
+                                amount_usd=float(tx.amount_usd or 0.0),
+                                amount_ugx=float(tx.amount_ugx or 0.0),
+                                exchange_rate=float(tx.exchange_rate or 3750.0),
+                                currency="USD",
+                                status="confirmed",
+                                external_ref=tx.transaction_reference,
+                                idempotency_key=stk_idem,
+                                verified_by_staff_id=tx.cashier_staff_id or "STK Push",
+                                cashier_pin_verified=bool(tx.cashier_pin_verified),
+                                notes=f"Mobile Money STK settlement ({tx.phone})",
+                                business_date=biz_stk,
+                                created_at=_utcnow(),
+                            )
+                        )
+
                 await session.commit()
 
                 if not tx.folio_charge_id and stk_stay and getattr(stk_stay, "guest_email", None):
@@ -3734,7 +3829,11 @@ class HotelDomainService:
         property_id: str,
         transaction_reference: str,
     ) -> dict[str, Any]:
-        """Manually force instant approval of an STK push transaction (test / cashier bypass)."""
+        """Manually force instant approval of an STK push transaction (sandbox / local test only)."""
+        if not cls._is_hotel_payment_sandbox_enabled():
+            raise PermissionError(
+                "STK sandbox auto-approval is disabled in production. Use a live payment webhook or cashier verification."
+            )
         return await cls.check_stk_push_status(
             session=session,
             property_id=property_id,
@@ -5644,6 +5743,1122 @@ class HotelDomainService:
         }
         enriched = await client.analyze_property_audit(property_id, window_days, baseline, history_payload)
         return enriched.model_dump()
+
+    # -----------------------------------------------------------------------
+    # Canonical Hotel Payment Ledger, Proof Queue & Multi-Gateway Engine
+    # -----------------------------------------------------------------------
+
+    @staticmethod
+    def _is_hotel_payment_sandbox_enabled() -> bool:
+        env = (get_settings().ENVIRONMENT or "local").strip().lower()
+        flag = os.getenv("HOTEL_PAYMENT_SANDBOX", "").strip().lower()
+        return env == "local" or flag == "true"
+
+    @classmethod
+    async def _resolve_stay_for_payment(
+        cls,
+        session: AsyncSession,
+        property_id: str,
+        stay_ref: str,
+    ) -> tuple[OtaBookingLogORM | None, list[str]]:
+        stmt = (
+            select(OtaBookingLogORM)
+            .where(
+                OtaBookingLogORM.property_id == property_id,
+                or_(
+                    OtaBookingLogORM.ota_confirmation_no == stay_ref,
+                    OtaBookingLogORM.id == stay_ref,
+                    OtaBookingLogORM.case_id == stay_ref,
+                ),
+            )
+            .limit(1)
+        )
+        stay = (await session.execute(stmt)).scalars().first()
+        candidates = {stay_ref}
+        if stay:
+            for c in (stay.ota_confirmation_no, stay.id, stay.case_id):
+                if c:
+                    candidates.add(c)
+        return stay, list(candidates)
+
+    @staticmethod
+    def _legacy_deposit_paid_from_snippet(snippet: str | None) -> float:
+        if not snippet:
+            return 0.0
+        matches = re.findall(r"\[Deposit Paid:\s*\$?([\d,]+(?:\.\d+)?)\]", snippet)
+        total = 0.0
+        for m in matches:
+            try:
+                total += float(m.replace(",", ""))
+            except ValueError:
+                continue
+        return round(total, 2)
+
+    @classmethod
+    async def compute_hotel_folio(
+        cls,
+        session: AsyncSession,
+        property_id: str,
+        stay_ref: str,
+        is_guest_facing: bool = False,
+    ) -> dict[str, Any]:
+        """Single authoritative hotel stay + folio ledger combining room, extras, transactions, proofs & links."""
+        prop = await cls.resolve_property_by_id_or_slug(session, property_id)
+        resolved_prop_id = prop.id if prop else property_id
+        eff = await cls.get_effective_hotel_settings(session, resolved_prop_id)
+        rate = float(eff.get("usd_to_ugx_rate") or 3750.0)
+        allow_poa = bool(eff.get("allow_pay_on_arrival", False))
+        caps = eff.get("payment_capabilities") or {}
+
+        split = await cls.get_split_folios(
+            session, resolved_prop_id, stay_ref, is_guest_facing=is_guest_facing
+        )
+        stay, ref_candidates = await cls._resolve_stay_for_payment(
+            session, resolved_prop_id, stay_ref
+        )
+
+        # Transactions
+        tx_stmt = (
+            select(HotelPaymentTransactionORM)
+            .where(
+                HotelPaymentTransactionORM.property_id == resolved_prop_id,
+                HotelPaymentTransactionORM.stay_ref.in_(ref_candidates),
+            )
+            .order_by(HotelPaymentTransactionORM.created_at.asc())
+        )
+        tx_rows = (await session.execute(tx_stmt)).scalars().all()
+
+        # Pending Submissions (proofs)
+        sub_stmt = (
+            select(HotelPaymentSubmissionORM)
+            .where(
+                HotelPaymentSubmissionORM.property_id == resolved_prop_id,
+                HotelPaymentSubmissionORM.stay_ref.in_(ref_candidates),
+            )
+            .order_by(HotelPaymentSubmissionORM.created_at.desc())
+        )
+        sub_rows = (await session.execute(sub_stmt)).scalars().all()
+
+        # Payment Links
+        link_stmt = (
+            select(HotelPaymentLinkORM)
+            .where(
+                HotelPaymentLinkORM.property_id == resolved_prop_id,
+                HotelPaymentLinkORM.stay_ref.in_(ref_candidates),
+            )
+            .order_by(HotelPaymentLinkORM.created_at.desc())
+        )
+        link_rows = (await session.execute(link_stmt)).scalars().all()
+
+        rate_suppressed = bool(split.get("rate_suppressed", False))
+        master_charges = split.get("master_folio", {}).get("charges", [])
+        personal_charges = split.get("personal_folio", {}).get("charges", [])
+
+        has_personal_accomm_charge = any(
+            c.get("department") == "accommodation" for c in personal_charges
+        )
+        raw_room_total = float(stay.payout_total_usd or 0.0) if stay else 0.0
+        room_total_usd = (
+            0.0 if (rate_suppressed or has_personal_accomm_charge) else round(raw_room_total, 2)
+        )
+
+        extras_personal_usd = round(
+            float(split.get("personal_folio", {}).get("total_usd", 0.0)), 2
+        )
+        extras_master_usd = round(
+            float(split.get("master_folio", {}).get("total_usd", 0.0))
+            if isinstance(split.get("master_folio", {}).get("total_usd"), (int, float))
+            else 0.0,
+            2,
+        )
+        grand_total_usd = round(room_total_usd + extras_personal_usd, 2)
+
+        confirmed_personal_tx: list[HotelPaymentTransactionORM] = []
+        paid_personal_usd = 0.0
+        paid_master_usd = 0.0
+        for row in tx_rows:
+            if row.status == "voided":
+                continue
+            signed_usd = (
+                -abs(float(row.amount_usd or 0.0))
+                if (row.payment_kind == "refund" or row.status == "refunded")
+                else float(row.amount_usd or 0.0)
+            )
+            if (row.folio_target or "personal") == "master":
+                paid_master_usd += signed_usd
+            else:
+                paid_personal_usd += signed_usd
+                if signed_usd > 0:
+                    confirmed_personal_tx.append(row)
+
+        # Backwards-compatibility fallback ONLY if no canonical transaction rows exist yet
+        legacy_deposit_used = False
+        if not tx_rows:
+            legacy_dep = cls._legacy_deposit_paid_from_snippet(
+                stay.raw_email_snippet if stay else None
+            )
+            settled_personal_charges = sum(
+                float(c.get("amount_usd") or 0.0)
+                for c in personal_charges
+                if str(c.get("payment_status") or "pending").lower() not in ("pending", "unpaid")
+            )
+            paid_personal_usd = round(legacy_dep + settled_personal_charges, 2)
+            legacy_deposit_used = legacy_dep > 0
+
+        paid_personal_usd = round(max(0.0, paid_personal_usd), 2)
+        paid_master_usd = round(max(0.0, paid_master_usd), 2)
+        paid_total_usd = round(paid_personal_usd + paid_master_usd, 2)
+
+        pending_subs = [s for s in sub_rows if s.status == "pending_review"]
+        pending_verification_usd = round(
+            sum(float(s.amount_usd or 0.0) for s in pending_subs), 2
+        )
+
+        balance_due_usd = round(max(0.0, grand_total_usd - paid_personal_usd), 2)
+        balance_due_ugx = round(balance_due_usd * rate, 0)
+        overpaid_credit_usd = round(max(0.0, paid_personal_usd - grand_total_usd), 2)
+
+        open_personal_extras = round(
+            sum(
+                float(c.get("amount_usd") or 0.0)
+                for c in personal_charges
+                if str(c.get("payment_status") or "pending").lower() in ("pending", "unpaid")
+            ),
+            2,
+        )
+
+        stay_status_raw = (stay.processing_status or "").strip().lower() if stay else ""
+        if rate_suppressed and grand_total_usd == 0:
+            payment_status = "master_billed"
+        elif grand_total_usd > 0 and balance_due_usd == 0:
+            payment_status = "paid_in_full"
+        elif paid_personal_usd == 0 and pending_verification_usd > 0:
+            payment_status = "payment_pending_verification"
+        elif stay_status_raw == "reserved_pay_on_arrival" and paid_personal_usd == 0:
+            payment_status = "reserved_pay_on_arrival"
+        elif room_total_usd > 0 and paid_personal_usd >= room_total_usd and open_personal_extras > 0:
+            payment_status = "balance_due_extras"
+        elif (
+            len(confirmed_personal_tx) == 1
+            and confirmed_personal_tx[0].payment_kind == "deposit"
+            and balance_due_usd > 0
+        ) or (legacy_deposit_used and balance_due_usd > 0 and paid_personal_usd > 0):
+            payment_status = "deposit_paid"
+        elif paid_personal_usd > 0 and balance_due_usd > 0:
+            payment_status = "partially_paid"
+        else:
+            payment_status = "unpaid"
+
+        def _serialize_tx(t: HotelPaymentTransactionORM) -> dict[str, Any]:
+            return {
+                "id": t.id,
+                "stay_ref": t.stay_ref,
+                "payment_kind": t.payment_kind,
+                "folio_target": t.folio_target,
+                "payment_method": t.payment_method,
+                "provider": t.provider,
+                "amount_usd": round(float(t.amount_usd or 0.0), 2),
+                "amount_ugx": round(float(t.amount_ugx or 0.0), 0),
+                "currency": t.currency,
+                "status": t.status,
+                "external_ref": t.external_ref,
+                "verified_by_staff_id": t.verified_by_staff_id,
+                "cashier_pin_verified": bool(t.cashier_pin_verified),
+                "notes": t.notes,
+                "business_date": t.business_date,
+                "created_at": t.created_at.isoformat() if t.created_at else None,
+            }
+
+        def _serialize_sub(s: HotelPaymentSubmissionORM) -> dict[str, Any]:
+            return {
+                "id": s.id,
+                "stay_ref": s.stay_ref,
+                "guest_name": s.guest_name,
+                "payment_kind": s.payment_kind,
+                "method": s.method,
+                "provider_label": s.provider_label,
+                "amount_usd": round(float(s.amount_usd or 0.0), 2),
+                "amount_ugx": round(float(s.amount_ugx or 0.0), 0),
+                "reference": s.reference,
+                "phone_number": s.phone_number,
+                "proof_file_url": s.proof_file_url,
+                "notes": s.notes,
+                "status": s.status,
+                "reviewed_by": s.reviewed_by,
+                "review_notes": s.review_notes,
+                "linked_transaction_id": s.linked_transaction_id,
+                "created_at": s.created_at.isoformat() if s.created_at else None,
+                "reviewed_at": s.reviewed_at.isoformat() if s.reviewed_at else None,
+            }
+
+        def _serialize_link(lnk: HotelPaymentLinkORM) -> dict[str, Any]:
+            return {
+                "id": lnk.id,
+                "stay_ref": lnk.stay_ref,
+                "payment_kind": lnk.payment_kind,
+                "folio_target": lnk.folio_target,
+                "amount_usd": round(float(lnk.amount_usd or 0.0), 2),
+                "amount_ugx": round(float(lnk.amount_ugx or 0.0), 0),
+                "gateway_vendor": lnk.gateway_vendor,
+                "checkout_url": lnk.checkout_url,
+                "status": lnk.status,
+                "requires_manual_proof": bool(lnk.requires_manual_proof),
+                "created_by": lnk.created_by,
+                "created_at": lnk.created_at.isoformat() if lnk.created_at else None,
+            }
+
+        # Do not leak secret keys inside public folio responses
+        safe_caps = {
+            "any_online_gateway": bool(caps.get("any_online_gateway")),
+            "preferred_online_gateway": caps.get("preferred_online_gateway"),
+            "bank_wire_configured": bool(caps.get("bank_wire_configured")),
+            "momo_merchant_configured": bool(caps.get("momo_merchant_configured")),
+            "allow_pay_on_arrival": allow_poa,
+            "sandbox_enabled": bool(caps.get("sandbox_enabled")),
+            "gateways": caps.get("gateways", {}),
+        }
+
+        enriched = dict(split)
+        enriched.update({
+            "property_id": resolved_prop_id,
+            "room_total_usd": room_total_usd,
+            "extras_personal_usd": extras_personal_usd,
+            "extras_master_usd": extras_master_usd,
+            "grand_total_usd": grand_total_usd,
+            "paid_personal_usd": paid_personal_usd,
+            "paid_master_usd": paid_master_usd,
+            "paid_total_usd": paid_total_usd,
+            "pending_verification_usd": pending_verification_usd,
+            "balance_due_usd": balance_due_usd,
+            "balance_due_ugx": balance_due_ugx,
+            "overpaid_credit_usd": overpaid_credit_usd,
+            "payment_status": payment_status,
+            "allow_pay_on_arrival": allow_poa,
+            "bank_wire_details": eff.get("bank_wire_details", ""),
+            "airtel_merchant_code": eff.get("airtel_merchant_code", ""),
+            "momo_merchant_code": eff.get("momo_merchant_code", ""),
+            "payment_capabilities": safe_caps,
+            "transactions": [_serialize_tx(t) for t in tx_rows],
+            "pending_submissions": [_serialize_sub(s) for s in pending_subs],
+            "submissions": [_serialize_sub(s) for s in sub_rows],
+            "active_payment_links": [_serialize_link(l) for l in link_rows if l.status == "active"],
+        })
+        return enriched
+
+    @classmethod
+    async def record_hotel_payment(
+        cls,
+        session: AsyncSession,
+        *,
+        property_id: str,
+        stay_ref: str,
+        amount_usd: float,
+        payment_kind: str = "deposit",
+        folio_target: str = "personal",
+        payment_method: str = "bank_wire",
+        provider: str = "manual",
+        external_ref: str | None = None,
+        idempotency_key: str | None = None,
+        verified_by_staff_id: str | None = None,
+        cashier_pin_verified: bool = False,
+        notes: str | None = None,
+        payment_link_id: str | None = None,
+        send_receipt_email: bool = True,
+    ) -> dict[str, Any]:
+        """Idempotently post a confirmed payment/refund to the hotel ledger and FIFO-reconcile charges."""
+        prop = await cls.resolve_property_by_id_or_slug(session, property_id)
+        resolved_prop_id = prop.id if prop else property_id
+        policy = await get_or_create_operational_policy(session, resolved_prop_id)
+        rate = float(getattr(policy, "usd_to_ugx_rate", 3750.0) or 3750.0)
+        biz_date = resolve_operational_business_date(
+            cutoff_hour=policy.business_date_cutoff_hour
+        )["business_date"]
+
+        if idempotency_key:
+            existing = (
+                await session.execute(
+                    select(HotelPaymentTransactionORM).where(
+                        HotelPaymentTransactionORM.idempotency_key == idempotency_key
+                    )
+                )
+            ).scalars().first()
+            if existing:
+                return {
+                    "id": existing.id,
+                    "deduplicated": True,
+                    "stay_ref": existing.stay_ref,
+                    "amount_usd": existing.amount_usd,
+                    "status": existing.status,
+                }
+
+        stay, ref_candidates = await cls._resolve_stay_for_payment(
+            session, resolved_prop_id, stay_ref
+        )
+        canonical_ref = stay.ota_confirmation_no if stay and stay.ota_confirmation_no else stay_ref
+        clean_amount_usd = round(float(amount_usd), 2)
+        clean_amount_ugx = round(clean_amount_usd * rate, 0)
+        tx_status = "refunded" if payment_kind == "refund" else "confirmed"
+        now = _utcnow()
+
+        tx = HotelPaymentTransactionORM(
+            id=f"hpay_{uuid.uuid4().hex[:12]}",
+            property_id=resolved_prop_id,
+            stay_ref=canonical_ref,
+            case_id=stay.case_id if stay else None,
+            payment_kind=payment_kind,
+            folio_target=folio_target,
+            payment_method=payment_method,
+            provider=provider,
+            amount_usd=clean_amount_usd,
+            amount_ugx=clean_amount_ugx,
+            exchange_rate=rate,
+            currency="USD",
+            status=tx_status,
+            external_ref=(external_ref or f"HP-{uuid.uuid4().hex[:8].upper()}")[:128],
+            idempotency_key=idempotency_key,
+            verified_by_staff_id=verified_by_staff_id,
+            cashier_pin_verified=cashier_pin_verified,
+            notes=notes,
+            business_date=biz_date,
+            created_at=now,
+        )
+        session.add(tx)
+        await session.flush()
+
+        # Reconcile open FolioChargeRecordORM rows FIFO when net paid exceeds room total (or on extra_settlement)
+        if payment_kind != "refund":
+            folio_now = await cls.compute_hotel_folio(
+                session, resolved_prop_id, canonical_ref, is_guest_facing=False
+            )
+            target_folio_str = "master" if folio_target == "master" else "personal"
+            target_key = "master_folio" if target_folio_str == "master" else "personal_folio"
+            existing_charges_list = folio_now.get(target_key, {}).get("charges", [])
+            already_settled_amt = sum(
+                float(c.get("amount_usd") or 0.0)
+                for c in existing_charges_list
+                if str(c.get("payment_status") or "pending").lower() not in ("pending", "unpaid")
+            )
+            if folio_target == "master":
+                surplus_for_charges = max(0.0, float(folio_now["paid_master_usd"]) - already_settled_amt)
+            elif payment_kind == "extra_settlement":
+                surplus_for_charges = clean_amount_usd
+            else:
+                surplus_for_charges = max(
+                    0.0,
+                    float(folio_now["paid_personal_usd"]) - float(folio_now["room_total_usd"]) - already_settled_amt,
+                )
+            if surplus_for_charges > 0:
+                open_charges_stmt = (
+                    select(FolioChargeRecordORM)
+                    .where(
+                        FolioChargeRecordORM.property_id == resolved_prop_id,
+                        FolioChargeRecordORM.stay_ref.in_(ref_candidates),
+                        FolioChargeRecordORM.folio_type == target_folio_str,
+                        FolioChargeRecordORM.payment_status.in_(["pending", "unpaid"]),
+                    )
+                    .order_by(FolioChargeRecordORM.posted_at.asc())
+                )
+                open_charges = (await session.execute(open_charges_stmt)).scalars().all()
+                rem_surplus = surplus_for_charges
+                for chg in open_charges:
+                    chg_amt = float(chg.amount_usd or 0.0)
+                    if chg_amt > 0 and rem_surplus + 0.01 >= chg_amt:
+                        rem_surplus -= chg_amt
+                        chg.payment_status = payment_method
+                        chg.payment_reference = tx.external_ref
+                        chg.verified_by_staff_id = verified_by_staff_id or "System Cashier"
+                        chg.cashier_pin_verified = bool(cashier_pin_verified)
+
+        # Advance stay status if awaiting payment or pay-on-arrival hold
+        if stay and payment_kind != "refund" and clean_amount_usd > 0:
+            curr_st = (stay.processing_status or "created").strip().lower()
+            if curr_st in (
+                "created",
+                "inquiry_pending",
+                "modified",
+                "payment_failed",
+                "payment_pending_verification",
+                "reserved_pay_on_arrival",
+            ):
+                stay.processing_status = "confirmed"
+
+        # Mark payment link paid if supplied
+        if payment_link_id:
+            link_obj = await session.get(HotelPaymentLinkORM, payment_link_id)
+            if link_obj and link_obj.property_id == resolved_prop_id:
+                link_obj.status = "paid"
+                link_obj.linked_transaction_id = tx.id
+
+        # Auto-resolve pending Ops notifications for this stay
+        try:
+            from app.services.hotel_notification_service import auto_resolve_notifications
+
+            await auto_resolve_notifications(
+                session,
+                resolved_prop_id,
+                stay_ref=canonical_ref,
+                stay_refs=ref_candidates,
+                resolved_by=verified_by_staff_id or "Payment Verification",
+            )
+        except Exception:
+            pass
+
+        await session.commit()
+
+        email_dispatched = False
+        if send_receipt_email and stay and getattr(stay, "guest_email", None) and payment_kind != "refund":
+            try:
+                from app.services.hotel_email_service import dispatch_payment_receipt_email
+
+                email_res = await dispatch_payment_receipt_email(
+                    session,
+                    stay,
+                    amount_usd=clean_amount_usd,
+                    amount_ugx=clean_amount_ugx,
+                    payment_method=payment_method,
+                    payment_reference=tx.external_ref or tx.id,
+                    description=f"Hotel {payment_kind.replace('_', ' ').title()} Settlement",
+                )
+                email_dispatched = bool(email_res.get("email_dispatched"))
+                if email_dispatched:
+                    tx.receipt_sent_at = _utcnow()
+                    await session.commit()
+            except Exception as exc:
+                logger.warning("Hotel payment receipt email skipped for %s: %s", canonical_ref, exc)
+
+        return {
+            "id": tx.id,
+            "deduplicated": False,
+            "stay_ref": canonical_ref,
+            "payment_kind": tx.payment_kind,
+            "folio_target": tx.folio_target,
+            "payment_method": tx.payment_method,
+            "amount_usd": tx.amount_usd,
+            "amount_ugx": tx.amount_ugx,
+            "external_ref": tx.external_ref,
+            "status": tx.status,
+            "email_dispatched": email_dispatched,
+        }
+
+    @classmethod
+    async def create_hotel_payment_link(
+        cls,
+        session: AsyncSession,
+        *,
+        property_id: str,
+        stay_ref: str,
+        payment_kind: str = "deposit",
+        folio_target: str = "personal",
+        amount_usd: float | None = None,
+        requested_gateway: str | None = None,
+        created_by: str = "Front Desk",
+        send_email: bool = False,
+        public_base_url: str | None = None,
+    ) -> dict[str, Any]:
+        """Generate a tracked payment link for deposit, remaining balance, open extras, or custom amount."""
+        from app.adapters.hotel_payments import HotelPaymentGatewayAdapter
+
+        prop = await cls.resolve_property_by_id_or_slug(session, property_id)
+        resolved_prop_id = prop.id if prop else property_id
+        prop_slug = (
+            prop.slug.strip()
+            if prop and getattr(prop, "slug", None)
+            else resolved_prop_id.removeprefix("prop_").replace("_", "-")
+        )
+        eff = await cls.get_effective_hotel_settings(session, resolved_prop_id)
+        rate = float(eff.get("usd_to_ugx_rate") or 3750.0)
+        deposit_pct = float(eff.get("deposit_pct") or 30.0)
+
+        stay, _ = await cls._resolve_stay_for_payment(session, resolved_prop_id, stay_ref)
+        canonical_ref = stay.ota_confirmation_no if stay and stay.ota_confirmation_no else stay_ref
+        folio = await cls.compute_hotel_folio(session, resolved_prop_id, canonical_ref, is_guest_facing=False)
+
+        balance_due = float(folio.get("balance_due_usd") or 0.0)
+        extras_open = round(
+            sum(
+                float(c.get("amount_usd") or 0.0)
+                for c in folio.get("personal_folio", {}).get("charges", [])
+                if str(c.get("payment_status") or "pending").lower() in ("pending", "unpaid")
+            ),
+            2,
+        )
+        room_total = float(folio.get("room_total_usd") or (stay.payout_total_usd if stay else 0.0) or 0.0)
+
+        if amount_usd is not None:
+            resolved_amount = round(float(amount_usd), 2)
+            if payment_kind in ("balance", "extra_settlement") and balance_due > 0 and resolved_amount > balance_due + 0.01:
+                raise ValueError(
+                    f"Requested amount ${resolved_amount:.2f} exceeds remaining folio balance (${balance_due:.2f} USD)."
+                )
+        elif payment_kind == "deposit":
+            resolved_amount = round(max(1.0, room_total * deposit_pct / 100.0), 2) if room_total > 0 else 100.0
+        elif payment_kind == "extra_settlement":
+            if extras_open <= 0 and balance_due <= 0:
+                raise ValueError("No open extra charges or balance due on this stay folio.")
+            resolved_amount = extras_open if extras_open > 0 else balance_due
+        else:
+            if balance_due <= 0:
+                raise ValueError("No remaining balance due on this stay folio.")
+            resolved_amount = balance_due
+
+        resolved_ugx = round(resolved_amount * rate, 0)
+        link_id = f"hlink_{uuid.uuid4().hex[:12]}"
+        base_url = public_base_url or (get_settings().PUBLIC_BASE_URL or "http://localhost:8000")
+
+        guest_name = stay.guest_name if stay else "Valued Guest"
+        guest_email = stay.guest_email if stay else None
+        guest_phone = stay.guest_phone if stay else None
+
+        res = await HotelPaymentGatewayAdapter.create_hosted_link(
+            eff=eff,
+            property_id=resolved_prop_id,
+            property_slug=prop_slug,
+            stay_ref=canonical_ref,
+            link_id=link_id,
+            payment_kind=payment_kind,
+            amount_usd=resolved_amount,
+            amount_ugx=resolved_ugx,
+            guest_name=guest_name,
+            guest_email=guest_email,
+            guest_phone=guest_phone,
+            public_base_url=base_url,
+            requested_gateway=requested_gateway,
+        )
+
+        checkout_url = res.checkout_url or (
+            f"{base_url.rstrip('/')}/hotel/{prop_slug}/checkout?property_id={resolved_prop_id}"
+            f"&ref={canonical_ref}&amount={resolved_amount:.2f}&kind={payment_kind}"
+        )
+
+        link_row = HotelPaymentLinkORM(
+            id=link_id,
+            property_id=resolved_prop_id,
+            stay_ref=canonical_ref,
+            payment_kind=payment_kind,
+            folio_target=folio_target,
+            amount_usd=resolved_amount,
+            amount_ugx=resolved_ugx,
+            currency="USD",
+            gateway_vendor=res.gateway_vendor,
+            checkout_url=checkout_url,
+            gateway_session_id=res.gateway_session_id,
+            status="active",
+            requires_manual_proof=bool(res.requires_manual_proof),
+            created_by=created_by,
+            expires_at=_utcnow() + timedelta(days=7),
+            created_at=_utcnow(),
+        )
+        session.add(link_row)
+        await session.commit()
+
+        email_sent = False
+        if send_email and guest_email:
+            try:
+                from app.adapters.email import EmailSenderResolver, get_email_provider_for_hotel
+
+                sender = await EmailSenderResolver.resolve_for_hotel(session, resolved_prop_id)
+                provider = await get_email_provider_for_hotel(session, resolved_prop_id)
+                kind_title = payment_kind.replace("_", " ").title()
+                html_body = (
+                    f"<h2>{sender.brand_name} — {kind_title} Payment Request</h2>"
+                    f"<p>Dear {guest_name},</p>"
+                    f"<p>Amount Due for Reservation <strong>{canonical_ref}</strong>: "
+                    f"<strong>${resolved_amount:.2f} USD</strong> (~{resolved_ugx:,.0f} UGX).</p>"
+                    f"<p><a href='{checkout_url}' style='background:{sender.brand_color or '#FF385C'};"
+                    f"color:#fff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:bold;'>"
+                    f"Pay ${resolved_amount:.2f} Now</a></p>"
+                    f"<p><small>If paying via Bank Wire or Mobile Money, submit your transfer reference on the link above.</small></p>"
+                )
+                await provider.send(
+                    to=guest_email,
+                    subject=f"{sender.brand_name}: Payment Link (${resolved_amount:.2f} USD) — Ref {canonical_ref}",
+                    html=html_body,
+                    category="payment_link",
+                    from_email=sender.from_header,
+                    reply_to=sender.reply_to,
+                )
+                email_sent = True
+            except Exception as exc:
+                logger.warning("Payment link email skipped for %s: %s", canonical_ref, exc)
+
+        whatsapp_text = (
+            f"Hello {guest_name}, here is your payment link for {eff.get('property_name')} "
+            f"(Ref: {canonical_ref}, {payment_kind.replace('_', ' ')}: ${resolved_amount:.2f} USD / UGX {resolved_ugx:,.0f}): {checkout_url}"
+        )
+
+        return {
+            "id": link_id,
+            "property_id": resolved_prop_id,
+            "stay_ref": canonical_ref,
+            "payment_kind": payment_kind,
+            "amount_usd": resolved_amount,
+            "amount_ugx": resolved_ugx,
+            "gateway_vendor": res.gateway_vendor,
+            "gateway_configured": res.configured,
+            "requires_manual_proof": res.requires_manual_proof,
+            "checkout_url": checkout_url,
+            "message": res.message,
+            "email_sent": email_sent,
+            "whatsapp_text": whatsapp_text,
+        }
+
+    @classmethod
+    async def list_hotel_payment_links(
+        cls,
+        session: AsyncSession,
+        property_id: str,
+        stay_ref: str | None = None,
+    ) -> list[dict[str, Any]]:
+        prop = await cls.resolve_property_by_id_or_slug(session, property_id)
+        resolved_prop_id = prop.id if prop else property_id
+        stmt = select(HotelPaymentLinkORM).where(
+            HotelPaymentLinkORM.property_id == resolved_prop_id
+        )
+        if stay_ref:
+            _, candidates = await cls._resolve_stay_for_payment(session, resolved_prop_id, stay_ref)
+            stmt = stmt.where(HotelPaymentLinkORM.stay_ref.in_(candidates))
+        stmt = stmt.order_by(HotelPaymentLinkORM.created_at.desc()).limit(100)
+        rows = (await session.execute(stmt)).scalars().all()
+        return [
+            {
+                "id": r.id,
+                "stay_ref": r.stay_ref,
+                "payment_kind": r.payment_kind,
+                "folio_target": r.folio_target,
+                "amount_usd": r.amount_usd,
+                "amount_ugx": r.amount_ugx,
+                "gateway_vendor": r.gateway_vendor,
+                "checkout_url": r.checkout_url,
+                "status": r.status,
+                "requires_manual_proof": bool(r.requires_manual_proof),
+                "created_by": r.created_by,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+            }
+            for r in rows
+        ]
+
+    @classmethod
+    async def submit_hotel_payment_proof(
+        cls,
+        session: AsyncSession,
+        *,
+        property_id: str,
+        stay_ref: str,
+        method: str,
+        amount_usd: float,
+        payment_kind: str = "deposit",
+        provider_label: str | None = None,
+        reference: str | None = None,
+        phone_number: str | None = None,
+        proof_file_url: str | None = None,
+        notes: str | None = None,
+        guest_name: str | None = None,
+        guest_email: str | None = None,
+        room_type_name: str | None = None,
+        check_in_date: str | None = None,
+        check_out_date: str | None = None,
+        payout_total_usd: float | None = None,
+    ) -> dict[str, Any]:
+        """Record a guest's out-of-band Bank Wire / MoMo / External Link proof (NEVER marks stay paid!)."""
+        prop = await cls.resolve_property_by_id_or_slug(session, property_id)
+        resolved_prop_id = prop.id if prop else property_id
+        policy = await get_or_create_operational_policy(session, resolved_prop_id)
+        rate = float(getattr(policy, "usd_to_ugx_rate", 3750.0) or 3750.0)
+        biz_info = resolve_operational_business_date(cutoff_hour=policy.business_date_cutoff_hour)
+
+        stay, _ = await cls._resolve_stay_for_payment(session, resolved_prop_id, stay_ref)
+        if not stay:
+            # Provision a provisional stay awaiting bank verification so Ops can inspect the full dossier
+            clean_name = (guest_name or "").strip() or "Direct Reservation Guest"
+            ci = (check_in_date or "").strip() or biz_info["business_date"]
+            co = (check_out_date or "").strip() or ci
+            total_val = float(payout_total_usd) if payout_total_usd and payout_total_usd > 0 else round(float(amount_usd) / 0.3, 2)
+            stay = OtaBookingLogORM(
+                id=f"ota_{uuid.uuid4().hex[:12]}",
+                property_id=resolved_prop_id,
+                case_id=f"stay_{stay_ref.lower().replace('-', '_')}",
+                source_channel="direct_checkout",
+                ota_confirmation_no=stay_ref,
+                guest_name=clean_name,
+                guest_email=(guest_email or "").strip() or None,
+                guest_phone=(phone_number or "").strip() or None,
+                check_in_date=ci,
+                check_out_date=co,
+                room_type_name=(room_type_name or "").strip() or "Classic Standard Room",
+                num_adults=1,
+                num_children=0,
+                payout_total_usd=total_val,
+                raw_email_subject=f"Pending Bank Verification: {clean_name} ({stay_ref})",
+                raw_email_snippet=f"Guest submitted {method} proof for ${float(amount_usd):.2f} USD. Ref: {reference or 'N/A'}. Awaiting finance review.",
+                processing_status="payment_pending_verification",
+                created_at=_utcnow(),
+            )
+            session.add(stay)
+            await session.flush()
+        else:
+            curr_st = (stay.processing_status or "created").strip().lower()
+            if curr_st in ("created", "inquiry_pending", "payment_failed", "reserved_pay_on_arrival"):
+                stay.processing_status = "payment_pending_verification"
+
+        canonical_ref = stay.ota_confirmation_no or stay_ref
+        clean_usd = round(float(amount_usd), 2)
+        clean_ugx = round(clean_usd * rate, 0)
+
+        sub = HotelPaymentSubmissionORM(
+            id=f"hsub_{uuid.uuid4().hex[:12]}",
+            property_id=resolved_prop_id,
+            stay_ref=canonical_ref,
+            guest_name=(guest_name or stay.guest_name or "Valued Guest").strip(),
+            guest_email=(guest_email or stay.guest_email),
+            payment_kind=payment_kind,
+            method=method,
+            provider_label=provider_label or method.replace("_", " ").title(),
+            amount_usd=clean_usd,
+            amount_ugx=clean_ugx,
+            reference=(reference or "").strip()[:160] or None,
+            phone_number=(phone_number or stay.guest_phone),
+            proof_file_url=proof_file_url,
+            notes=notes,
+            status="pending_review",
+            created_at=_utcnow(),
+        )
+        session.add(sub)
+        await session.flush()
+
+        # Alert Ops Cockpit & Front Desk / Finance
+        try:
+            from app.services.hotel_notification_service import dispatch_staff_notification
+
+            await dispatch_staff_notification(
+                session,
+                resolved_prop_id,
+                category="payment_proof",
+                severity="high",
+                title=f"Verify {method.replace('_', ' ').title()} Proof: ${clean_usd:.2f} USD ({sub.guest_name})",
+                message=(
+                    f"Guest submitted {payment_kind} transfer proof for stay {canonical_ref}. "
+                    f"Amount: ${clean_usd:.2f} USD ({clean_ugx:,.0f} UGX). Reference: {sub.reference or 'Not supplied'}. "
+                    f"Please verify in bank/MoMo statement and approve in Payments & Reconciliation."
+                ),
+                stay_ref=canonical_ref,
+                source_channel=method,
+                target_role="Front Desk & Finance",
+                notify_email=True,
+                commit=False,
+                deduplicate=False,
+            )
+        except Exception as exc:
+            logger.warning("Payment proof staff alert skipped: %s", exc)
+
+        await session.commit()
+        return {
+            "id": sub.id,
+            "property_id": resolved_prop_id,
+            "stay_ref": canonical_ref,
+            "guest_name": sub.guest_name,
+            "method": sub.method,
+            "payment_kind": sub.payment_kind,
+            "amount_usd": sub.amount_usd,
+            "amount_ugx": sub.amount_ugx,
+            "reference": sub.reference,
+            "status": sub.status,
+            "stay_status": stay.processing_status,
+            "message": "Payment reference submitted for verification. Your room/balance updates as soon as Finance confirms receipt.",
+        }
+
+    @classmethod
+    async def list_hotel_payment_submissions(
+        cls,
+        session: AsyncSession,
+        property_id: str,
+        status: str | None = None,
+    ) -> list[dict[str, Any]]:
+        prop = await cls.resolve_property_by_id_or_slug(session, property_id)
+        resolved_prop_id = prop.id if prop else property_id
+        stmt = select(HotelPaymentSubmissionORM).where(
+            HotelPaymentSubmissionORM.property_id == resolved_prop_id
+        )
+        if status and status != "all":
+            stmt = stmt.where(HotelPaymentSubmissionORM.status == status)
+        stmt = stmt.order_by(HotelPaymentSubmissionORM.created_at.desc()).limit(150)
+        rows = (await session.execute(stmt)).scalars().all()
+        return [
+            {
+                "id": r.id,
+                "stay_ref": r.stay_ref,
+                "guest_name": r.guest_name,
+                "guest_email": r.guest_email,
+                "payment_kind": r.payment_kind,
+                "method": r.method,
+                "provider_label": r.provider_label,
+                "amount_usd": r.amount_usd,
+                "amount_ugx": r.amount_ugx,
+                "reference": r.reference,
+                "phone_number": r.phone_number,
+                "proof_file_url": r.proof_file_url,
+                "notes": r.notes,
+                "status": r.status,
+                "reviewed_by": r.reviewed_by,
+                "review_notes": r.review_notes,
+                "linked_transaction_id": r.linked_transaction_id,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+                "reviewed_at": r.reviewed_at.isoformat() if r.reviewed_at else None,
+            }
+            for r in rows
+        ]
+
+    @classmethod
+    async def review_hotel_payment_submission(
+        cls,
+        session: AsyncSession,
+        *,
+        property_id: str,
+        submission_id: str,
+        action: str,
+        reviewer_name: str = "Front Desk Cashier",
+        cashier_staff_id: str | None = None,
+        cashier_pin: str | None = None,
+        review_notes: str | None = None,
+        override_amount_usd: float | None = None,
+        override_reference: str | None = None,
+    ) -> dict[str, Any]:
+        prop = await cls.resolve_property_by_id_or_slug(session, property_id)
+        resolved_prop_id = prop.id if prop else property_id
+        sub = await session.get(HotelPaymentSubmissionORM, submission_id)
+        if not sub or sub.property_id != resolved_prop_id:
+            raise KeyError(f"Payment submission '{submission_id}' not found.")
+        if sub.status != "pending_review":
+            return {
+                "id": sub.id,
+                "status": sub.status,
+                "already_reviewed": True,
+                "linked_transaction_id": sub.linked_transaction_id,
+            }
+
+        pin_verified = False
+        if cashier_pin:
+            pin_str = cashier_pin.strip()
+            is_local = (get_settings().ENVIRONMENT or "local").strip().lower() == "local"
+            staff = await cls.resolve_staff_member(session, resolved_prop_id, cashier_staff_id) if cashier_staff_id else None
+            if staff and staff.pin_code and staff.pin_code == pin_str:
+                pin_verified = True
+            elif is_local and pin_str in ("1234", "2345", "3456", "9999", "4567", "5678", "6789", "7890"):
+                pin_verified = True
+            elif not is_local and not pin_verified:
+                raise ValueError("Invalid cashier PIN for payment proof verification.")
+
+        if action == "reject":
+            sub.status = "rejected"
+            sub.reviewed_by = reviewer_name
+            sub.review_notes = review_notes or "Transfer not found in statement."
+            sub.reviewed_at = _utcnow()
+            try:
+                from app.services.hotel_notification_service import auto_resolve_notifications
+
+                await auto_resolve_notifications(
+                    session,
+                    resolved_prop_id,
+                    stay_ref=sub.stay_ref,
+                    resolved_by=reviewer_name,
+                )
+            except Exception as exc:
+                logger.warning("Payment proof reject notification resolve skipped: %s", exc)
+            await session.commit()
+            return {"id": sub.id, "status": "rejected", "review_notes": sub.review_notes}
+
+        amount = float(override_amount_usd if override_amount_usd is not None else sub.amount_usd)
+        ref = override_reference or sub.reference or f"PROOF-{sub.id[-6:].upper()}"
+        tx_res = await cls.record_hotel_payment(
+            session,
+            property_id=resolved_prop_id,
+            stay_ref=sub.stay_ref,
+            amount_usd=amount,
+            payment_kind=sub.payment_kind or "deposit",
+            folio_target="personal",
+            payment_method=sub.method,
+            provider="proof_verified",
+            external_ref=ref,
+            idempotency_key=f"sub_approve:{sub.id}",
+            verified_by_staff_id=cashier_staff_id or reviewer_name,
+            cashier_pin_verified=pin_verified,
+            notes=review_notes or f"Approved guest transfer proof ({sub.method}) Ref: {ref}",
+        )
+        sub.status = "approved"
+        sub.reviewed_by = reviewer_name
+        sub.review_notes = review_notes or "Verified in bank/MoMo statement."
+        sub.linked_transaction_id = tx_res["id"]
+        sub.reviewed_at = _utcnow()
+        await session.commit()
+        return {
+            "id": sub.id,
+            "status": "approved",
+            "linked_transaction_id": tx_res["id"],
+            "transaction": tx_res,
+        }
+
+    @classmethod
+    async def confirm_gateway_payment(
+        cls,
+        session: AsyncSession,
+        *,
+        property_id: str,
+        stay_ref: str,
+        gateway: str,
+        event_id: str,
+        amount_usd: float,
+        payment_kind: str = "deposit",
+        payment_link_id: str | None = None,
+        external_ref: str | None = None,
+    ) -> dict[str, Any]:
+        """Idempotent confirmation entry point for Stripe / Flutterwave / Pesapal / FlexiPay webhooks."""
+        return await cls.record_hotel_payment(
+            session,
+            property_id=property_id,
+            stay_ref=stay_ref,
+            amount_usd=amount_usd,
+            payment_kind=payment_kind or "deposit",
+            folio_target="personal",
+            payment_method=gateway,
+            provider=gateway,
+            external_ref=external_ref or event_id,
+            idempotency_key=f"webhook:{gateway}:{event_id}",
+            verified_by_staff_id=f"{gateway}_webhook",
+            cashier_pin_verified=True,
+            notes=f"Verified online settlement via {gateway.title()} webhook ({event_id})",
+            payment_link_id=payment_link_id,
+        )
+
+    @classmethod
+    async def get_reconciliation_report(
+        cls,
+        session: AsyncSession,
+        property_id: str,
+        business_date: str | None = None,
+    ) -> dict[str, Any]:
+        """Night-audit and cashier reconciliation report grouped by payment rail."""
+        prop = await cls.resolve_property_by_id_or_slug(session, property_id)
+        resolved_prop_id = prop.id if prop else property_id
+        policy = await get_or_create_operational_policy(session, resolved_prop_id)
+        rate = float(getattr(policy, "usd_to_ugx_rate", 3750.0) or 3750.0)
+        active_biz = resolve_operational_business_date(
+            cutoff_hour=policy.business_date_cutoff_hour
+        )["business_date"]
+        target_date = business_date or active_biz
+
+        all_tx = (
+            await session.execute(
+                select(HotelPaymentTransactionORM)
+                .where(HotelPaymentTransactionORM.property_id == resolved_prop_id)
+                .order_by(HotelPaymentTransactionORM.created_at.desc())
+            )
+        ).scalars().all()
+
+        filtered_tx = (
+            [t for t in all_tx if (t.business_date or "") == target_date]
+            if business_date
+            else all_tx
+        )
+
+        rail_totals: dict[str, dict[str, Any]] = {}
+        collected_today_usd = 0.0
+        collected_total_usd = 0.0
+        for t in all_tx:
+            if t.status == "voided":
+                continue
+            signed = -abs(float(t.amount_usd or 0.0)) if (t.payment_kind == "refund" or t.status == "refunded") else float(t.amount_usd or 0.0)
+            collected_total_usd += signed
+            if (t.business_date or "") == active_biz:
+                collected_today_usd += signed
+
+        for t in filtered_tx:
+            if t.status == "voided":
+                continue
+            signed = -abs(float(t.amount_usd or 0.0)) if (t.payment_kind == "refund" or t.status == "refunded") else float(t.amount_usd or 0.0)
+            method_key = t.payment_method or "other"
+            bucket = rail_totals.setdefault(
+                method_key,
+                {"method": method_key, "count": 0, "total_usd": 0.0, "total_ugx": 0.0},
+            )
+            bucket["count"] += 1
+            bucket["total_usd"] = round(bucket["total_usd"] + signed, 2)
+            bucket["total_ugx"] = round(bucket["total_usd"] * rate, 0)
+
+        pending_subs = await cls.list_hotel_payment_submissions(
+            session, resolved_prop_id, status="pending_review"
+        )
+        pending_proofs_usd = round(sum(float(s["amount_usd"]) for s in pending_subs), 2)
+
+        # Compute open direct guest balances + Master Corporate/Tour A/R across active stays
+        stays = (
+            await session.execute(
+                select(OtaBookingLogORM).where(
+                    OtaBookingLogORM.property_id == resolved_prop_id,
+                    OtaBookingLogORM.processing_status != "cancelled",
+                )
+            )
+        ).scalars().all()
+        open_guest_balances_usd = 0.0
+        master_ar_usd = 0.0
+        for st in stays:
+            if getattr(st, "rate_suppressed", False):
+                master_ar_usd += float(st.payout_total_usd or 0.0)
+            elif st.processing_status != "checked_out":
+                dep_paid = cls._legacy_deposit_paid_from_snippet(st.raw_email_snippet)
+                st_tx_paid = sum(
+                    float(t.amount_usd or 0.0)
+                    for t in all_tx
+                    if t.stay_ref in {st.ota_confirmation_no, st.id, st.case_id} and t.status == "confirmed"
+                )
+                paid = st_tx_paid if st_tx_paid > 0 else dep_paid
+                open_guest_balances_usd += max(0.0, float(st.payout_total_usd or 0.0) - paid)
+
+        master_charges = (
+            await session.execute(
+                select(FolioChargeRecordORM).where(
+                    FolioChargeRecordORM.property_id == resolved_prop_id,
+                    FolioChargeRecordORM.folio_type == "master",
+                    FolioChargeRecordORM.payment_status.in_(["pending", "billed_to_company"]),
+                )
+            )
+        ).scalars().all()
+        master_ar_usd += sum(float(c.amount_usd or 0.0) for c in master_charges)
+
+        return {
+            "property_id": resolved_prop_id,
+            "business_date": target_date,
+            "active_business_date": active_biz,
+            "exchange_rate": rate,
+            "kpis": {
+                "collected_today_usd": round(collected_today_usd, 2),
+                "collected_today_ugx": round(collected_today_usd * rate, 0),
+                "collected_total_usd": round(collected_total_usd, 2),
+                "pending_proofs_count": len(pending_subs),
+                "pending_proofs_usd": pending_proofs_usd,
+                "open_guest_balances_usd": round(open_guest_balances_usd, 2),
+                "master_ar_usd": round(master_ar_usd, 2),
+            },
+            "by_rail": sorted(rail_totals.values(), key=lambda x: x["total_usd"], reverse=True),
+            "transactions": [
+                {
+                    "id": t.id,
+                    "stay_ref": t.stay_ref,
+                    "payment_kind": t.payment_kind,
+                    "folio_target": t.folio_target,
+                    "payment_method": t.payment_method,
+                    "provider": t.provider,
+                    "amount_usd": round(float(t.amount_usd or 0.0), 2),
+                    "amount_ugx": round(float(t.amount_ugx or 0.0), 0),
+                    "external_ref": t.external_ref,
+                    "verified_by_staff_id": t.verified_by_staff_id,
+                    "cashier_pin_verified": bool(t.cashier_pin_verified),
+                    "business_date": t.business_date,
+                    "notes": t.notes,
+                    "created_at": t.created_at.isoformat() if t.created_at else None,
+                }
+                for t in filtered_tx[:200]
+            ],
+            "pending_submissions": pending_subs,
+        }
 
 
 

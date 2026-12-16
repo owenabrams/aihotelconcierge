@@ -12,7 +12,9 @@ import type { ImmersiveMapConfig } from "./providers/config";
 import { effectiveProvider } from "./providers/fallback";
 import type { RendererProps } from "./renderers/rendererTypes";
 import { MapEditToolbar } from "./hud/MapEditToolbar";
-import { mutateRouteWaypoints } from "../api";
+import { ContactsDrawer } from "./hud/ContactsDrawer";
+import { StreetLevelPanel } from "./streetLevel/StreetLevelPanel";
+import { getShowcaseClientLink, mutateRouteWaypoints } from "../api";
 import { generateCurvedTrail } from "./trails/trailGeometry";
 
 const CesiumRenderer = lazy(() => import("./renderers/CesiumRenderer"));
@@ -130,6 +132,51 @@ export function MapExperience({ caseId, config, selectedStop, onClose, entities 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isZenMode, setIsZenMode] = useState(false);
   const [isMobileControlsOpen, setIsMobileControlsOpen] = useState(false);
+  const [isFallbackStreetOpen, setIsFallbackStreetOpen] = useState(false);
+  const [mapChromeStyle, setMapChromeStyle] = useState<"classic" | "hallstatt">(() => {
+    try {
+      return window.localStorage.getItem("safari_map_chrome_style") === "hallstatt"
+        ? "hallstatt"
+        : "classic";
+    } catch {
+      return "classic";
+    }
+  });
+
+  const toggleMapChrome = useCallback(() => {
+    setMapChromeStyle((prev) => {
+      const next = prev === "classic" ? "hallstatt" : "classic";
+      try {
+        window.localStorage.setItem("safari_map_chrome_style", next);
+        window.dispatchEvent(new CustomEvent("safari-map-chrome-change", { detail: next }));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    const syncChrome = (event: Event) => {
+      const detail = (event as CustomEvent<"classic" | "hallstatt">).detail;
+      if (detail === "classic" || detail === "hallstatt") {
+        setMapChromeStyle(detail);
+        return;
+      }
+      try {
+        const stored = window.localStorage.getItem("safari_map_chrome_style");
+        if (stored === "classic" || stored === "hallstatt") setMapChromeStyle(stored);
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener("safari-map-chrome-change", syncChrome);
+    window.addEventListener("storage", syncChrome);
+    return () => {
+      window.removeEventListener("safari-map-chrome-change", syncChrome);
+      window.removeEventListener("storage", syncChrome);
+    };
+  }, []);
 
   // In-map live trail & beat editing state (Airbnb DLS)
   const [isEditMode, setIsEditMode] = useState(false);
@@ -374,7 +421,9 @@ export function MapExperience({ caseId, config, selectedStop, onClose, entities 
     }
   }, [isFullscreen]);
 
-  // Dynamic trail segments: during live editing, recompute instantly from modified stops
+  // Dynamic trail segments: during live editing, recompute instantly from modified stops.
+  // When raw segments are empty (e.g., PRE_DEPARTURE or before GPS breadcrumbs),
+  // synthesize a smooth planned corridor from located itinerary/story stops so the 3D trail always renders.
   const dynamicTrailSegments = useMemo(() => {
     if (customTrailCoords && customTrailCoords.length >= 2) {
       return [
@@ -396,19 +445,20 @@ export function MapExperience({ caseId, config, selectedStop, onClose, entities 
         },
       ];
     }
-    if (!isEditMode) return trailSegments;
+    if (!isEditMode && trailSegments.length > 0) return trailSegments;
     const located = localStoryItems.filter((s) => s.location != null);
     if (located.length < 2) return trailSegments;
     const rawCoords = located.map((s) => [s.location!.lng, s.location!.lat] as [number, number]);
     const spline = generateCurvedTrail(rawCoords, 10);
     if (spline.length < 2) return trailSegments;
+    const isSyntheticPlanned = !isEditMode && trailSegments.length === 0;
     return [
       {
-        id: "edited_trail_active",
-        kind: "recorded" as const,
-        estimated: false,
-        label: "Live Edited Route",
-        evidence: "gps" as const,
+        id: isSyntheticPlanned ? "planned_itinerary_corridor" : "edited_trail_active",
+        kind: isSyntheticPlanned ? ("planned" as const) : ("recorded" as const),
+        estimated: isSyntheticPlanned,
+        label: isSyntheticPlanned ? "Planned Safari Route" : "Live Edited Route",
+        evidence: isSyntheticPlanned ? ("itinerary" as const) : ("gps" as const),
         startedAt: null,
         endedAt: null,
         points: spline.map(([lng, lat]) => ({
@@ -470,7 +520,7 @@ export function MapExperience({ caseId, config, selectedStop, onClose, entities 
 
   return (
     <section
-      className={`map-experience${isFullscreen ? " is-fullscreen" : ""}${isZenMode ? " is-zen" : ""}`}
+      className={`map-experience map-chrome-${mapChromeStyle}${isFullscreen ? " is-fullscreen" : ""}${isZenMode ? " is-zen" : ""}`}
       aria-label="Immersive journey map"
       data-component-id="immersive-map"
     >
@@ -500,16 +550,13 @@ export function MapExperience({ caseId, config, selectedStop, onClose, entities 
               })()}
               onChange={(e) => {
                 const targetCase = e.target.value;
-                const tokens: Record<string, string> = {
-                  "a69ca2b5583943ad8591446b23c439bf": "6bce66a92a85eb25e767a2627e5fe131",
-                  "case_tz_migration_2026": "7d8f303869a52bdb10c2147e1ad0902c",
-                  "case_jinja_nile_rafting_extreme": "jinja_rafting_token_2026",
-                  "case_rwenzori_margherita_summit": "rwenzori_summit_token_2026",
-                  "case_rwenzori_clara_botanical": "rwenzori_clara_token_2026",
-                  "case_studio_ea6f090d": "mount_elgon_sipi_token_2026",
-                };
-                const t = tokens[targetCase] || "";
-                window.location.search = `?case_id=${targetCase}&t=${t}`;
+                void getShowcaseClientLink(targetCase)
+                  .then((res) => {
+                    window.location.search = `?case_id=${encodeURIComponent(res.case_id)}&t=${encodeURIComponent(res.token)}`;
+                  })
+                  .catch(() => {
+                    window.location.search = `?case_id=${encodeURIComponent(targetCase)}`;
+                  });
               }}
             >
               <option value="a69ca2b5583943ad8591446b23c439bf">Uganda Gorilla &amp; Savannah (7 Days)</option>
@@ -535,6 +582,15 @@ export function MapExperience({ caseId, config, selectedStop, onClose, entities 
               <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
             </svg>
             {isEditMode ? "Exit Edit" : "Edit Trail & Beats"}
+          </button>
+          <button
+            type="button"
+            className={`map-header-btn ${mapChromeStyle === "hallstatt" ? "active" : ""}`}
+            onClick={toggleMapChrome}
+            data-component-id="btn-toggle-map-chrome-3d"
+            title="Switch between Classic and Hallstatt minimalist map chrome"
+          >
+            {mapChromeStyle === "hallstatt" ? "Style: Hallstatt" : "Style: Classic"}
           </button>
           <button
             type="button"
@@ -734,6 +790,58 @@ export function MapExperience({ caseId, config, selectedStop, onClose, entities 
               {renderer}
             </Suspense>
           </MapErrorBoundary>
+        ) : null}
+        {renderer && !failure && definition?.renderer !== "cesium" && !isZenMode ? (
+          <>
+            <ContactsDrawer
+              entities={visibleEntities}
+              centerPosition={
+                camera
+                  ? { latitude: camera.latitude, longitude: camera.longitude }
+                  : selectedStop?.location
+                    ? { latitude: selectedStop.location.lat, longitude: selectedStop.location.lng }
+                    : null
+              }
+              activeCockpitEntityId={null}
+              onSelectCockpit={(ent) =>
+                setCamera({
+                  longitude: ent.position.longitude,
+                  latitude: ent.position.latitude,
+                  height: 450,
+                  heading: ent.headingDeg ?? 0,
+                  pitch: -35,
+                })
+              }
+              onFlyTo={(ent) =>
+                setCamera({
+                  longitude: ent.position.longitude,
+                  latitude: ent.position.latitude,
+                  height: 1500,
+                  heading: ent.headingDeg ?? 0,
+                  pitch: -55,
+                })
+              }
+              onLogEncounter={onLogEncounter}
+            />
+            <button
+              type="button"
+              className="hud-action-pill map-fallback-street-btn"
+              onClick={() => setIsFallbackStreetOpen((prev) => !prev)}
+            >
+              {isFallbackStreetOpen ? "Hide Scenic Trail" : "Scenic Trail & 3D Lodge"}
+            </button>
+            <StreetLevelPanel
+              currentLat={camera?.latitude ?? selectedStop?.location?.lat ?? -1.033}
+              currentLng={camera?.longitude ?? selectedStop?.location?.lng ?? 29.68}
+              isOpen={isFallbackStreetOpen}
+              onClose={() => setIsFallbackStreetOpen(false)}
+              onJumpCockpitAtLocation={(lat, lng, heading) =>
+                setCamera({ longitude: lng, latitude: lat, height: 450, heading, pitch: -25 })
+              }
+              caseId={caseId}
+              activeBeatTitle={selectedStop?.title ?? null}
+            />
+          </>
         ) : null}
       </div>
       {!isFullscreen && (

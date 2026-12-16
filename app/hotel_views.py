@@ -683,6 +683,13 @@ def render_hotel_ops_page(
           <span class="hidden sm:inline">Day Pass</span>
         </button>
 
+        <!-- Payments & Night-Audit Reconciliation Cockpit -->
+        <button type="button" id="opsPaymentsNavBtn" onclick="openPaymentsCockpitModal()" class="relative px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-bold rounded-full border border-emerald-200 bg-emerald-50/80 hover:bg-emerald-100 text-emerald-950 transition flex items-center space-x-1.5 shadow-xs shrink-0 cursor-pointer" title="Pending Bank/MoMo Proofs, Payment Links &amp; Cashier Reconciliation">
+          <i class="fa-solid fa-money-check-dollar text-emerald-700 text-xs shrink-0"></i>
+          <span class="hidden sm:inline">Payments</span>
+          <span id="opsPaymentsBadge" class="hidden min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500 text-white text-[10px] font-black inline-flex items-center justify-center leading-none">0</span>
+        </button>
+
         <!-- Proactive Staff Alerts Notification Bell -->
         <button type="button" id="opsNotifBellBtn" onclick="openOpsNotificationsModal()" class="relative px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-bold rounded-full border border-gray-200 bg-white hover:bg-rose-50 text-[#222222] transition flex items-center space-x-1.5 shadow-xs shrink-0 cursor-pointer" title="Inbound OTA Emails, Escalations, SLA &amp; Room Change Alerts">
           <i class="fa-solid fa-bell text-[#FF385C] text-xs shrink-0"></i>
@@ -4549,8 +4556,28 @@ def render_hotel_ops_page(
         <div id="dossierPersonalFolioView" class="space-y-2 text-xs">
           <div id="dossierPersonalFolioBanner" class="p-2.5 rounded-xl bg-rose-50/70 border border-rose-200 flex items-center justify-between text-[11px] text-rose-950">
             <span class="font-bold"><i class="fa-solid fa-user mr-1.5 text-[#FF385C]"></i><span id="dossierPersonalFolioBannerLabel">Direct Stay Account:</span></span>
-            <span class="font-mono font-bold text-rose-900">Guest Pays Direct</span>
+            <span id="dossierUnifiedPayStatusBadge" class="font-mono font-bold text-rose-900">Guest Pays Direct</span>
           </div>
+          <!-- Unified Financial Ledger Summary (never blank even with $0 extras) -->
+          <div id="dossierUnifiedLedgerBar" class="grid grid-cols-2 sm:grid-cols-4 gap-2 p-2.5 rounded-xl bg-white/80 border border-[#EBEBEB] text-[11px]">
+            <div>
+              <span class="text-[9px] font-bold uppercase text-[#717171] block">Stay &amp; Extras</span>
+              <strong id="dossierLedgerGrandTotal" class="font-mono text-[#222222]">$0.00</strong>
+            </div>
+            <div>
+              <span class="text-[9px] font-bold uppercase text-[#717171] block">Paid to Date</span>
+              <strong id="dossierLedgerPaidTotal" class="font-mono text-emerald-700">$0.00</strong>
+            </div>
+            <div>
+              <span class="text-[9px] font-bold uppercase text-[#717171] block">Pending Proof</span>
+              <strong id="dossierLedgerPendingProof" class="font-mono text-amber-700">$0.00</strong>
+            </div>
+            <div>
+              <span class="text-[9px] font-bold uppercase text-[#717171] block">Net Due</span>
+              <strong id="dossierLedgerBalanceDue" class="font-mono text-[#E00B41]">$0.00</strong>
+            </div>
+          </div>
+          <div id="dossierPaymentTransactionsList" class="space-y-1 text-[11px]"></div>
           <div id="dossierPersonalChargesList" class="space-y-1.5">
             <!-- Dynamic personal charges -->
           </div>
@@ -4558,11 +4585,15 @@ def render_hotel_ops_page(
             <span id="dossierPersonalBalanceLabel">Stay Balance Due:</span>
             <span id="dossierPersonalBalanceText" class="font-mono text-[#E00B41]">$0.00 (0 UGX)</span>
           </div>
-          <!-- 1-Click Pay Buttons -->
-          <div class="flex items-center space-x-2 pt-1">
-            <button onclick="openMomoPayModal()" class="flex-1 py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs flex items-center justify-center space-x-1.5 shadow-2xs transition cursor-pointer">
+          <!-- 1-Click Pay & Link Buttons -->
+          <div class="flex flex-wrap items-center gap-2 pt-1">
+            <button onclick="openMomoPayModal()" class="flex-1 min-w-[140px] py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs flex items-center justify-center space-x-1.5 shadow-2xs transition cursor-pointer">
               <i class="fa-solid fa-mobile-screen"></i>
               <span id="dossierSettleBtnLabel">Settle Stay Balance</span>
+            </button>
+            <button type="button" onclick="openSendPaymentLinkModal()" class="py-2 px-3 rounded-xl bg-[#FF385C] hover:bg-[#E00B41] text-white font-bold text-xs flex items-center space-x-1.5 shadow-2xs transition cursor-pointer">
+              <i class="fa-solid fa-link"></i>
+              <span>Send Balance / Extra Link</span>
             </button>
             <button onclick="openPostChargeModal()" class="py-2 px-3 rounded-xl bg-white hover:bg-gray-50 border border-[#111111] font-bold text-xs text-[#222222] shadow-2xs transition cursor-pointer">
               <i class="fa-solid fa-plus text-xs mr-1 text-[#FF385C]"></i>+ Charge
@@ -4615,20 +4646,40 @@ def render_hotel_ops_page(
       </div>
 
       <div class="space-y-3.5 text-xs">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-[10px] font-bold uppercase tracking-wider text-[#717171] mb-1">Installment Kind</label>
+            <select id="payModalKindSelect" class="w-full bg-[#FAFAFA] border border-[#DDDDDD] rounded-xl px-3.5 py-2.5 text-xs text-[#222222] font-semibold focus:outline-none focus:border-[#222222]">
+              <option value="deposit">30% Booking Deposit</option>
+              <option value="balance">Remaining Stay Balance</option>
+              <option value="extra_settlement">Extra Charges Settlement</option>
+              <option value="refund">Refund / Credit Adjustment</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold uppercase tracking-wider text-[#717171] mb-1">Folio Target</label>
+            <select id="payModalFolioSelect" class="w-full bg-[#FAFAFA] border border-[#DDDDDD] rounded-xl px-3.5 py-2.5 text-xs text-[#222222] font-semibold focus:outline-none focus:border-[#222222]">
+              <option value="personal">Guest Folio (Personal)</option>
+              <option value="master">Corporate / Tour Master (Folio A)</option>
+            </select>
+          </div>
+        </div>
+
         <div>
-          <label class="block text-[10px] font-bold uppercase tracking-wider text-[#717171] mb-1">Deposit Amount Received (USD)</label>
+          <label class="block text-[10px] font-bold uppercase tracking-wider text-[#717171] mb-1">Amount Received / Adjusted (USD)</label>
           <input type="number" step="0.01" id="payModalAmountInput" class="w-full bg-[#FAFAFA] border border-[#DDDDDD] rounded-xl px-3.5 py-2.5 text-xs font-mono font-bold text-[#222222] focus:outline-none focus:border-[#222222]">
         </div>
 
         <div>
           <label class="block text-[10px] font-bold uppercase tracking-wider text-[#717171] mb-1">Payment Method Received</label>
           <select id="payModalMethodSelect" class="w-full bg-[#FAFAFA] border border-[#DDDDDD] rounded-xl px-3.5 py-2.5 text-xs text-[#222222] font-semibold focus:outline-none focus:border-[#222222]">
-            <option value="cash_front_desk">Cash at Front Desk (USD / UGX)</option>
+            <option value="bank_wire">Bank Wire / Direct EFT (Stanbic / ABSA)</option>
             <option value="mtn_momo">MTN Mobile Money (MoMo Merchant Code)</option>
             <option value="airtel_money">Airtel Money</option>
-            <option value="bank_wire">Bank Wire / Direct EFT (Stanbic / ABSA Bank)</option>
-            <option value="paypal">PayPal / Online Card Gateway</option>
-            <option value="pos_terminal">Credit Card POS Terminal (Front Desk)</option>
+            <option value="pos_absa">Credit Card POS Slip (ABSA Terminal)</option>
+            <option value="pos_equity">Credit Card POS Slip (Equity Terminal)</option>
+            <option value="cash_front_desk">Cash at Front Desk (USD / UGX)</option>
+            <option value="corporate_eft">Corporate Master EFT / Voucher</option>
           </select>
         </div>
 
@@ -4639,7 +4690,7 @@ def render_hotel_ops_page(
 
         <div>
           <label class="block text-[10px] font-bold uppercase tracking-wider text-[#717171] mb-1">Reason / Authorization Notes</label>
-          <input type="text" id="payModalNotesInput" placeholder="e.g. 30% cash deposit received upon arrival, room locked." class="w-full bg-[#FAFAFA] border border-[#DDDDDD] rounded-xl px-3.5 py-2.5 text-xs text-[#222222] focus:outline-none focus:border-[#222222]">
+          <input type="text" id="payModalNotesInput" placeholder="e.g. Verified bank wire receipt in Stanbic statement." class="w-full bg-[#FAFAFA] border border-[#DDDDDD] rounded-xl px-3.5 py-2.5 text-xs text-[#222222] focus:outline-none focus:border-[#222222]">
         </div>
 
         <div>
@@ -4648,6 +4699,7 @@ def render_hotel_ops_page(
             <option value="Mr. Kash (General Manager)">Mr. Kash (General Manager Override)</option>
             <option value="Joram Alvin Senyonga (Reservations Manager)">Joram Alvin Senyonga (Reservations Manager)</option>
             <option value="Alice Namubiru (Front Office)">Alice Namubiru (Front Office)</option>
+            <option value="Timothy Kato (Cashier)">Timothy Kato (Cashier)</option>
           </select>
         </div>
       </div>
@@ -4655,7 +4707,160 @@ def render_hotel_ops_page(
       <div class="pt-3 flex justify-end space-x-2 border-t border-[#EBEBEB]">
         <button onclick="closePaymentOverrideModal()" class="px-4 py-2 text-xs font-semibold rounded-xl border border-[#DDDDDD] hover:bg-[#F7F7F7] text-[#717171]">Cancel</button>
         <button onclick="submitPaymentOverride()" class="px-4 py-2 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm flex items-center">
-          <i class="fa-solid fa-check mr-1.5"></i>Confirm Override &amp; Lock Stay
+          <i class="fa-solid fa-check mr-1.5"></i>Confirm &amp; Post to Ledger
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Payments & Night-Audit Reconciliation Cockpit -->
+  <div id="opsPaymentsCockpitModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-3 sm:p-4">
+    <div class="bg-white rounded-3xl max-w-5xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-[#EBEBEB] overflow-hidden">
+      <div class="p-5 border-b border-[#EBEBEB] flex flex-wrap justify-between items-center gap-3 bg-gradient-to-r from-emerald-50/70 via-white to-amber-50/50">
+        <div class="flex items-center space-x-3">
+          <div class="w-10 h-10 shrink-0 rounded-2xl bg-emerald-600 text-white flex items-center justify-center text-base shadow-sm">
+            <i class="fa-solid fa-money-check-dollar"></i>
+          </div>
+          <div>
+            <h3 class="text-base font-extrabold text-[#222222]">Payments, Proofs &amp; Night-Audit Reconciliation</h3>
+            <p class="text-xs text-[#717171]">Verify guest Bank Wire / MoMo slips, generate hosted payment links, and reconcile daily collections.</p>
+          </div>
+        </div>
+        <div class="flex items-center space-x-2">
+          <button type="button" onclick="openSendPaymentLinkModal()" class="px-3.5 py-2 min-h-[40px] text-xs font-bold rounded-xl bg-[#FF385C] hover:bg-[#E00B41] text-white shadow-xs flex items-center space-x-1.5 cursor-pointer">
+            <i class="fa-solid fa-link"></i><span>Generate Payment Link</span>
+          </button>
+          <a id="opsExportReconCsvBtn" href="#" target="_blank" class="px-3 py-2 min-h-[40px] text-xs font-bold rounded-xl border border-[#DDDDDD] bg-white hover:bg-[#F7F7F7] text-[#222222] flex items-center space-x-1.5">
+            <i class="fa-solid fa-file-csv text-emerald-700"></i><span>Export CSV</span>
+          </a>
+          <button type="button" onclick="closePaymentsCockpitModal()" class="w-9 h-9 rounded-full hover:bg-gray-100 flex items-center justify-center text-[#717171] hover:text-[#222222] cursor-pointer">
+            <i class="fa-solid fa-xmark text-base"></i>
+          </button>
+        </div>
+      </div>
+
+      <div class="p-5 overflow-y-auto space-y-5 text-xs flex-1">
+        <!-- 4 KPI Cards -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div class="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-800 block">Collected Today</span>
+            <strong id="reconKpiCollectedToday" class="text-lg font-black text-emerald-950 font-mono">$0.00</strong>
+            <span id="reconKpiCollectedTodayUgx" class="text-[10px] font-mono text-emerald-800 block">0 UGX</span>
+          </div>
+          <div class="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-amber-800 block">Pending Transfer Proofs</span>
+            <strong id="reconKpiPendingProofs" class="text-lg font-black text-amber-950 font-mono">0 ($0.00)</strong>
+            <span class="text-[10px] text-amber-800 block">Awaiting bank/MoMo sign-off</span>
+          </div>
+          <div class="p-3.5 rounded-2xl bg-rose-50/70 border border-rose-200">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-rose-800 block">Open Guest Balances</span>
+            <strong id="reconKpiOpenGuestBal" class="text-lg font-black text-rose-950 font-mono">$0.00</strong>
+            <span class="text-[10px] text-rose-800 block">Direct stays remaining</span>
+          </div>
+          <div class="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-indigo-800 block">Corporate / Safari Master A/R</span>
+            <strong id="reconKpiMasterAr" class="text-lg font-black text-indigo-950 font-mono">$0.00</strong>
+            <span class="text-[10px] text-indigo-800 block">Folio A 30-day Net / Vouchers</span>
+          </div>
+        </div>
+
+        <!-- Pending Transfer Proofs Queue + Rail Summary (2-Col on Desktop) -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div class="lg:col-span-7 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h4 class="text-xs font-extrabold uppercase tracking-wider text-[#222222]"><i class="fa-solid fa-clock-rotate-left mr-1.5 text-amber-600"></i>Pending Transfer Proofs Queue</h4>
+              <span class="text-[10px] text-[#717171]">Verify in Bank / MoMo before approving</span>
+            </div>
+            <div id="opsPendingSubmissionsList" class="space-y-2">
+              <div class="p-4 rounded-2xl bg-[#FAFAFA] border border-[#EBEBEB] text-[#717171]">Loading pending transfer proofs...</div>
+            </div>
+          </div>
+
+          <div class="lg:col-span-5 space-y-2.5">
+            <h4 class="text-xs font-extrabold uppercase tracking-wider text-[#222222]"><i class="fa-solid fa-layer-group mr-1.5 text-emerald-600"></i>Collections by Payment Rail</h4>
+            <div id="opsReconciliationByRail" class="space-y-1.5">
+              <div class="p-4 rounded-2xl bg-[#FAFAFA] border border-[#EBEBEB] text-[#717171]">Loading rail totals...</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Recent Ledger Transactions -->
+        <div class="space-y-2">
+          <h4 class="text-xs font-extrabold uppercase tracking-wider text-[#222222]"><i class="fa-solid fa-list-check mr-1.5 text-indigo-600"></i>Confirmed Ledger Transactions</h4>
+          <div id="opsReconciliationTxList" class="overflow-x-auto rounded-2xl border border-[#EBEBEB] bg-white">
+            <div class="p-4 text-[#717171]">Loading transactions...</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Generate & Send Custom / Balance / Deposit Payment Link -->
+  <div id="sendPaymentLinkModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+    <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-[#EBEBEB] space-y-4">
+      <div class="flex justify-between items-center border-b border-[#EBEBEB] pb-3">
+        <div class="flex items-center space-x-2.5">
+          <div class="w-9 h-9 shrink-0 rounded-full bg-rose-50 text-[#FF385C] flex items-center justify-center text-sm">
+            <i class="fa-solid fa-link"></i>
+          </div>
+          <div>
+            <h3 class="text-sm font-bold text-[#222222]">Generate &amp; Send Payment Link</h3>
+            <p class="text-[11px] text-[#717171]">Create an exact link for Deposit, Remaining Balance, Extra Charges, or Custom USD</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeSendPaymentLinkModal()" class="text-[#717171] hover:text-[#222222]"><i class="fa-solid fa-xmark text-lg"></i></button>
+      </div>
+
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="block text-[10px] font-bold uppercase tracking-wider text-[#717171] mb-1">Booking / Stay Ref</label>
+          <input type="text" id="sendPayLinkStayRef" placeholder="e.g. KHT-8821" class="w-full bg-[#FAFAFA] border border-[#DDDDDD] rounded-xl px-3.5 py-2.5 text-xs font-mono font-bold text-[#222222]">
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-[10px] font-bold uppercase tracking-wider text-[#717171] mb-1">Payment Purpose</label>
+            <select id="sendPayLinkKind" class="w-full bg-[#FAFAFA] border border-[#DDDDDD] rounded-xl px-3 py-2.5 text-xs font-semibold text-[#222222]">
+              <option value="deposit">30% Deposit</option>
+              <option value="balance" selected>Remaining Stay Balance</option>
+              <option value="extra_settlement">Open Folio Extras</option>
+              <option value="custom">Custom Fee / Invoice</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold uppercase tracking-wider text-[#717171] mb-1">Amount Override (USD, optional)</label>
+            <input type="number" step="0.01" id="sendPayLinkAmount" placeholder="Auto from folio balance" class="w-full bg-[#FAFAFA] border border-[#DDDDDD] rounded-xl px-3 py-2.5 text-xs font-mono font-bold text-[#222222]">
+          </div>
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase tracking-wider text-[#717171] mb-1">Gateway Rail</label>
+          <select id="sendPayLinkGateway" class="w-full bg-[#FAFAFA] border border-[#DDDDDD] rounded-xl px-3 py-2.5 text-xs font-semibold text-[#222222]">
+            <option value="auto">Auto (Best Configured Gateway or Bank Instructions)</option>
+            <option value="stripe">Stripe Checkout (Cards / Apple Pay)</option>
+            <option value="flutterwave">Flutterwave East Africa (Cards / MoMo / Bank)</option>
+            <option value="pesapal">Pesapal Uganda v3</option>
+            <option value="stanbic_flexipay">Stanbic FlexiPay Uganda</option>
+            <option value="external_bank_link">External Bank / Hosted Payment URL</option>
+          </select>
+        </div>
+        <label class="flex items-center space-x-2 cursor-pointer pt-1">
+          <input type="checkbox" id="sendPayLinkEmailChk" checked class="rounded border-gray-300 text-[#FF385C]">
+          <span class="font-semibold text-[#222222]">Also email payment link directly to guest via Resend</span>
+        </label>
+
+        <div id="sendPayLinkResultBox" class="hidden p-3 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2">
+          <div class="text-[11px] font-bold text-emerald-900" id="sendPayLinkResultTitle">Link Ready</div>
+          <input type="text" id="sendPayLinkResultUrl" readonly class="w-full bg-white border border-emerald-200 rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-[#222222]">
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="copyGeneratedPaymentLink()" class="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] cursor-pointer">Copy Link</button>
+            <button type="button" onclick="copyGeneratedWhatsappMsg()" class="flex-1 py-2 px-3 rounded-xl bg-white border border-emerald-300 text-emerald-900 font-bold text-[11px] cursor-pointer">Copy WhatsApp Text</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="pt-3 flex justify-end space-x-2 border-t border-[#EBEBEB]">
+        <button type="button" onclick="closeSendPaymentLinkModal()" class="px-4 py-2 text-xs font-semibold rounded-xl border border-[#DDDDDD] hover:bg-[#F7F7F7] text-[#717171]">Close</button>
+        <button type="button" onclick="generateCustomHotelPaymentLink()" class="px-4 py-2 text-xs font-bold rounded-xl bg-[#FF385C] hover:bg-[#E00B41] text-white shadow-sm flex items-center cursor-pointer">
+          <i class="fa-solid fa-paper-plane mr-1.5"></i>Create Payment Link
         </button>
       </div>
     </div>
@@ -4864,43 +5069,45 @@ def render_hotel_ops_page(
           </div>
         </div>
 
-        <!-- Payment Gateways & External Providers -->
+        <!-- Payment Gateways & External Providers (All 5 Gateways + Bank Wire + Pay-on-Arrival Policy) -->
         <div class="pt-3 border-t border-[#EBEBEB] space-y-2.5">
-          <div class="flex items-center justify-between">
-            <span class="text-[10px] font-bold uppercase tracking-wider text-[#717171]"><i class="fa-solid fa-credit-card mr-1.5 text-slate-700"></i>Payment Gateways &amp; External Providers</span>
-            <span class="text-[10px] text-blue-700 font-semibold">Hosted Links &amp; Merchant Codes</span>
+          <div class="flex items-center justify-between flex-wrap gap-1">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-[#717171]"><i class="fa-solid fa-credit-card mr-1.5 text-slate-700"></i>Payment Gateways, Bank Wire &amp; Policies</span>
+            <span class="text-[10px] text-blue-700 font-semibold">5 Gateways + Out-of-Band Verification</span>
           </div>
 
-          <div class="grid grid-cols-2 gap-3">
+          <div id="propModalGatewayBadgesRow" class="flex flex-wrap gap-1.5 text-[10px]"></div>
+
+          <label class="p-2.5 rounded-2xl border border-[#EBEBEB] bg-[#FAFAFA] flex items-center justify-between gap-3 cursor-pointer">
             <div>
-              <label class="block text-[10px] font-bold uppercase tracking-wider text-[#717171] mb-1">Payment Gateway Vendor</label>
-              <select id="propModalGatewayVendorInput" class="w-full bg-[#FAFAFA] border border-[#DDDDDD] rounded-xl px-3 py-2 text-xs font-semibold text-[#222222] focus:outline-none focus:border-[#222222]">
-                <option value="Pesapal Uganda">Pesapal Uganda (Visa, MC, MoMo, Airtel)</option>
-                <option value="DPO Pay">DPO Pay (Direct Pay Online)</option>
-                <option value="Flutterwave">Flutterwave East Africa</option>
-                <option value="Stripe">Stripe Payments</option>
-                <option value="Stanbic FlexiPay">Stanbic FlexiPay Uganda</option>
-                <option value="Custom External Link">Custom Hosted Payment Link</option>
-              </select>
+              <span class="font-bold text-xs text-[#222222] block">Allow Pay on Arrival Room Holds ($0 Upfront)</span>
+              <span class="text-[10px] text-[#717171]">Off by default: when enabled, guests may hold rooms for reception settlement without pre-paying deposit or submitting bank proof.</span>
             </div>
-            <div>
-              <label class="block text-[10px] font-bold uppercase tracking-wider text-[#717171] mb-1">Merchant / Store Account ID</label>
-              <input type="text" id="propModalMerchantIdInput" placeholder="{default_pg_merchant}" class="w-full bg-[#FAFAFA] border border-[#DDDDDD] rounded-xl px-3 py-2 text-xs font-mono font-bold text-[#222222] focus:outline-none focus:border-[#222222]">
+            <input type="checkbox" id="propModalAllowPayOnArrivalInput" class="w-4 h-4 rounded border-gray-300 text-[#FF385C]">
+          </label>
+
+          <!-- 1. Stripe Checkout -->
+          <div class="p-3 bg-indigo-50/40 rounded-2xl border border-indigo-200/70 space-y-2">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-indigo-950 flex items-center justify-between">
+              <span><i class="fa-brands fa-stripe-s mr-1 text-indigo-600"></i>Stripe Checkout (International Visa / MC / Apple Pay)</span>
+            </div>
+            <div class="grid grid-cols-3 gap-2">
+              <div>
+                <label class="block text-[9px] font-bold uppercase tracking-wider text-[#717171] mb-0.5">Publishable Key</label>
+                <input type="text" id="propModalStripePubKeyInput" placeholder="pk_live_..." class="w-full bg-white border border-[#DDDDDD] rounded-lg px-2.5 py-1.5 text-xs font-mono text-[#222222]">
+              </div>
+              <div>
+                <label class="block text-[9px] font-bold uppercase tracking-wider text-[#717171] mb-0.5">Secret Key</label>
+                <input type="password" id="propModalStripeSecretKeyInput" placeholder="sk_live_..." class="w-full bg-white border border-[#DDDDDD] rounded-lg px-2.5 py-1.5 text-xs font-mono text-[#222222]">
+              </div>
+              <div>
+                <label class="block text-[9px] font-bold uppercase tracking-wider text-[#717171] mb-0.5">Webhook Secret</label>
+                <input type="password" id="propModalStripeWebhookSecretInput" placeholder="whsec_..." class="w-full bg-white border border-[#DDDDDD] rounded-lg px-2.5 py-1.5 text-xs font-mono text-[#222222]">
+              </div>
             </div>
           </div>
 
-          <div>
-            <label class="block text-[10px] font-bold uppercase tracking-wider text-[#717171] mb-1">Hosted Payment Link / URL</label>
-            <input type="url" id="propModalGatewayLinkInput" placeholder="{default_pg_link}" class="w-full bg-[#FAFAFA] border border-[#DDDDDD] rounded-xl px-3 py-2 text-xs font-mono text-[#222222] focus:outline-none focus:border-[#222222]">
-            <p class="text-[10px] text-[#717171] mt-0.5">Shared with guests on WhatsApp or email to complete checkout securely without card friction.</p>
-          </div>
-
-          <div>
-            <label class="block text-[10px] font-bold uppercase tracking-wider text-[#717171] mb-1">Payment Gateway API Key / Secret (Optional)</label>
-            <input type="password" id="propModalGatewayApiKeyInput" placeholder="live_pk_... or sec_key_..." class="w-full bg-[#FAFAFA] border border-[#DDDDDD] rounded-xl px-3 py-2 text-xs font-mono text-[#222222] focus:outline-none focus:border-[#222222]">
-          </div>
-
-          <!-- Flutterwave East Africa Integration -->
+          <!-- 2. Flutterwave East Africa Integration -->
           <div class="p-3 bg-amber-50/40 rounded-2xl border border-amber-200/70 space-y-2">
             <div class="flex items-center justify-between">
               <span class="text-[10px] font-bold uppercase tracking-wider text-amber-950 flex items-center">
@@ -4911,33 +5118,82 @@ def render_hotel_ops_page(
             <div class="grid grid-cols-2 gap-2">
               <div>
                 <label class="block text-[9px] font-bold uppercase tracking-wider text-[#717171] mb-0.5">Flutterwave Public Key</label>
-                <input type="text" id="propModalFlwPublicKeyInput" placeholder="FLWPUBK_TEST-..." class="w-full bg-white border border-[#DDDDDD] rounded-lg px-2.5 py-1.5 text-xs font-mono text-[#222222] focus:outline-none focus:border-[#222222]">
+                <input type="text" id="propModalFlwPublicKeyInput" placeholder="FLWPUBK-..." class="w-full bg-white border border-[#DDDDDD] rounded-lg px-2.5 py-1.5 text-xs font-mono text-[#222222] focus:outline-none focus:border-[#222222]">
               </div>
               <div>
                 <label class="block text-[9px] font-bold uppercase tracking-wider text-[#717171] mb-0.5">Flutterwave Merchant ID</label>
                 <input type="text" id="propModalFlwMerchantIdInput" placeholder="{default_flw_merchant}" class="w-full bg-white border border-[#DDDDDD] rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-[#222222] focus:outline-none focus:border-[#222222]">
               </div>
             </div>
-            <div class="grid grid-cols-2 gap-2">
+            <div class="grid grid-cols-3 gap-2">
               <div>
-                <label class="block text-[9px] font-bold uppercase tracking-wider text-[#717171] mb-0.5">Flutterwave Secret Key</label>
-                <input type="password" id="propModalFlwSecretKeyInput" placeholder="FLWSECK_TEST-..." class="w-full bg-white border border-[#DDDDDD] rounded-lg px-2.5 py-1.5 text-xs font-mono text-[#222222] focus:outline-none focus:border-[#222222]">
+                <label class="block text-[9px] font-bold uppercase tracking-wider text-[#717171] mb-0.5">Secret Key</label>
+                <input type="password" id="propModalFlwSecretKeyInput" placeholder="FLWSECK-..." class="w-full bg-white border border-[#DDDDDD] rounded-lg px-2.5 py-1.5 text-xs font-mono text-[#222222]">
               </div>
               <div>
-                <label class="block text-[9px] font-bold uppercase tracking-wider text-[#717171] mb-0.5">Flutterwave Encryption Key</label>
-                <input type="password" id="propModalFlwEncryptionKeyInput" placeholder="FLWSECK_..." class="w-full bg-white border border-[#DDDDDD] rounded-lg px-2.5 py-1.5 text-xs font-mono text-[#222222] focus:outline-none focus:border-[#222222]">
+                <label class="block text-[9px] font-bold uppercase tracking-wider text-[#717171] mb-0.5">Encryption Key</label>
+                <input type="password" id="propModalFlwEncryptionKeyInput" placeholder="FLWSECK_..." class="w-full bg-white border border-[#DDDDDD] rounded-lg px-2.5 py-1.5 text-xs font-mono text-[#222222]">
               </div>
+              <div>
+                <label class="block text-[9px] font-bold uppercase tracking-wider text-[#717171] mb-0.5">Webhook Hash</label>
+                <input type="password" id="propModalFlwWebhookHashInput" placeholder="verif-hash" class="w-full bg-white border border-[#DDDDDD] rounded-lg px-2.5 py-1.5 text-xs font-mono text-[#222222]">
+              </div>
+            </div>
+          </div>
+
+          <!-- 3. Pesapal v3 & 4. Stanbic FlexiPay -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div class="p-3 bg-sky-50/40 rounded-2xl border border-sky-200/70 space-y-2">
+              <div class="text-[10px] font-bold uppercase tracking-wider text-sky-950">Pesapal Uganda v3</div>
+              <input type="text" id="propModalPesapalKeyInput" placeholder="Consumer Key" class="w-full bg-white border border-[#DDDDDD] rounded-lg px-2.5 py-1.5 text-xs font-mono text-[#222222]">
+              <input type="password" id="propModalPesapalSecretInput" placeholder="Consumer Secret" class="w-full bg-white border border-[#DDDDDD] rounded-lg px-2.5 py-1.5 text-xs font-mono text-[#222222]">
+              <input type="text" id="propModalPesapalIpnInput" placeholder="IPN Notification ID (optional)" class="w-full bg-white border border-[#DDDDDD] rounded-lg px-2.5 py-1.5 text-xs font-mono text-[#222222]">
+            </div>
+            <div class="p-3 bg-emerald-50/40 rounded-2xl border border-emerald-200/70 space-y-2">
+              <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-950">Stanbic FlexiPay Uganda</div>
+              <input type="text" id="propModalFlexipayCodeInput" placeholder="FlexiPay Merchant Code" class="w-full bg-white border border-[#DDDDDD] rounded-lg px-2.5 py-1.5 text-xs font-mono text-[#222222]">
+              <input type="text" id="propModalFlexipayClientIdInput" placeholder="FlexiPay Client ID" class="w-full bg-white border border-[#DDDDDD] rounded-lg px-2.5 py-1.5 text-xs font-mono text-[#222222]">
+              <input type="password" id="propModalFlexipayClientSecretInput" placeholder="FlexiPay Client Secret" class="w-full bg-white border border-[#DDDDDD] rounded-lg px-2.5 py-1.5 text-xs font-mono text-[#222222]">
+            </div>
+          </div>
+
+          <!-- 5. External Bank Link / Preferred Gateway Vendor -->
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[10px] font-bold uppercase tracking-wider text-[#717171] mb-1">Default Hosted Gateway Preference</label>
+              <select id="propModalGatewayVendorInput" class="w-full bg-[#FAFAFA] border border-[#DDDDDD] rounded-xl px-3 py-2 text-xs font-semibold text-[#222222] focus:outline-none focus:border-[#222222]">
+                <option value="Stripe">Stripe Checkout</option>
+                <option value="Flutterwave">Flutterwave East Africa</option>
+                <option value="Pesapal Uganda">Pesapal Uganda (Visa, MC, MoMo, Airtel)</option>
+                <option value="Stanbic FlexiPay">Stanbic FlexiPay Uganda</option>
+                <option value="Custom External Link">External Bank / Hosted Payment URL</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold uppercase tracking-wider text-[#717171] mb-1">External Merchant / Store ID</label>
+              <input type="text" id="propModalMerchantIdInput" placeholder="{default_pg_merchant}" class="w-full bg-[#FAFAFA] border border-[#DDDDDD] rounded-xl px-3 py-2 text-xs font-mono font-bold text-[#222222] focus:outline-none focus:border-[#222222]">
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[10px] font-bold uppercase tracking-wider text-[#717171] mb-1">External Bank / Hosted Payment URL</label>
+              <input type="url" id="propModalGatewayLinkInput" placeholder="https://pay.yourbank.com/hotel" class="w-full bg-[#FAFAFA] border border-[#DDDDDD] rounded-xl px-3 py-2 text-xs font-mono text-[#222222] focus:outline-none focus:border-[#222222]">
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold uppercase tracking-wider text-[#717171] mb-1">External Gateway API Key (Optional)</label>
+              <input type="password" id="propModalGatewayApiKeyInput" placeholder="live_pk_... or sec_key_..." class="w-full bg-[#FAFAFA] border border-[#DDDDDD] rounded-xl px-3 py-2 text-xs font-mono text-[#222222] focus:outline-none focus:border-[#222222]">
             </div>
           </div>
 
           <div class="grid grid-cols-3 gap-2.5">
             <div>
               <label class="block text-[10px] font-bold uppercase tracking-wider text-[#717171] mb-1">MTN MoMo Code</label>
-              <input type="text" id="propModalMomoCodeInput" placeholder="182940" class="w-full bg-[#FAFAFA] border border-[#DDDDDD] rounded-xl px-3 py-2 text-xs font-mono font-bold text-[#222222] focus:outline-none focus:border-[#222222]">
+              <input type="text" id="propModalMomoCodeInput" placeholder="619420" class="w-full bg-[#FAFAFA] border border-[#DDDDDD] rounded-xl px-3 py-2 text-xs font-mono font-bold text-[#222222] focus:outline-none focus:border-[#222222]">
             </div>
             <div>
               <label class="block text-[10px] font-bold uppercase tracking-wider text-[#717171] mb-1">Airtel Money Code</label>
-              <input type="text" id="propModalAirtelCodeInput" placeholder="948192" class="w-full bg-[#FAFAFA] border border-[#DDDDDD] rounded-xl px-3 py-2 text-xs font-mono font-bold text-[#222222] focus:outline-none focus:border-[#222222]">
+              <input type="text" id="propModalAirtelCodeInput" placeholder="KHOTELS" class="w-full bg-[#FAFAFA] border border-[#DDDDDD] rounded-xl px-3 py-2 text-xs font-mono font-bold text-[#222222] focus:outline-none focus:border-[#222222]">
             </div>
             <div>
               <label class="block text-[10px] font-bold uppercase tracking-wider text-[#717171] mb-1">Daily USD Rate (UGX)</label>
@@ -6210,14 +6466,52 @@ Special request: Late night airport shuttle pickup from Entebbe Airport</textare
           if (waEl) waEl.value = eff.whatsapp_number || '';
           document.getElementById('propModalSage2KeyInput').value = eff.sage2_api_key_masked || '';
           document.getElementById('propModalJevKeyInput').value = eff.jev_api_key_masked || '';
+          const payArrivalEl = document.getElementById('propModalAllowPayOnArrivalInput');
+          if (payArrivalEl) payArrivalEl.checked = Boolean(eff.allow_pay_on_arrival);
           document.getElementById('propModalGatewayVendorInput').value = eff.payment_gateway_vendor || 'Pesapal Uganda';
           document.getElementById('propModalMerchantIdInput').value = eff.payment_gateway_merchant_id || '';
           document.getElementById('propModalGatewayLinkInput').value = eff.payment_gateway_link || '';
           document.getElementById('propModalGatewayApiKeyInput').value = eff.payment_gateway_api_key_masked || '';
+          const sPubEl = document.getElementById('propModalStripePubKeyInput');
+          if (sPubEl) sPubEl.value = eff.stripe_publishable_key || '';
+          const sSecEl = document.getElementById('propModalStripeSecretKeyInput');
+          if (sSecEl) sSecEl.value = eff.stripe_secret_key_masked || '';
+          const sWhEl = document.getElementById('propModalStripeWebhookSecretInput');
+          if (sWhEl) sWhEl.value = eff.stripe_webhook_secret_masked || '';
           document.getElementById('propModalFlwPublicKeyInput').value = eff.flutterwave_public_key || '';
           document.getElementById('propModalFlwMerchantIdInput').value = eff.flutterwave_merchant_id || '';
           document.getElementById('propModalFlwSecretKeyInput').value = eff.flutterwave_secret_key_masked || '';
           document.getElementById('propModalFlwEncryptionKeyInput').value = eff.flutterwave_encryption_key_masked || '';
+          const flwWhEl = document.getElementById('propModalFlwWebhookHashInput');
+          if (flwWhEl) flwWhEl.value = eff.flutterwave_webhook_hash_masked || '';
+          const pKeyEl = document.getElementById('propModalPesapalKeyInput');
+          if (pKeyEl) pKeyEl.value = eff.pesapal_consumer_key || '';
+          const pSecEl = document.getElementById('propModalPesapalSecretInput');
+          if (pSecEl) pSecEl.value = eff.pesapal_consumer_secret_masked || '';
+          const pIpnEl = document.getElementById('propModalPesapalIpnInput');
+          if (pIpnEl) pIpnEl.value = eff.pesapal_ipn_id || '';
+          const fxCodeEl = document.getElementById('propModalFlexipayCodeInput');
+          if (fxCodeEl) fxCodeEl.value = eff.flexipay_merchant_code || '';
+          const fxIdEl = document.getElementById('propModalFlexipayClientIdInput');
+          if (fxIdEl) fxIdEl.value = eff.flexipay_client_id || '';
+          const fxSecEl = document.getElementById('propModalFlexipayClientSecretInput');
+          if (fxSecEl) fxSecEl.value = eff.flexipay_client_secret_masked || '';
+          const badgesRow = document.getElementById('propModalGatewayBadgesRow');
+          if (badgesRow) {{
+            const gwObj = eff.payment_capabilities?.gateways || {{}};
+            const gwList = Array.isArray(gwObj)
+              ? gwObj
+              : Object.entries(gwObj).map(([k, v]) => ({{ id: k, ...(v || {{}}) }}));
+            badgesRow.innerHTML = gwList.map((g) => {{
+              const ok = Boolean(g.configured);
+              const cls = ok
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                : 'bg-slate-50 text-slate-600 border-slate-200';
+              const icon = ok ? 'fa-circle-check text-emerald-600' : 'fa-circle-pause text-slate-400';
+              const statusTxt = ok ? 'Configured' : 'Awaiting keys';
+              return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-semibold ${{cls}}"><i class="fa-solid ${{icon}}"></i> ${{escapeHtml(g.label || g.id)}} (${{statusTxt}})</span>`;
+            }}).join('');
+          }}
           document.getElementById('propModalMomoCodeInput').value = eff.momo_merchant_code || '';
           document.getElementById('propModalAirtelCodeInput').value = eff.airtel_merchant_code || '';
           if (eff.momo_merchant_code) window._activePropertyMomoCode = eff.momo_merchant_code;
@@ -6345,14 +6639,25 @@ Special request: Late night airport shuttle pickup from Entebbe Airport</textare
 
           const sKey = (document.getElementById('propModalSage2KeyInput').value || '').trim();
           const jKey = (document.getElementById('propModalJevKeyInput').value || '').trim();
+          const allowPayOnArrival = Boolean(document.getElementById('propModalAllowPayOnArrivalInput')?.checked);
           const vendor = (document.getElementById('propModalGatewayVendorInput').value || '').trim();
           const merchantId = (document.getElementById('propModalMerchantIdInput').value || '').trim();
           const gatewayLink = (document.getElementById('propModalGatewayLinkInput').value || '').trim();
           const gatewayApiKey = (document.getElementById('propModalGatewayApiKeyInput').value || '').trim();
+          const stripePubKey = (document.getElementById('propModalStripePubKeyInput')?.value || '').trim();
+          const stripeSecKey = (document.getElementById('propModalStripeSecretKeyInput')?.value || '').trim();
+          const stripeWhSec = (document.getElementById('propModalStripeWebhookSecretInput')?.value || '').trim();
           const flwPubKey = (document.getElementById('propModalFlwPublicKeyInput').value || '').trim();
           const flwMerchantId = (document.getElementById('propModalFlwMerchantIdInput').value || '').trim();
           const flwSecKey = (document.getElementById('propModalFlwSecretKeyInput').value || '').trim();
           const flwEncKey = (document.getElementById('propModalFlwEncryptionKeyInput').value || '').trim();
+          const flwWhHash = (document.getElementById('propModalFlwWebhookHashInput')?.value || '').trim();
+          const pesapalKey = (document.getElementById('propModalPesapalKeyInput')?.value || '').trim();
+          const pesapalSec = (document.getElementById('propModalPesapalSecretInput')?.value || '').trim();
+          const pesapalIpn = (document.getElementById('propModalPesapalIpnInput')?.value || '').trim();
+          const flexipayCode = (document.getElementById('propModalFlexipayCodeInput')?.value || '').trim();
+          const flexipayClientId = (document.getElementById('propModalFlexipayClientIdInput')?.value || '').trim();
+          const flexipayClientSec = (document.getElementById('propModalFlexipayClientSecretInput')?.value || '').trim();
           const momoCode = (document.getElementById('propModalMomoCodeInput').value || '').trim();
           const airtelCode = (document.getElementById('propModalAirtelCodeInput').value || '').trim();
           const usdRate = parseFloat(document.getElementById('propModalUsdRateInput').value || '3750');
@@ -6371,7 +6676,9 @@ Special request: Late night airport shuttle pickup from Entebbe Airport</textare
           const gmEmail = (document.getElementById('propModalGmEmailInput')?.value || '').trim();
           const whatsappNum = (document.getElementById('propModalWhatsappInput')?.value || '').trim();
 
-          const keyPayload = {{}};
+          const keyPayload = {{
+            allow_pay_on_arrival: allowPayOnArrival,
+          }};
           if (fromEmail) keyPayload.from_email = fromEmail;
           if (gmEmail) keyPayload.gm_escalation_email = gmEmail;
           if (whatsappNum) keyPayload.whatsapp_number = whatsappNum;
@@ -6381,10 +6688,20 @@ Special request: Late night airport shuttle pickup from Entebbe Airport</textare
           if (merchantId) keyPayload.payment_gateway_merchant_id = merchantId;
           if (gatewayLink) keyPayload.payment_gateway_link = gatewayLink;
           if (gatewayApiKey && !gatewayApiKey.includes('••••')) keyPayload.payment_gateway_api_key = gatewayApiKey;
+          if (stripePubKey) keyPayload.stripe_publishable_key = stripePubKey;
+          if (stripeSecKey && !stripeSecKey.includes('••••')) keyPayload.stripe_secret_key = stripeSecKey;
+          if (stripeWhSec && !stripeWhSec.includes('••••')) keyPayload.stripe_webhook_secret = stripeWhSec;
           if (flwPubKey) keyPayload.flutterwave_public_key = flwPubKey;
           if (flwMerchantId) keyPayload.flutterwave_merchant_id = flwMerchantId;
           if (flwSecKey && !flwSecKey.includes('••••')) keyPayload.flutterwave_secret_key = flwSecKey;
           if (flwEncKey && !flwEncKey.includes('••••')) keyPayload.flutterwave_encryption_key = flwEncKey;
+          if (flwWhHash && !flwWhHash.includes('••••')) keyPayload.flutterwave_webhook_hash = flwWhHash;
+          if (pesapalKey) keyPayload.pesapal_consumer_key = pesapalKey;
+          if (pesapalSec && !pesapalSec.includes('••••')) keyPayload.pesapal_consumer_secret = pesapalSec;
+          if (pesapalIpn) keyPayload.pesapal_ipn_id = pesapalIpn;
+          if (flexipayCode) keyPayload.flexipay_merchant_code = flexipayCode;
+          if (flexipayClientId) keyPayload.flexipay_client_id = flexipayClientId;
+          if (flexipayClientSec && !flexipayClientSec.includes('••••')) keyPayload.flexipay_client_secret = flexipayClientSec;
           if (momoCode) keyPayload.momo_merchant_code = momoCode;
           if (airtelCode) keyPayload.airtel_merchant_code = airtelCode;
           if (usdRate > 0) keyPayload.usd_to_ugx_rate = usdRate;
@@ -6929,7 +7246,8 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
         loadHousekeepingTurnaround(),
         loadShiftHandoverBadge(),
         checkPendingPeerHandover(),
-        loadOpsNotifications(false)
+        loadOpsNotifications(false),
+        typeof loadPaymentsCockpitBadge === 'function' ? loadPaymentsCockpitBadge() : Promise.resolve()
       ]);
       showToast('All real database records synced!');
     }}
@@ -7374,7 +7692,58 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
         document.getElementById('dossierPersonalFolioTotalBadge').textContent = `$${{personalTotal.toFixed(0)}}`;
 
         document.getElementById('dossierMasterTotalText').textContent = `$${{masterTotal.toLocaleString('en-US', {{minimumFractionDigits: 2}})}} (${{(data.master_folio.total_ugx || 0).toLocaleString()}} UGX)`;
-        document.getElementById('dossierPersonalBalanceText').textContent = `$${{personalBal.toLocaleString('en-US', {{minimumFractionDigits: 2}})}} (${{(data.personal_folio.balance_due_ugx || 0).toLocaleString()}} UGX)`;
+        document.getElementById('dossierPersonalBalanceText').textContent = `$${{(data.balance_due_usd != null ? data.balance_due_usd : personalBal).toLocaleString('en-US', {{minimumFractionDigits: 2}})}} (${{(data.balance_due_ugx != null ? data.balance_due_ugx : (data.personal_folio.balance_due_ugx || 0)).toLocaleString()}} UGX)`;
+
+        const grandEl = document.getElementById('dossierLedgerGrandTotal');
+        const paidEl = document.getElementById('dossierLedgerPaidTotal');
+        const pendEl = document.getElementById('dossierLedgerPendingProof');
+        const dueEl = document.getElementById('dossierLedgerBalanceDue');
+        const payStatusEl = document.getElementById('dossierUnifiedPayStatusBadge');
+        const txListEl = document.getElementById('dossierPaymentTransactionsList');
+
+        const grandUsd = Number(data.grand_total_usd ?? personalTotal ?? 0);
+        const paidUsd = Number(data.paid_total_usd ?? 0);
+        const pendUsd = Number(data.pending_verification_usd ?? 0);
+        const netDueUsd = Number(data.balance_due_usd ?? personalBal ?? 0);
+        if (grandEl) grandEl.textContent = `$${{grandUsd.toLocaleString('en-US', {{minimumFractionDigits: 2, maximumFractionDigits: 2}})}}`;
+        if (paidEl) paidEl.textContent = `$${{paidUsd.toLocaleString('en-US', {{minimumFractionDigits: 2, maximumFractionDigits: 2}})}}`;
+        if (pendEl) pendEl.textContent = `$${{pendUsd.toLocaleString('en-US', {{minimumFractionDigits: 2, maximumFractionDigits: 2}})}}`;
+        if (dueEl) dueEl.textContent = `$${{netDueUsd.toLocaleString('en-US', {{minimumFractionDigits: 2, maximumFractionDigits: 2}})}}`;
+        if (payStatusEl) {{
+          const stLabelMap = {{
+            paid_in_full: 'Paid in Full',
+            deposit_paid: 'Deposit Paid',
+            partially_paid: 'Partially Paid',
+            balance_due_extras: 'Extras Open',
+            payment_pending_verification: 'Proof Pending Review',
+            reserved_pay_on_arrival: 'Pay on Arrival Hold',
+            master_billed: 'Master Voucher / 30d Net',
+            unpaid: hasSponsor ? 'Master + Guest Extras' : 'Unpaid / Open Balance'
+          }};
+          payStatusEl.textContent = stLabelMap[data.payment_status] || (data.payment_status || 'Direct Stay');
+        }}
+        if (txListEl) {{
+          const txs = Array.isArray(data.transactions) ? data.transactions : [];
+          const pSubs = Array.isArray(data.pending_submissions) ? data.pending_submissions : [];
+          let txHtml = '';
+          if (pSubs.length) {{
+            txHtml += pSubs.map(ps => `
+              <div class="p-2 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-2 text-[10px]">
+                <span class="font-bold text-amber-900"><i class="fa-solid fa-hourglass-half mr-1"></i>Pending Review (${{escapeHtml(ps.method || 'transfer')}} &bull; ${{escapeHtml(ps.reference || '-')}})</span>
+                <span class="font-mono font-bold text-amber-900">$${{Number(ps.amount_usd || 0).toFixed(2)}}</span>
+              </div>
+            `).join('');
+          }}
+          if (txs.length) {{
+            txHtml += txs.map(t => `
+              <div class="p-2 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-center justify-between gap-2 text-[10px]">
+                <span class="font-semibold text-emerald-950 truncate"><i class="fa-solid fa-circle-check text-emerald-600 mr-1"></i>${{escapeHtml(t.payment_kind || 'payment')}} &bull; ${{escapeHtml(t.payment_method || '-')}} &bull; <span class="font-mono">${{escapeHtml(t.reference || t.id)}}</span></span>
+                <span class="font-mono font-bold text-emerald-900 shrink-0">$${{Number(t.amount_usd || 0).toFixed(2)}}</span>
+              </div>
+            `).join('');
+          }}
+          txListEl.innerHTML = txHtml;
+        }}
 
         // Adapt Ops Dossier card cleanly: hide corporate split plumbing on direct stays
         const folioTitle = document.getElementById('dossierFolioCardTitle');
@@ -9742,9 +10111,19 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
       if (!currentDossierData) return;
       const d = currentDossierData;
       document.getElementById('payModalGuestSubtitle').textContent = `${{d.guest_name}} (${{d.ref_code}}) — Total: $${{d.total_value_usd}}`;
-      document.getElementById('payModalAmountInput').value = d.deposit_amount_usd || 100;
+      const kindSel = document.getElementById('payModalKindSelect');
+      const folioSel = document.getElementById('payModalFolioSelect');
+      if (folioSel) folioSel.value = 'personal';
+      const fol = currentDossierFoliosCache || {{}};
+      if (kindSel && fol.balance_due_usd > 0 && fol.paid_total_usd > 0) {{
+        kindSel.value = 'balance';
+        document.getElementById('payModalAmountInput').value = Number(fol.balance_due_usd).toFixed(2);
+      }} else {{
+        if (kindSel) kindSel.value = 'deposit';
+        document.getElementById('payModalAmountInput').value = d.deposit_amount_usd || 100;
+      }}
       document.getElementById('payModalRefInput').value = `REC-${{Math.floor(100000 + Math.random() * 900000)}}`;
-      document.getElementById('payModalNotesInput').value = `Deposit received for ${{d.guest_name}}, room allotment locked.`;
+      document.getElementById('payModalNotesInput').value = `Payment received for ${{d.guest_name}}.`;
       document.getElementById('paymentOverrideModal').classList.remove('hidden');
     }}
 
@@ -9756,31 +10135,277 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
       if (!currentDossierData) return;
       const ref = currentDossierData.ref_code || currentDossierData.ref_or_id;
       const amount = parseFloat(document.getElementById('payModalAmountInput').value) || 0;
+      const paymentKind = document.getElementById('payModalKindSelect')?.value || 'deposit';
+      const folioTarget = document.getElementById('payModalFolioSelect')?.value || 'personal';
       const method = document.getElementById('payModalMethodSelect').value;
       const reference = document.getElementById('payModalRefInput').value;
       const notes = document.getElementById('payModalNotesInput').value;
       const authBy = document.getElementById('payModalAuthorizerSelect').value;
 
       try {{
-        const res = await fetch(`/api/stays/${{ref}}/record-payment`, {{
+        const res = await fetch(`/api/stays/${{encodeURIComponent(ref)}}/record-payment`, {{
           method: 'POST',
           headers: {{ 'Content-Type': 'application/json' }},
           body: JSON.stringify({{
             amount_paid_usd: amount,
+            payment_kind: paymentKind,
+            folio_target: folioTarget,
             payment_method: method,
             reference: reference,
             notes: notes,
             authorized_by: authBy,
           }})
         }});
-        if (!res.ok) throw new Error('Payment override failed');
+        if (!res.ok) {{
+          const errData = await res.json().catch(() => ({{}}));
+          throw new Error(errData.detail || 'Payment override failed');
+        }}
         const data = await res.json();
         closePaymentOverrideModal();
-        showToast(data.message || `Deposit of $${{amount}} confirmed! Allotment locked.`);
+        showToast(data.message || `Payment of $${{amount}} posted to ledger!`);
         await openDossier(ref);
+        await loadApprovals();
+        if (typeof loadPaymentsCockpitBadge === 'function') await loadPaymentsCockpitBadge();
+        const cockpit = document.getElementById('opsPaymentsCockpitModal');
+        if (cockpit && !cockpit.classList.contains('hidden')) await loadPaymentsCockpitData();
+      }} catch (err) {{
+        showToast(err.message, false);
+      }}
+    }}
+
+    let _lastGeneratedPaymentLink = '';
+    let _lastGeneratedWhatsappText = '';
+
+    async function loadPaymentsCockpitBadge() {{
+      try {{
+        const res = await fetch(`/api/properties/${{encodeURIComponent(PROP_ID)}}/payment-submissions?status=pending_review`);
+        if (!res.ok) return;
+        const data = await res.json();
+        const cnt = Number(data.count || (data.submissions || []).length || 0);
+        const badge = document.getElementById('opsPaymentsBadge');
+        if (badge) {{
+          badge.textContent = String(cnt);
+          badge.classList.toggle('hidden', cnt === 0);
+        }}
+      }} catch (e) {{}}
+    }}
+
+    async function openPaymentsCockpitModal() {{
+      const modal = document.getElementById('opsPaymentsCockpitModal');
+      if (modal) modal.classList.remove('hidden');
+      await loadPaymentsCockpitData();
+    }}
+
+    function closePaymentsCockpitModal() {{
+      const modal = document.getElementById('opsPaymentsCockpitModal');
+      if (modal) modal.classList.add('hidden');
+    }}
+
+    async function loadPaymentsCockpitData() {{
+      try {{
+        const csvBtn = document.getElementById('opsExportReconCsvBtn');
+        if (csvBtn) csvBtn.href = `/api/properties/${{encodeURIComponent(PROP_ID)}}/reconciliation?format=csv`;
+
+        const [subRes, reconRes] = await Promise.all([
+          fetch(`/api/properties/${{encodeURIComponent(PROP_ID)}}/payment-submissions?status=pending_review`),
+          fetch(`/api/properties/${{encodeURIComponent(PROP_ID)}}/reconciliation`)
+        ]);
+
+        if (subRes.ok) {{
+          const subData = await subRes.json();
+          const subs = subData.submissions || [];
+          const badge = document.getElementById('opsPaymentsBadge');
+          if (badge) {{
+            badge.textContent = String(subs.length);
+            badge.classList.toggle('hidden', subs.length === 0);
+          }}
+          const listEl = document.getElementById('opsPendingSubmissionsList');
+          if (listEl) {{
+            listEl.innerHTML = subs.length ? subs.map(s => `
+              <div class="p-3.5 rounded-2xl bg-amber-50/60 border border-amber-200 space-y-2">
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <div class="font-extrabold text-[#222222]">${{escapeHtml(s.guest_name || s.stay_ref)}} <span class="font-mono text-[10px] text-[#717171]">(${{escapeHtml(s.stay_ref)}})</span></div>
+                    <div class="text-[11px] text-amber-900 font-semibold">${{escapeHtml(s.method)}} &bull; ${{escapeHtml(s.payment_kind)}} &bull; Ref: <span class="font-mono">${{escapeHtml(s.reference || 'N/A')}}</span></div>
+                    ${{s.phone_number ? `<div class="text-[10px] text-[#717171]">Phone: ${{escapeHtml(s.phone_number)}}</div>` : ''}}
+                    ${{s.notes ? `<div class="text-[10px] text-[#717171] italic">${{escapeHtml(s.notes)}}</div>` : ''}}
+                  </div>
+                  <div class="text-right shrink-0">
+                    <div class="text-sm font-black font-mono text-[#222222]">$${{Number(s.amount_usd || 0).toFixed(2)}}</div>
+                    <div class="text-[10px] font-mono text-[#717171]">${{Number(s.amount_ugx || 0).toLocaleString()}} UGX</div>
+                  </div>
+                </div>
+                <div class="flex items-center justify-end gap-2 pt-1 border-t border-amber-200/70">
+                  <button type="button" onclick="reviewPaymentSubmission('${{s.id}}', 'reject')" class="px-3 py-1.5 rounded-xl border border-rose-300 bg-white hover:bg-rose-50 text-rose-700 font-bold text-[11px] cursor-pointer">Reject</button>
+                  <button type="button" onclick="reviewPaymentSubmission('${{s.id}}', 'approve')" class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] shadow-xs cursor-pointer"><i class="fa-solid fa-check mr-1"></i>Verify &amp; Post to Ledger</button>
+                </div>
+              </div>
+            `).join('') : '<div class="p-4 rounded-2xl bg-[#FAFAFA] border border-[#EBEBEB] text-[#717171] text-center">No pending bank or MoMo proofs awaiting review.</div>';
+          }}
+        }}
+
+        if (reconRes.ok) {{
+          const recon = await reconRes.json();
+          const kpis = recon.kpis || {{}};
+          const kpiToday = document.getElementById('reconKpiCollectedToday');
+          const kpiTodayUgx = document.getElementById('reconKpiCollectedTodayUgx');
+          const kpiPend = document.getElementById('reconKpiPendingProofs');
+          const kpiBal = document.getElementById('reconKpiOpenGuestBal');
+          const kpiAr = document.getElementById('reconKpiMasterAr');
+          if (kpiToday) kpiToday.textContent = `$${{Number(kpis.collected_today_usd || 0).toLocaleString('en-US', {{minimumFractionDigits: 2}})}}`;
+          if (kpiTodayUgx) kpiTodayUgx.textContent = `${{Number(kpis.collected_today_ugx || 0).toLocaleString()}} UGX`;
+          if (kpiPend) kpiPend.textContent = `${{kpis.pending_proofs_count || 0}} ($${{Number(kpis.pending_proofs_usd || 0).toFixed(2)}})`;
+          if (kpiBal) kpiBal.textContent = `$${{Number(kpis.open_guest_balances_usd || 0).toLocaleString('en-US', {{minimumFractionDigits: 2}})}}`;
+          if (kpiAr) kpiAr.textContent = `$${{Number(kpis.master_ar_usd || 0).toLocaleString('en-US', {{minimumFractionDigits: 2}})}}`;
+
+          const railEl = document.getElementById('opsReconciliationByRail');
+          if (railEl) {{
+            const rails = recon.by_rail || [];
+            railEl.innerHTML = rails.length ? rails.map(r => `
+              <div class="p-2.5 rounded-xl bg-[#FAFAFA] border border-[#EBEBEB] flex items-center justify-between">
+                <span class="font-bold text-[#222222] uppercase text-[10px]">${{escapeHtml(r.method)}} (${{r.count}})</span>
+                <span class="font-mono font-bold text-emerald-700">$${{Number(r.total_usd || 0).toFixed(2)}}</span>
+              </div>
+            `).join('') : '<div class="p-4 rounded-2xl bg-[#FAFAFA] border border-[#EBEBEB] text-[#717171]">No confirmed transactions logged yet.</div>';
+          }}
+
+          const txEl = document.getElementById('opsReconciliationTxList');
+          if (txEl) {{
+            const txs = recon.transactions || [];
+            txEl.innerHTML = txs.length ? `
+              <table class="w-full text-left border-collapse text-[11px]">
+                <thead class="bg-[#FAFAFA] border-b border-[#EBEBEB] text-[10px] uppercase text-[#717171]">
+                  <tr><th class="p-2.5">Stay</th><th class="p-2.5">Kind</th><th class="p-2.5">Rail</th><th class="p-2.5">Reference</th><th class="p-2.5 text-right">Amount</th><th class="p-2.5">By</th></tr>
+                </thead>
+                <tbody class="divide-y divide-[#EBEBEB]">
+                  ${{txs.slice(0, 40).map(t => `
+                    <tr>
+                      <td class="p-2.5 font-mono font-bold text-[#222222]">${{escapeHtml(t.stay_ref)}}</td>
+                      <td class="p-2.5 uppercase text-[10px]">${{escapeHtml(t.payment_kind)}}</td>
+                      <td class="p-2.5 uppercase text-[10px]">${{escapeHtml(t.payment_method)}}</td>
+                      <td class="p-2.5 font-mono text-[10px] text-[#717171]">${{escapeHtml(t.reference || t.id)}}</td>
+                      <td class="p-2.5 font-mono font-bold text-right text-emerald-700">$${{Number(t.amount_usd || 0).toFixed(2)}}</td>
+                      <td class="p-2.5 text-[10px] text-[#717171]">${{escapeHtml(t.authorized_by || '-')}}</td>
+                    </tr>
+                  `).join('')}}
+                </tbody>
+              </table>
+            ` : '<div class="p-4 text-[#717171]">No confirmed ledger transactions recorded yet.</div>';
+          }}
+        }}
+      }} catch (err) {{
+        console.error('loadPaymentsCockpitData error:', err);
+      }}
+    }}
+
+    async function reviewPaymentSubmission(subId, action) {{
+      const isApprove = action === 'approve';
+      const defaultNotes = isApprove ? 'Verified in bank/MoMo statement.' : 'Transfer not yet matched in statement.';
+      const notes = window.prompt(isApprove ? 'Verification notes / bank reference check:' : 'Reason for rejecting transfer proof:', defaultNotes);
+      if (notes === null) return;
+      const cashierPin = window.prompt('Cashier / Operator PIN (required if CASHIER_PIN is set; leave blank in local dev):', '') || '';
+
+      try {{
+        const res = await fetch(`/api/properties/${{encodeURIComponent(PROP_ID)}}/payment-submissions/${{encodeURIComponent(subId)}}/${{action}}`, {{
+          method: 'POST',
+          headers: {{ 'Content-Type': 'application/json' }},
+          body: JSON.stringify({{
+            reviewed_by: getActiveOperatorLabel(),
+            review_notes: notes,
+            cashier_pin: cashierPin || undefined,
+          }})
+        }});
+        if (!res.ok) {{
+          const err = await res.json().catch(() => ({{}}));
+          throw new Error(err.detail || `Failed to ${{action}} payment submission`);
+        }}
+        showToast(isApprove ? 'Payment proof verified and posted to folio!' : 'Payment proof rejected.');
+        await loadPaymentsCockpitData();
+        if (currentDossierData && (currentDossierData.ref_code || currentDossierData.ref_or_id)) {{
+          await openDossier(currentDossierData.ref_code || currentDossierData.ref_or_id);
+        }}
         await loadApprovals();
       }} catch (err) {{
         showToast(err.message, false);
+      }}
+    }}
+
+    function openSendPaymentLinkModal(presetRef, presetKind) {{
+      const refVal = presetRef || (currentDossierData && (currentDossierData.ref_code || currentDossierData.ref_or_id)) || '';
+      const refInput = document.getElementById('sendPayLinkStayRef');
+      const kindSelect = document.getElementById('sendPayLinkKind');
+      const amtInput = document.getElementById('sendPayLinkAmount');
+      const resBox = document.getElementById('sendPayLinkResultBox');
+      if (refInput) refInput.value = refVal;
+      if (kindSelect && presetKind) kindSelect.value = presetKind;
+      if (amtInput) amtInput.value = '';
+      if (resBox) resBox.classList.add('hidden');
+      document.getElementById('sendPaymentLinkModal')?.classList.remove('hidden');
+    }}
+
+    function closeSendPaymentLinkModal() {{
+      document.getElementById('sendPaymentLinkModal')?.classList.add('hidden');
+    }}
+
+    async function generateCustomHotelPaymentLink() {{
+      const stayRef = (document.getElementById('sendPayLinkStayRef')?.value || '').trim();
+      if (!stayRef) {{
+        showToast('Enter a Booking / Stay Ref first.', false);
+        return;
+      }}
+      const paymentKind = document.getElementById('sendPayLinkKind')?.value || 'balance';
+      const amtRaw = (document.getElementById('sendPayLinkAmount')?.value || '').trim();
+      const amountUsd = amtRaw ? parseFloat(amtRaw) : undefined;
+      const gateway = document.getElementById('sendPayLinkGateway')?.value || 'auto';
+      const sendEmail = Boolean(document.getElementById('sendPayLinkEmailChk')?.checked);
+
+      try {{
+        const res = await fetch(`/api/properties/${{encodeURIComponent(PROP_ID)}}/stays/${{encodeURIComponent(stayRef)}}/payment-links`, {{
+          method: 'POST',
+          headers: {{ 'Content-Type': 'application/json' }},
+          body: JSON.stringify({{
+            payment_kind: paymentKind,
+            amount_usd: amountUsd,
+            gateway: gateway,
+            send_email: sendEmail,
+            created_by: getActiveOperatorLabel(),
+          }})
+        }});
+        const data = await res.json().catch(() => ({{}}));
+        if (!res.ok) throw new Error(data.detail || 'Could not generate payment link');
+
+        const urlVal = data.checkout_url || `${{window.location.origin}}/hotel/${{PROP_ID}}/checkout?ref=${{encodeURIComponent(stayRef)}}&kind=${{encodeURIComponent(paymentKind)}}&amount=${{data.amount_usd}}`;
+        _lastGeneratedPaymentLink = urlVal;
+        _lastGeneratedWhatsappText = data.whatsapp_message || `Payment request (${{data.payment_kind}}) for stay ${{stayRef}}: $${{Number(data.amount_usd || 0).toFixed(2)}} USD — ${{urlVal}}`;
+        const titleEl = document.getElementById('sendPayLinkResultTitle');
+        const urlEl = document.getElementById('sendPayLinkResultUrl');
+        const boxEl = document.getElementById('sendPayLinkResultBox');
+        if (titleEl) titleEl.textContent = `Ready ($${{Number(data.amount_usd || 0).toFixed(2)}} • ${{data.gateway_vendor || gateway}})`;
+        if (urlEl) urlEl.value = urlVal;
+        if (boxEl) boxEl.classList.remove('hidden');
+        showToast('Payment link generated!');
+      }} catch (err) {{
+        showToast(err.message, false);
+      }}
+    }}
+
+    async function copyGeneratedPaymentLink() {{
+      if (!_lastGeneratedPaymentLink) return;
+      try {{
+        await navigator.clipboard.writeText(_lastGeneratedPaymentLink);
+        showToast('Payment link copied!');
+      }} catch (e) {{
+        showToast('Select and copy the URL box above.', false);
+      }}
+    }}
+
+    async function copyGeneratedWhatsappMsg() {{
+      if (!_lastGeneratedWhatsappText) return;
+      try {{
+        await navigator.clipboard.writeText(_lastGeneratedWhatsappText);
+        showToast('WhatsApp message copied!');
+      }} catch (e) {{
+        showToast('Unable to copy WhatsApp text.', false);
       }}
     }}
 
@@ -13832,13 +14457,16 @@ def render_hotel_guest_page(property_id: str = "prop_khotels_entebbe") -> str:
             <i class="fa-solid fa-building-circle-check mr-1 text-indigo-600"></i>Direct Corporate Billing (Folio A)
           </div>
         </div>
-        <div id="guestPersonalBalanceBox" class="col-span-2 p-3 rounded-2xl bg-rose-50/70 border border-rose-200/80 space-y-1">
+        <div id="guestPersonalBalanceBox" class="col-span-2 p-3 rounded-2xl bg-rose-50/70 border border-rose-200/80 space-y-1.5">
           <div class="flex items-center justify-between gap-1">
             <span id="guestPersonalBalanceEyebrow" class="text-[9px] font-mono font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[#FF385C] text-white">STAY BALANCE</span>
             <span id="guestPersonalBalanceFolioTag" class="text-[10px] font-mono font-bold text-rose-800">Direct Folio</span>
           </div>
           <div id="guestPersonalBalanceDisplay" class="text-base font-extrabold text-rose-950 font-mono">$0.00</div>
           <div id="guestPersonalBalanceUgx" class="text-[10px] text-rose-800 font-mono font-medium">~0 UGX</div>
+          <div id="guestPaidSummaryLine" class="hidden text-[10px] font-semibold text-emerald-800 pt-0.5"></div>
+          <div id="guestPendingProofBanner" class="hidden p-2 rounded-xl bg-amber-50 border border-amber-200 text-[10px] font-bold text-amber-900"></div>
+          <div id="guestTxHistoryList" class="hidden space-y-1 pt-1 border-t border-rose-200/50 text-[10px]"></div>
         </div>
       </div>
 
@@ -14871,36 +15499,29 @@ def render_hotel_guest_page(property_id: str = "prop_khotels_entebbe") -> str:
           </div>
         </div>
 
-        <!-- Tab 1: Credit / Debit Card -->
+        <!-- Tab 1: Hosted Online Gateway Link (PCI-Safe Redirect — Zero Raw Card Inputs) -->
         <div id="folioPane-card" class="space-y-3 text-xs">
-          <div>
-            <label class="block text-[10px] font-bold uppercase tracking-wider text-[#717171] mb-1">Cardholder Name</label>
-            <input type="text" id="folioCardName" placeholder="Cardholder Full Name" class="w-full bg-[#FAFAFA] border border-[#DDDDDD] rounded-xl px-3.5 py-2 font-medium text-[#222222] text-xs">
-          </div>
-          <div>
-            <div class="flex justify-between items-center mb-1">
-              <label class="block text-[10px] font-bold uppercase tracking-wider text-[#717171]">Card Number</label>
+          <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-[#222222]"><i class="fa-solid fa-shield-halved text-emerald-600 mr-1.5"></i>Hosted Online Payment Gateway</span>
               <div class="flex items-center space-x-1.5 text-xs text-slate-500">
                 <i class="fa-brands fa-cc-visa text-sky-700"></i>
                 <i class="fa-brands fa-cc-mastercard text-rose-600"></i>
-                <i class="fa-brands fa-cc-amex text-blue-500"></i>
               </div>
             </div>
-            <input type="text" id="folioCardNumber" placeholder="4532 &bull;&bull;&bull;&bull; &bull;&bull;&bull;&bull; 8921" class="w-full bg-[#FAFAFA] border border-[#DDDDDD] rounded-xl px-3.5 py-2 font-mono text-[#222222] text-xs">
+            <p id="folioCardGatewayLabel" class="text-[11px] text-[#717171]">Select a configured online gateway to open an encrypted hosted checkout link.</p>
+            <select id="folioOnlineGatewaySelect" class="w-full bg-white border border-[#DDDDDD] rounded-xl px-3 py-2 text-xs font-semibold text-[#222222]">
+              <option value="auto">Auto (Best Configured Online Gateway)</option>
+              <option value="stripe">Stripe Checkout (Cards / Apple Pay)</option>
+              <option value="flutterwave">Flutterwave East Africa (Cards / MoMo / Bank)</option>
+              <option value="pesapal">Pesapal Uganda v3</option>
+              <option value="stanbic_flexipay">Stanbic FlexiPay Uganda</option>
+              <option value="external_bank_link">External Bank Payment URL</option>
+            </select>
           </div>
-          <div class="grid grid-cols-2 gap-2">
-            <div>
-              <label class="block text-[10px] font-bold uppercase tracking-wider text-[#717171] mb-1">Expiry Date</label>
-              <input type="text" id="folioCardExpiry" placeholder="MM/YY" class="w-full bg-[#FAFAFA] border border-[#DDDDDD] rounded-xl px-3.5 py-2 font-mono text-[#222222] text-xs">
-            </div>
-            <div>
-              <label class="block text-[10px] font-bold uppercase tracking-wider text-[#717171] mb-1">Security Code (CVV)</label>
-              <input type="password" id="folioCardCvv" placeholder="123" maxlength="4" class="w-full bg-[#FAFAFA] border border-[#DDDDDD] rounded-xl px-3.5 py-2 font-mono text-[#222222] text-xs">
-            </div>
-          </div>
-          <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-700 flex items-center space-x-2">
-            <i class="fa-solid fa-shield-halved text-emerald-600 shrink-0"></i>
-            <span id="folioCardGatewayLabel">Encrypted with 256-bit SSL via Secure Property Gateway &bull; Zero card surcharge</span>
+          <div id="folioNoOnlineGatewayHint" class="hidden p-3 rounded-2xl bg-amber-50 border border-amber-200 text-[11px] text-amber-950 space-y-1">
+            <div class="font-bold"><i class="fa-solid fa-circle-info mr-1"></i>Online Card Gateway Not Yet Linked by Property</div>
+            <p>Use the <strong>Bank Wire</strong> or <strong>MoMo</strong> tab to submit your transfer reference for fast verification, or pay at Reception.</p>
           </div>
         </div>
 
@@ -14923,6 +15544,10 @@ def render_hotel_guest_page(property_id: str = "prop_khotels_entebbe") -> str:
           <div>
             <label class="block text-[10px] font-bold uppercase tracking-wider text-[#717171] mb-1">Mobile Money Phone Number (Uganda)</label>
             <input type="tel" id="guestMomoPhoneInput" placeholder="0772 123 456 or 0750 987 654" value="" class="w-full bg-[#FAFAFA] border border-[#DDDDDD] rounded-xl px-3.5 py-2.5 font-mono font-semibold text-[#222222] focus:outline-none focus:border-[#222222]">
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold uppercase tracking-wider text-[#717171] mb-1">MoMo Transaction ID / Confirmation SMS (if already paid)</label>
+            <input type="text" id="guestMomoManualRefInput" placeholder="e.g. MOMO-TID-884210 (leave blank to trigger USSD prompt)" class="w-full bg-[#FAFAFA] border border-[#DDDDDD] rounded-xl px-3.5 py-2 font-mono text-xs text-[#222222] focus:outline-none focus:border-[#222222]">
           </div>
         </div>
 
@@ -15490,11 +16115,6 @@ def render_hotel_guest_page(property_id: str = "prop_khotels_entebbe") -> str:
       if (wireRef) {{
         wireRef.textContent = hasSponsor ? `${{refCode}} / Personal Extras` : `${{refCode}} / Stay Account`;
       }}
-      const cardNameInput = document.getElementById('folioCardName');
-      if (cardNameInput) {{
-        cardNameInput.placeholder = guestNm;
-        if (!cardNameInput.value && guestNm !== 'Cardholder Name') cardNameInput.value = guestNm;
-      }}
       const momoPhoneInput = document.getElementById('guestMomoPhoneInput');
       if (momoPhoneInput && !momoPhoneInput.value) {{
         const bookedPhone = (verifiedStay && verifiedStay.guest_phone) || (currentBooking && currentBooking.guest_phone) || '';
@@ -15502,10 +16122,26 @@ def render_hotel_guest_page(property_id: str = "prop_khotels_entebbe") -> str:
       }}
 
       const effSet = window._activePropertySettings || {{}};
+      const caps = window._currentGuestFolio?.payment_capabilities || effSet.payment_capabilities || {{}};
+      const noOnlineBox = document.getElementById('folioNoOnlineGatewayHint');
+      if (noOnlineBox) {{
+        noOnlineBox.classList.toggle('hidden', Boolean(caps.any_online_gateway));
+      }}
+      const gwSel = document.getElementById('folioOnlineGatewaySelect');
+      if (gwSel && caps.gateways) {{
+        Array.from(gwSel.options).forEach(opt => {{
+          if (opt.value === 'auto') return;
+          const info = caps.gateways[opt.value];
+          if (info) {{
+            opt.textContent = `${{info.label}}${{info.configured ? '' : ' (Awaiting hotel keys)'}}`;
+          }}
+        }});
+      }}
       const gwEl = document.getElementById('folioCardGatewayLabel');
       if (gwEl) {{
-        const gwName = effSet.payment_gateway_vendor || 'Authorized Card Gateway';
-        gwEl.innerHTML = `Encrypted with 256-bit SSL via ${{escapeHtml(gwName)}} &bull; Zero card surcharge`;
+        gwEl.textContent = caps.any_online_gateway
+          ? 'Encrypted hosted checkout link powered by property gateway credentials.'
+          : 'No online gateway keys are active yet. Use Bank Wire / MoMo proof submission or Reception Desk.';
       }}
       const wireBox = document.getElementById('folioWireDetailsBox');
       if (wireBox) {{
@@ -15594,6 +16230,7 @@ def render_hotel_guest_page(property_id: str = "prop_khotels_entebbe") -> str:
       const pendingCharges = (window._currentGuestFolio?.personal_folio?.charges || []).filter(
         c => c && (c.payment_status === 'pending' || c.payment_status === 'unpaid')
       );
+      const effectiveKind = pendingCharges.length > 0 ? 'extra_settlement' : (kind === 'stay_balance' ? 'balance' : 'balance');
 
       if (pendingCharges.length === 0 && usd <= 0) {{
         statusBox.className = 'p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 font-semibold';
@@ -15602,111 +16239,113 @@ def render_hotel_guest_page(property_id: str = "prop_khotels_entebbe") -> str:
         return;
       }}
 
+      if (!stayRef) {{
+        statusBox.className = 'p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800';
+        statusBox.textContent = 'No active stay reference found.';
+        statusBox.classList.remove('hidden');
+        return;
+      }}
+
       submitBtn.disabled = true;
-      submitBtn.innerHTML = '<i class="fa-solid fa-spinner animate-spin"></i> <span>Processing Settlement...</span>';
+      submitBtn.innerHTML = '<i class="fa-solid fa-spinner animate-spin"></i> <span>Submitting...</span>';
 
       try {{
-        let settleRef = 'SETTLE-' + Math.random().toString(36).substring(2, 8).toUpperCase();
-        let methodLabel = 'Credit/Debit Card (Pesapal 3D-Secure)';
-        let backendMethod = 'pos_terminal';
-
         if (currentFolioRail === 'card') {{
-          const cardNum = document.getElementById('folioCardNumber')?.value.trim();
-          if (!cardNum) {{
-            statusBox.className = 'p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800';
-            statusBox.textContent = 'Please enter your card number.';
-            statusBox.classList.remove('hidden');
-            submitBtn.disabled = false;
-            const lbl = usd > 0 ? `Pay $${{usd.toFixed(2)}} via Card` : 'Pay Balance via Card';
-            submitBtn.innerHTML = `<i class="fa-solid fa-lock"></i> <span id="folioSubmitBtnText">${{lbl}}</span>`;
-            return;
-          }}
-          methodLabel = 'Credit / Debit Card (Visa/Mastercard)';
-          backendMethod = 'pos_terminal';
-        }} else if (currentFolioRail === 'wire') {{
-          const wireRef = document.getElementById('folioWireRefInput')?.value.trim();
-          settleRef = wireRef || ('WIRE-' + Math.random().toString(36).substring(2, 8).toUpperCase());
-          methodLabel = 'Direct Bank Wire';
-          backendMethod = 'bank_wire';
-        }} else if (currentFolioRail === 'front_desk') {{
-          const timing = document.getElementById('folioDeskTimeSelect')?.value || 'checkout';
-          methodLabel = timing === 'now'
-            ? 'Front Desk (In-Room POS Terminal Request)'
-            : (timing === 'corporate' ? 'Billed to Sponsor Master Account' : 'Front Desk Reception Checkout');
-          backendMethod = 'cash_front_desk';
-        }}
-
-        if (pendingCharges.length > 0) {{
-          for (const ch of pendingCharges) {{
-            const sRes = await fetch(`/api/properties/${{PROP_ID}}/folios/charges/${{encodeURIComponent(ch.id)}}/settle`, {{
-              method: 'POST',
-              headers: {{ 'Content-Type': 'application/json' }},
-              body: JSON.stringify({{
-                payment_method: currentFolioRail,
-                payment_reference: settleRef,
-                cashier_staff_id: window._activeConciergeProfile?.human_staff_id || (PROP_ID === 'prop_khotels_entebbe' ? 'staff_alice_fo' : undefined)
-              }})
-            }});
-            if (!sRes.ok) {{
-              const errData = await sRes.json().catch(() => ({{}}));
-              throw new Error(errData.detail || 'Could not settle folio charge');
-            }}
-          }}
-        }} else if (kind === 'stay_balance' && usd > 0 && stayRef) {{
-          const recRes = await fetch(`/api/stays/${{encodeURIComponent(stayRef)}}/record-payment`, {{
+          const selectedGw = document.getElementById('folioOnlineGatewaySelect')?.value || 'auto';
+          const linkRes = await fetch(`/api/properties/${{encodeURIComponent(PROP_ID)}}/stays/${{encodeURIComponent(stayRef)}}/payment-links`, {{
             method: 'POST',
             headers: {{ 'Content-Type': 'application/json' }},
             body: JSON.stringify({{
-              amount_paid_usd: usd,
-              payment_method: backendMethod,
-              reference: settleRef,
-              authorized_by: 'Guest Portal Balance Settlement',
-              notes: `Guest Portal remaining stay balance settlement (${{methodLabel}})`,
-              property_id: PROP_ID,
+              payment_kind: effectiveKind,
+              amount_usd: usd,
+              gateway: selectedGw,
+              send_email: false,
+              created_by: 'Guest Portal',
             }})
           }});
-          const recData = await recRes.json().catch(() => ({{}}));
-          if (!recRes.ok) {{
-            throw new Error(recData.detail || 'Could not record stay balance settlement');
+          const linkData = await linkRes.json().catch(() => ({{}}));
+          if (!linkRes.ok) throw new Error(linkData.detail || 'Could not initiate online payment link');
+
+          if (linkData.gateway_configured && linkData.checkout_url && /^https?:\/\//i.test(linkData.checkout_url)) {{
+            statusBox.className = 'p-3 rounded-xl bg-sky-50 border border-sky-200 text-xs text-sky-950 font-semibold space-y-1.5';
+            statusBox.innerHTML = `
+              <div><i class="fa-solid fa-arrow-up-right-from-square mr-1.5"></i>Hosted Checkout Ready (${{escapeHtml(linkData.gateway_vendor)}})</div>
+              <p class="font-normal text-[11px]">Amount: $${{Number(linkData.amount_usd || usd).toFixed(2)}} USD. Opening secure payment page...</p>
+              <a href="${{escapeHtml(linkData.checkout_url)}}" target="_blank" class="inline-block px-3 py-1.5 rounded-lg bg-sky-700 text-white font-bold text-[11px]">Open Secure Checkout</a>
+            `;
+            statusBox.classList.remove('hidden');
+            window.open(linkData.checkout_url, '_blank', 'noopener');
+          }} else {{
+            statusBox.className = 'p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-1';
+            statusBox.innerHTML = `
+              <div class="font-bold"><i class="fa-solid fa-circle-info mr-1.5"></i>Online Card Gateway Awaiting Property Credentials</div>
+              <p class="text-[11px]">Please use the <strong>Wire</strong> or <strong>MoMo</strong> tab to submit your transfer reference for fast verification, or pay at Reception.</p>
+            `;
+            statusBox.classList.remove('hidden');
           }}
-        }}
+        }} else if (currentFolioRail === 'wire') {{
+          const wireRef = document.getElementById('folioWireRefInput')?.value.trim();
+          if (!wireRef) {{
+            throw new Error('Please enter your Bank Wire / EFT transaction reference number before submitting.');
+          }}
+          const subRes = await fetch(`/api/properties/${{encodeURIComponent(PROP_ID)}}/stays/${{encodeURIComponent(stayRef)}}/payment-submission`, {{
+            method: 'POST',
+            headers: {{ 'Content-Type': 'application/json' }},
+            body: JSON.stringify({{
+              payment_kind: effectiveKind,
+              method: 'bank_wire',
+              amount_usd: usd,
+              reference: wireRef,
+              notes: 'Submitted by guest via In-House Portal Bank Wire rail.',
+            }})
+          }});
+          const subData = await subRes.json().catch(() => ({{}}));
+          if (!subRes.ok) throw new Error(subData.detail || 'Could not submit bank wire reference');
 
-        statusBox.className = 'p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 font-bold space-y-1';
-        statusBox.innerHTML = `
-          <div class="flex items-center space-x-1.5 text-emerald-800">
-            <i class="fa-solid fa-circle-check"></i>
-            <span>Payment Succeeded! Ref: ${{escapeHtml(settleRef)}}</span>
-          </div>
-          <div class="text-[11px] font-normal text-emerald-700">
-            Payment method: ${{escapeHtml(methodLabel)}}. Amount: $${{usd.toFixed(2)}} USD.
-          </div>
-        `;
-        statusBox.classList.remove('hidden');
+          statusBox.className = 'p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-1';
+          statusBox.innerHTML = `
+            <div class="font-bold"><i class="fa-solid fa-hourglass-half mr-1.5 text-amber-700"></i>Transfer Proof Submitted — Awaiting Verification</div>
+            <div class="text-[11px]">Ref: <span class="font-mono font-bold">${{escapeHtml(wireRef)}}</span> ($${{usd.toFixed(2)}}). Reception Accounts will verify and mark your folio settled shortly.</div>
+          `;
+          statusBox.classList.remove('hidden');
+          await loadGuestFolioData(stayRef);
+        }} else if (currentFolioRail === 'front_desk') {{
+          const timing = document.getElementById('folioDeskTimeSelect')?.value || 'checkout';
+          const timingLabel = timing === 'now'
+            ? 'Front Desk (In-Room POS Terminal Request)'
+            : (timing === 'corporate' ? 'Sponsor Master Account Review' : 'Front Desk Reception Checkout');
+          const subRes = await fetch(`/api/properties/${{encodeURIComponent(PROP_ID)}}/stays/${{encodeURIComponent(stayRef)}}/payment-submission`, {{
+            method: 'POST',
+            headers: {{ 'Content-Type': 'application/json' }},
+            body: JSON.stringify({{
+              payment_kind: effectiveKind,
+              method: 'cash_promise',
+              amount_usd: usd,
+              reference: 'DESK-' + timing.toUpperCase(),
+              notes: `Guest requested ${{timingLabel}} settlement.`,
+            }})
+          }});
+          const subData = await subRes.json().catch(() => ({{}}));
+          if (!subRes.ok) throw new Error(subData.detail || 'Could not log Front Desk settlement request');
 
-        if (stayRef) {{
-          const stRes = await fetch(`/api/stays/${{encodeURIComponent(stayRef)}}?property_id=${{encodeURIComponent(PROP_ID)}}`);
-          if (stRes.ok) currentBooking = await stRes.json();
+          statusBox.className = 'p-3 rounded-xl bg-purple-50 border border-purple-200 text-xs text-purple-950 space-y-1';
+          statusBox.innerHTML = `
+            <div class="font-bold"><i class="fa-solid fa-bell-concierge mr-1.5 text-purple-700"></i>Reception Notified (${{escapeHtml(timingLabel)}})</div>
+            <div class="text-[11px]">Front Desk will settle $${{usd.toFixed(2)}} USD with you and post the confirmed receipt to your folio.</div>
+          `;
+          statusBox.classList.remove('hidden');
           await loadGuestFolioData(stayRef);
         }}
-
-        showGuestActionSuccessBanner(
-          'Payment Confirmed & Settled',
-          `Settled $${{usd.toFixed(2)}} USD via ${{methodLabel}} (Ref: ${{settleRef}}).`
-        );
-
-        setTimeout(() => {{
-          closeGuestMomoModal();
-        }}, 1600);
       }} catch (err) {{
         statusBox.className = 'p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800';
-        statusBox.textContent = err.message || 'Settlement failed. Please try again.';
+        statusBox.textContent = err.message || 'Payment submission failed. Please try again.';
         statusBox.classList.remove('hidden');
       }} finally {{
         submitBtn.disabled = false;
         const {{ usd: postUsd }} = getLiveModalBalance();
         const btnTxt = currentFolioRail === 'card'
-          ? (postUsd > 0 ? `Pay $${{postUsd.toFixed(2)}} via Card` : 'No Card Balance Due ($0.00)')
-          : (currentFolioRail === 'wire' ? 'Confirm Bank Wire Transfer' : 'Confirm Front Desk Settlement');
+          ? (postUsd > 0 ? `Open Online Payment ($${{postUsd.toFixed(2)}})` : 'No Online Balance Due ($0.00)')
+          : (currentFolioRail === 'wire' ? 'Submit Bank Wire Reference' : 'Notify Front Desk Settlement');
         submitBtn.innerHTML = `<i class="fa-solid fa-lock"></i> <span id="folioSubmitBtnText">${{btnTxt}}</span>`;
       }}
     }}
@@ -15767,11 +16406,11 @@ def render_hotel_guest_page(property_id: str = "prop_khotels_entebbe") -> str:
           }}
 
           const rate = Number(data.exchange_rate || 3750);
-          const pBal = Number(data.personal_folio?.balance_due_usd ?? 0.0);
+          const pBal = Number(data.balance_due_usd ?? data.personal_folio?.balance_due_usd ?? 0.0);
           const stayRem = (pBal <= 0 && billingMode === 'direct') ? getRemainingDirectStayBalance(currentBooking) : 0;
           const effectiveDispBal = pBal > 0 ? pBal : stayRem;
           const effectiveDispUgx = pBal > 0
-            ? Number(data.personal_folio?.balance_due_ugx ?? Math.round(pBal * rate))
+            ? Number(data.balance_due_ugx ?? data.personal_folio?.balance_due_ugx ?? Math.round(pBal * rate))
             : Math.round(stayRem * rate);
           const disp = document.getElementById('guestPersonalBalanceDisplay');
           const ugxDisp = document.getElementById('guestPersonalBalanceUgx');
@@ -15779,6 +16418,42 @@ def render_hotel_guest_page(property_id: str = "prop_khotels_entebbe") -> str:
           if (disp) disp.textContent = `$${{effectiveDispBal.toFixed(2)}}`;
           if (ugxDisp) ugxDisp.textContent = `~${{effectiveDispUgx.toLocaleString()}} UGX`;
           if (modalDisp) modalDisp.textContent = `$${{effectiveDispBal.toFixed(2)}} (${{effectiveDispUgx.toLocaleString()}} UGX)`;
+
+          const paidLine = document.getElementById('guestPaidSummaryLine');
+          const pendBanner = document.getElementById('guestPendingProofBanner');
+          const txHist = document.getElementById('guestTxHistoryList');
+          const paidUsd = Number(data.paid_total_usd || 0);
+          const pendUsd = Number(data.pending_verification_usd || 0);
+          if (paidLine) {{
+            if (paidUsd > 0) {{
+              paidLine.textContent = `Paid & confirmed to date: $${{paidUsd.toFixed(2)}} USD`;
+              paidLine.classList.remove('hidden');
+            }} else {{
+              paidLine.classList.add('hidden');
+            }}
+          }}
+          if (pendBanner) {{
+            if (pendUsd > 0) {{
+              pendBanner.innerHTML = `<i class="fa-solid fa-hourglass-half mr-1"></i>$${{pendUsd.toFixed(2)}} transfer proof submitted — awaiting Reception bank/MoMo verification.`;
+              pendBanner.classList.remove('hidden');
+            }} else {{
+              pendBanner.classList.add('hidden');
+            }}
+          }}
+          if (txHist) {{
+            const gTxs = Array.isArray(data.transactions) ? data.transactions : [];
+            if (gTxs.length) {{
+              txHist.innerHTML = gTxs.slice(0, 5).map(t => `
+                <div class="flex items-center justify-between text-emerald-900">
+                  <span class="truncate"><i class="fa-solid fa-check text-emerald-600 mr-1"></i>${{escapeHtml(t.payment_kind || 'payment')}} &bull; ${{escapeHtml(t.payment_method || '')}}</span>
+                  <span class="font-mono font-bold">$${{Number(t.amount_usd || 0).toFixed(2)}}</span>
+                </div>
+              `).join('');
+              txHist.classList.remove('hidden');
+            }} else {{
+              txHist.classList.add('hidden');
+            }}
+          }}
 
           updatePreArrivalBalanceUi(data, currentBooking);
 
@@ -16055,14 +16730,16 @@ def render_hotel_guest_page(property_id: str = "prop_khotels_entebbe") -> str:
 
     async function executeGuestMomoPush() {{
       const phone = document.getElementById('guestMomoPhoneInput').value.trim();
+      const manualTid = (document.getElementById('guestMomoManualRefInput')?.value || '').trim();
       const provider = document.querySelector('input[name="guest_momo_net"]:checked')?.value || 'mtn';
       const statusBox = document.getElementById('guestMomoStatusBox');
       const submitBtn = document.getElementById('guestMomoPaySubmitBtn');
-      const {{ usd, rate, kind }} = getLiveModalBalance();
+      const {{ usd, rate }} = getLiveModalBalance();
 
       const pendingCharges = (window._currentGuestFolio?.personal_folio?.charges || []).filter(
         c => c && (c.payment_status === 'pending' || c.payment_status === 'unpaid')
       );
+      const effectiveKind = pendingCharges.length > 0 ? 'extra_settlement' : 'balance';
 
       if (usd <= 0 && pendingCharges.length === 0) {{
         statusBox.className = 'p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 font-semibold';
@@ -16071,93 +16748,68 @@ def render_hotel_guest_page(property_id: str = "prop_khotels_entebbe") -> str:
         return;
       }}
 
-      if (!phone || phone.replace(/[^0-9]/g, '').length < 8) {{
+      if (!manualTid && (!phone || phone.replace(/[^0-9]/g, '').length < 8)) {{
         statusBox.className = 'p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800';
-        statusBox.textContent = 'Please enter your valid Mobile Money phone number (e.g. +256 772 123 456).';
+        statusBox.textContent = 'Enter your Mobile Money phone number (or paste your MoMo confirmation TID).';
         statusBox.classList.remove('hidden');
         return;
       }}
 
       submitBtn.disabled = true;
-      submitBtn.innerHTML = '<i class="fa-solid fa-spinner animate-spin"></i> <span>Sending USSD Prompt...</span>';
+      submitBtn.innerHTML = '<i class="fa-solid fa-spinner animate-spin"></i> <span>Submitting MoMo Proof...</span>';
 
       try {{
         const stayRef = getGuestStayRef();
-        const res = await fetch(`/api/properties/${{PROP_ID}}/payments/momo/push`, {{
-          method: 'POST',
-          headers: {{ 'Content-Type': 'application/json' }},
-          body: JSON.stringify({{
-            phone: phone,
-            amount_ugx: Math.round(usd * rate),
-            provider: provider,
-            stay_ref: stayRef
-          }})
-        }});
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || 'Push request failed');
-
-        if (pendingCharges.length > 0) {{
-          for (const ch of pendingCharges) {{
-            const sRes = await fetch(`/api/properties/${{PROP_ID}}/folios/charges/${{encodeURIComponent(ch.id)}}/settle`, {{
-              method: 'POST',
-              headers: {{ 'Content-Type': 'application/json' }},
-              body: JSON.stringify({{
-                payment_method: provider === 'airtel' ? 'airtel_money' : 'mtn_momo',
-                payment_reference: data.transaction_reference || 'MOMO-PUSH',
-                cashier_staff_id: 'staff_alice_fo'
-              }})
-            }});
-            if (!sRes.ok) {{
-              const errData = await sRes.json().catch(() => ({{}}));
-              throw new Error(errData.detail || 'Could not settle folio charge');
-            }}
-          }}
-        }} else if (kind === 'stay_balance' && usd > 0 && stayRef) {{
-          const recRes = await fetch(`/api/stays/${{encodeURIComponent(stayRef)}}/record-payment`, {{
+        let txRef = manualTid;
+        let instructions = '';
+        if (!txRef) {{
+          const res = await fetch(`/api/properties/${{PROP_ID}}/payments/momo/push`, {{
             method: 'POST',
             headers: {{ 'Content-Type': 'application/json' }},
             body: JSON.stringify({{
-              amount_paid_usd: usd,
-              payment_method: provider === 'airtel' ? 'airtel_money' : 'mtn_momo',
-              reference: data.transaction_reference || 'MOMO-PUSH',
-              authorized_by: 'Guest Mobile Money Settlement',
-              notes: `Guest Portal remaining stay balance settled via ${{provider.toUpperCase()}} Mobile Money`,
-              property_id: PROP_ID,
+              phone: phone,
+              amount_ugx: Math.round(usd * rate),
+              provider: provider,
+              stay_ref: stayRef
             }})
           }});
-          if (!recRes.ok) {{
-            const recErr = await recRes.json().catch(() => ({{}}));
-            throw new Error(recErr.detail || 'Could not record stay balance settlement');
-          }}
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.detail || 'Push request failed');
+          txRef = data.transaction_reference || ('MOMO-' + Date.now());
+          instructions = data.instructions || data.message || '';
         }}
 
-        const instrText = data.instructions || data.message || 'Mobile Money payment verified in hotel ledger.';
-        statusBox.className = 'p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 font-bold space-y-1';
+        const subRes = await fetch(`/api/properties/${{encodeURIComponent(PROP_ID)}}/stays/${{encodeURIComponent(stayRef)}}/payment-submission`, {{
+          method: 'POST',
+          headers: {{ 'Content-Type': 'application/json' }},
+          body: JSON.stringify({{
+            payment_kind: effectiveKind === 'custom' ? 'balance' : effectiveKind,
+            method: 'mobile_money',
+            provider_label: provider === 'airtel' ? 'Airtel Money' : 'MTN Mobile Money',
+            amount_usd: usd,
+            reference: txRef,
+            phone_number: phone,
+            notes: `Guest submitted ${{provider.toUpperCase()}} Mobile Money proof via In-House Portal.`,
+          }})
+        }});
+        const subData = await subRes.json().catch(() => ({{}}));
+        if (!subRes.ok) throw new Error(subData.detail || 'Could not log Mobile Money proof');
+
+        statusBox.className = 'p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 font-bold space-y-1';
         statusBox.innerHTML = `
-          <div class="flex items-center space-x-1.5 text-emerald-800">
-            <i class="fa-solid fa-circle-check"></i>
-            <span>Payment Succeeded! Ref: ${{escapeHtml(data.transaction_reference)}}</span>
+          <div class="flex items-center space-x-1.5 text-amber-900">
+            <i class="fa-solid fa-hourglass-half"></i>
+            <span>MoMo Reference Submitted — Awaiting Verification</span>
           </div>
-          <div class="text-[11px] font-normal text-emerald-700">
-            ${{escapeHtml(instrText)}}
+          <div class="text-[11px] font-normal text-amber-800">
+            Ref: <span class="font-mono font-bold">${{escapeHtml(txRef)}}</span> ($${{usd.toFixed(2)}} USD / ${{Math.round(usd * rate).toLocaleString()}} UGX). ${{escapeHtml(instructions)}}
           </div>
         `;
         statusBox.classList.remove('hidden');
 
         if (stayRef) {{
-          const stRes = await fetch(`/api/stays/${{encodeURIComponent(stayRef)}}?property_id=${{encodeURIComponent(PROP_ID)}}`);
-          if (stRes.ok) currentBooking = await stRes.json();
           await loadGuestFolioData(stayRef);
         }}
-
-        showGuestActionSuccessBanner(
-          'Mobile Money Payment Succeeded',
-          `$${{usd.toFixed(2)}} USD (${{Math.round(usd * rate).toLocaleString()}} UGX) settled via ${{provider.toUpperCase()}} MoMo. Ref: ${{data.transaction_reference}}.`
-        );
-
-        setTimeout(() => {{
-          closeGuestMomoModal();
-        }}, 1600);
       }} catch (err) {{
         statusBox.className = 'p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800';
         statusBox.textContent = err.message || 'Payment processing failed. Please try again.';
@@ -16165,7 +16817,7 @@ def render_hotel_guest_page(property_id: str = "prop_khotels_entebbe") -> str:
       }} finally {{
         submitBtn.disabled = false;
         const {{ usd: postUsd }} = getLiveModalBalance();
-        const btnLbl = postUsd > 0 ? `Send USSD Push ($${{postUsd.toFixed(2)}})` : 'No MoMo Balance Due ($0.00)';
+        const btnLbl = postUsd > 0 ? `Submit MoMo Proof ($${{postUsd.toFixed(2)}})` : 'No MoMo Balance Due ($0.00)';
         submitBtn.innerHTML = `<i class="fa-solid fa-paper-plane"></i> <span id="folioSubmitBtnText">${{btnLbl}}</span>`;
       }}
     }}
@@ -19174,20 +19826,20 @@ def render_hotel_checkout_page(
           <div class="pt-2">
             <span class="text-xs font-extrabold uppercase tracking-wider text-[#222222] block mb-2">Select Payment Rail</span>
             
-            <div class="grid grid-cols-4 gap-1 p-1 bg-[#F2F2F2] rounded-xl text-[10px] sm:text-xs font-bold mb-3">
+            <div id="railTabRow" class="grid grid-cols-3 gap-1 p-1 bg-[#F2F2F2] rounded-xl text-[10px] sm:text-xs font-bold mb-3">
               <button type="button" onclick="switchCheckoutRail('momo')" id="railTab-momo" class="py-2.5 rounded-lg bg-white text-[#222222] shadow-xs cursor-pointer flex flex-col items-center justify-center space-y-0.5">
                 <i class="fa-solid fa-mobile-screen-button text-amber-600 text-xs"></i>
                 <span>Mobile</span>
               </button>
               <button type="button" onclick="switchCheckoutRail('card')" id="railTab-card" class="py-2.5 rounded-lg text-[#717171] hover:text-[#222222] cursor-pointer flex flex-col items-center justify-center space-y-0.5">
                 <i class="fa-solid fa-credit-card text-[#FF385C] text-xs"></i>
-                <span>Card</span>
+                <span>Online</span>
               </button>
               <button type="button" onclick="switchCheckoutRail('wire')" id="railTab-wire" class="py-2.5 rounded-lg text-[#717171] hover:text-[#222222] cursor-pointer flex flex-col items-center justify-center space-y-0.5">
                 <i class="fa-solid fa-building-columns text-indigo-600 text-xs"></i>
                 <span>Bank</span>
               </button>
-              <button type="button" onclick="switchCheckoutRail('arrival')" id="railTab-arrival" class="py-2.5 rounded-lg text-[#717171] hover:text-[#222222] cursor-pointer flex flex-col items-center justify-center space-y-0.5">
+              <button type="button" onclick="switchCheckoutRail('arrival')" id="railTab-arrival" class="hidden py-2.5 rounded-lg text-[#717171] hover:text-[#222222] cursor-pointer flex flex-col items-center justify-center space-y-0.5">
                 <i class="fa-solid fa-handshake text-emerald-600 text-xs"></i>
                 <span>Arrival</span>
               </button>
@@ -19283,7 +19935,7 @@ def render_hotel_checkout_page(
                 </div>
                 <!-- Sandbox Test Helper & Cancel Buttons -->
                 <div class="flex items-center justify-between pt-1 text-[11px]">
-                  <button type="button" onclick="simulateGuestStkApprove()" class="text-xs font-bold text-emerald-700 hover:text-emerald-900 underline cursor-pointer flex items-center">
+                  <button type="button" id="stkSimulateApproveBtn" onclick="simulateGuestStkApprove()" class="hidden text-xs font-bold text-emerald-700 hover:text-emerald-900 underline cursor-pointer flex items-center">
                     <i class="fa-solid fa-circle-check mr-1 text-emerald-600"></i>Test Mode: Simulate PIN Approval Now
                   </button>
                   <button type="button" onclick="cancelGuestStkPush()" class="text-xs text-[#717171] hover:text-[#222222] cursor-pointer">
@@ -19295,7 +19947,7 @@ def render_hotel_checkout_page(
               <!-- Manual Merchant Code Fallback Accordion -->
               <details class="group rounded-xl border border-[#EBEBEB] bg-[#FAFAFA] p-3 text-xs">
                 <summary class="font-bold text-[#222222] cursor-pointer list-none flex items-center justify-between">
-                  <span class="flex items-center"><i class="fa-solid fa-store mr-2 text-amber-600"></i>Prefer to dial manually via Merchant Code?</span>
+                  <span class="flex items-center"><i class="fa-solid fa-store mr-2 text-amber-600"></i>Prefer to dial manually via Merchant Code &amp; submit TID?</span>
                   <i class="fa-solid fa-chevron-down text-[#717171] group-open:rotate-180 transition"></i>
                 </summary>
                 <div class="pt-3 space-y-2 border-t border-[#EBEBEB] mt-2 text-[11px] text-[#717171]">
@@ -19307,49 +19959,54 @@ def render_hotel_checkout_page(
                     <div><strong>Airtel Money Pay:</strong> Dial <code class="font-bold font-mono">*185*9#</code> &rarr; Merchant <code id="checkoutAirtelMerchantName" class="font-bold font-mono">{defaults.get('airtel_merchant_code', 'HOTEL')}</code></div>
                     <span id="checkoutAirtelMerchantBadge" class="text-[10px] font-mono bg-red-200 px-1.5 py-0.5 rounded font-bold">Code: {defaults.get('airtel_merchant_code', 'HOTEL')}</span>
                   </div>
-                  <p class="text-[10px] text-[#717171]">Zero transaction fees. After dialing and approving, Front Desk reconciles automatically.</p>
+                  <div class="pt-1 space-y-1.5">
+                    <label class="block text-[10px] font-bold uppercase text-[#717171]">MoMo Transaction ID (after dialing)</label>
+                    <div class="flex gap-2">
+                      <input type="text" id="checkoutMomoManualTid" placeholder="e.g. MOMO-TID-884210" class="flex-1 px-3 py-2 glass-input text-xs font-mono text-[#222222]">
+                      <button type="button" onclick="submitManualMomoProof()" class="px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] cursor-pointer shrink-0">Submit TID</button>
+                    </div>
+                  </div>
+                  <p class="text-[10px] text-[#717171]">Zero transaction fees. Reception verifies submitted TIDs against the merchant statement.</p>
                 </div>
               </details>
             </div>
 
-            <!-- Rail Pane 2: Credit / Debit Card -->
+            <!-- Rail Pane 2: Hosted Online Gateway (PCI-Safe Redirect — Zero Raw Card Inputs) -->
             <div id="railPane-card" class="space-y-3 hidden">
               <div class="p-3 rounded-xl bg-blue-50/70 border border-blue-200 text-xs text-blue-900 flex items-start space-x-2">
-                <i class="fa-solid fa-building-columns text-blue-600 mt-0.5 shrink-0"></i>
+                <i class="fa-solid fa-shield-halved text-blue-600 mt-0.5 shrink-0"></i>
                 <div id="checkoutCardGatewayNote" class="text-[11px] leading-snug">
-                  Direct card processing via <strong>{defaults.get('card_acquirer_primary', 'ABSA Bank Uganda')}</strong> and <strong>{defaults.get('card_acquirer_secondary', 'Equity Bank')}</strong> merchant POS gateways. 3D-Secure 2.0 fraud protection. Accepts Visa, Mastercard, and UnionPay.
+                  Select an online payment gateway below (backed by property keys &amp; local acquiring via <strong>{defaults.get('card_acquirer_primary', 'ABSA Bank Uganda')}</strong> and <strong>{defaults.get('card_acquirer_secondary', 'Equity Bank')}</strong>): Stripe, Flutterwave, Pesapal, Stanbic FlexiPay, or External Bank Link.
                 </div>
               </div>
               <div class="space-y-1">
-                <label class="block text-[11px] font-bold text-[#717171] uppercase">Name on Card</label>
-                <input type="text" id="checkoutCardName" placeholder="Full Name on Card / Booking" value="" class="w-full px-3 py-2.5 glass-input text-xs">
+                <label class="block text-[11px] font-bold text-[#717171] uppercase">Online Payment Gateway</label>
+                <select id="checkoutOnlineGatewaySelect" class="w-full px-3 py-2.5 glass-input text-xs font-semibold text-[#222222]">
+                  <option value="auto">Auto (Best Configured Online Gateway)</option>
+                  <option value="stripe">Stripe Checkout (Visa / MC / Apple Pay)</option>
+                  <option value="flutterwave">Flutterwave East Africa (Cards / MoMo / Bank)</option>
+                  <option value="pesapal">Pesapal Uganda v3</option>
+                  <option value="stanbic_flexipay">Stanbic FlexiPay Uganda</option>
+                  <option value="external_bank_link">External Bank Payment URL</option>
+                </select>
               </div>
-              <div class="space-y-1">
-                <label class="block text-[11px] font-bold text-[#717171] uppercase">Card Number</label>
-                <div class="relative">
-                  <input type="text" id="checkoutCardNumber" placeholder="4242 •••• •••• 4242" value="" class="w-full pl-3 pr-10 py-2.5 glass-input text-xs font-mono">
-                  <i class="fa-brands fa-cc-visa text-slate-400 absolute right-3 top-3 text-sm"></i>
-                </div>
-              </div>
-              <div class="grid grid-cols-2 gap-2">
-                <div class="space-y-1">
-                  <label class="block text-[11px] font-bold text-[#717171] uppercase">Expiry</label>
-                  <input type="text" id="checkoutCardExp" placeholder="MM/YY" value="" class="w-full px-3 py-2.5 glass-input text-xs font-mono">
-                </div>
-                <div class="space-y-1">
-                  <label class="block text-[11px] font-bold text-[#717171] uppercase">CVV / CVC</label>
-                  <input type="password" id="checkoutCardCvv" placeholder="•••" value="" class="w-full px-3 py-2.5 glass-input text-xs font-mono">
-                </div>
+              <div id="checkoutNoOnlineGatewayBox" class="hidden p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-950 space-y-1">
+                <div class="font-bold"><i class="fa-solid fa-circle-info mr-1.5"></i>Online Card Gateway Not Active Yet</div>
+                <p>This property has not added live online card API keys yet. Choose <strong>Bank</strong> transfer or <strong>Mobile</strong> Money to submit your transfer reference cleanly.</p>
               </div>
             </div>
 
-            <!-- Rail Pane 3: Bank Wire / EFT -->
+            <!-- Rail Pane 3: Bank Wire / EFT (Out-of-Band Verification Queue) -->
             <div id="railPane-wire" class="space-y-2.5 text-xs hidden">
               <div id="checkoutWireDetailsBox" class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-[#222222] space-y-1.5 text-[11px]">
                 <div class="flex justify-between"><span class="text-[#717171]">Property Ledger:</span><strong class="font-bold">{hotel_name}</strong></div>
                 <div class="text-[11px] text-[#717171]">Loading verified bank wire routing from property settings...</div>
               </div>
-              <p class="text-[11px] text-[#717171]">Send wire confirmation slip to <code id="checkoutWireEmailLabel" class="text-xs font-bold text-[#222222]">Front Office Reservations</code>.</p>
+              <div class="space-y-1">
+                <label class="block text-[11px] font-bold text-[#717171] uppercase">Bank Transfer / EFT Reference # *</label>
+                <input type="text" id="checkoutWireRefInput" placeholder="e.g. STANBIC-EFT-994120 or SWIFT-REF" class="w-full px-3 py-2.5 glass-input text-xs font-mono text-[#222222]">
+              </div>
+              <p class="text-[11px] text-[#717171]">Your reservation is held as <strong>Pending Bank Verification</strong> until Reception matches your transfer on the bank statement (sent to <code id="checkoutWireEmailLabel" class="text-xs font-bold text-[#222222]">Front Office Reservations</code>).</p>
             </div>
 
             <!-- Rail Pane 4: Pay on Arrival Guarantee -->
@@ -19395,12 +20052,12 @@ def render_hotel_checkout_page(
         </div>
 
         <div class="space-y-2">
-          <span class="px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300">
+          <span id="checkoutSuccessBadge" class="px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300">
             Booking Confirmed • Allotment Locked
           </span>
-          <h2 class="text-xl sm:text-3xl font-extrabold text-[#222222] tracking-tight">Your Stay is Guaranteed!</h2>
-          <p class="text-xs sm:text-sm text-[#717171] max-w-md mx-auto">
-            Your 30% deposit has been verified. Our Front Desk team have provisioned your room allotment at {hotel_name}.
+          <h2 id="checkoutSuccessHeading" class="text-xl sm:text-3xl font-extrabold text-[#222222] tracking-tight">Your Stay is Guaranteed!</h2>
+          <p id="checkoutSuccessSubtitle" class="text-xs sm:text-sm text-[#717171] max-w-md mx-auto">
+            Your payment has been verified. Our Front Desk team have provisioned your room allotment at {hotel_name}.
           </p>
         </div>
 
@@ -19412,7 +20069,7 @@ def render_hotel_checkout_page(
           <div class="flex justify-between gap-2"><span class="text-[#717171]">Reserved Stay:</span><strong class="font-bold text-[#222222] text-right" id="successSuiteSummary">{sel_room_name} ({sel_nights} {nights_word} &bull; {sel_adults} {adults_word})</strong></div>
           <div class="flex justify-between gap-2"><span class="text-[#717171]">Stay Dates:</span><strong class="font-mono font-bold text-[#222222]" id="successDatesSummary">{sel_dates_label}</strong></div>
           <div class="flex justify-between gap-2"><span class="text-[#717171]">Total Stay Quote:</span><strong class="font-bold text-[#222222]" id="successTotalStay">${total_amount:.2f} USD</strong></div>
-          <div class="flex justify-between gap-2"><span class="text-[#717171]">Deposit Succeeded:</span><strong class="text-emerald-700 font-bold" id="successDepositPaid">${display_deposit:.2f} USD</strong></div>
+          <div class="flex justify-between gap-2"><span id="checkoutSuccessAmountLabel" class="text-[#717171]">Confirmed Payment:</span><strong class="text-emerald-700 font-bold" id="successDepositPaid">${display_deposit:.2f} USD</strong></div>
           <div class="flex justify-between gap-2"><span class="text-[#717171]">Balance Due at Check-In:</span><strong class="text-[#222222] font-bold" id="successBalanceDue">${balance_due:.2f} USD</strong></div>
           <div class="flex justify-between gap-2 border-t border-[#EBEBEB] pt-2"><span class="text-[#717171]">Official Receipt:</span><span id="successReceiptStatus" class="text-emerald-700 font-semibold flex items-center text-right"><i class="fa-solid fa-circle-check mr-1"></i>Digital Voucher Active</span></div>
         </div>
@@ -19685,6 +20342,11 @@ def render_hotel_checkout_page(
     let roomTotalUsd = parseFloat(getParam('room_total', '')) || Math.max(0, Math.round((totalStay - diningAddonUsd - fasttrackAddonUsd) * 100) / 100);
     let balanceDue = Math.max(0, Math.round((totalStay - depositAmt) * 100) / 100);
 
+    let checkoutPaymentKind = (getParam('kind', 'deposit') || 'deposit').toLowerCase();
+    let checkoutPayCapabilities = {{}};
+    let checkoutOutcomeMode = 'confirmed';
+    let checkoutConfirmedAmountUsd = null;
+
     let selectedGuestName = getParam('guest_name', '');
     let selectedGuestEmail = getParam('guest_email', '');
     let selectedGuestPhone = getParam('guest_phone', getParam('phone', ''));
@@ -19693,8 +20355,7 @@ def render_hotel_checkout_page(
 
     function getCheckoutGuestName() {{
       const gName = (document.getElementById('checkoutGuestName')?.value || '').trim();
-      const cName = (document.getElementById('checkoutCardName')?.value || '').trim();
-      return gName || cName || selectedGuestName || '';
+      return gName || selectedGuestName || '';
     }}
 
     function getCheckoutGuestEmail() {{
@@ -19729,11 +20390,6 @@ def render_hotel_checkout_page(
     function onCheckoutGuestNameInput(val) {{
       clearCheckoutError();
       selectedGuestName = String(val || '').trim();
-      const cardNameEl = document.getElementById('checkoutCardName');
-      if (cardNameEl && (!cardNameEl.value.trim() || cardNameEl.dataset.synced === '1')) {{
-        cardNameEl.value = val;
-        cardNameEl.dataset.synced = '1';
-      }}
     }}
 
     function onCheckoutGuestPhoneInput(val) {{
@@ -19825,9 +20481,14 @@ def render_hotel_checkout_page(
       }}
 
       const hdrPct = document.getElementById('headerDepositPctLabel');
-      if (hdrPct) hdrPct.textContent = `${{Math.round(depositPct)}}%`;
+      if (hdrPct) hdrPct.textContent = checkoutPaymentKind === 'deposit' ? `${{Math.round(depositPct)}}%` : checkoutPaymentKind.replace('_', ' ').toUpperCase();
       const sumPct = document.getElementById('summaryDepositPctLabel');
-      if (sumPct) sumPct.textContent = `${{Math.round(depositPct)}}% Deposit Due Now`;
+      const kindTitleMap = {{
+        balance: 'Remaining Stay Balance Due Now',
+        extra_settlement: 'Open Folio Extras Due Now',
+        custom: 'Requested Payment Amount Due Now',
+      }};
+      if (sumPct) sumPct.textContent = kindTitleMap[checkoutPaymentKind] || `${{Math.round(depositPct)}}% Deposit Due Now`;
 
       const totEl = document.getElementById('summaryTotalStay');
       if (totEl) totEl.textContent = '$' + totalStay.toFixed(2) + ' USD';
@@ -19844,7 +20505,10 @@ def render_hotel_checkout_page(
       if (stkUsd) stkUsd.textContent = `$${{depositAmt.toFixed(2)}} USD`;
 
       const payLbl = document.getElementById('payBtnLabel');
-      if (payLbl) payLbl.textContent = `Pay $${{depositAmt.toFixed(2)}} USD Deposit & Lock Allotment`;
+      if (payLbl) {{
+        const actionWord = checkoutPaymentKind === 'deposit' ? 'Deposit & Lock Allotment' : 'Now';
+        payLbl.textContent = `Pay $${{depositAmt.toFixed(2)}} USD ${{actionWord}}`;
+      }}
 
       // Sync Composite Safari Dual-Invoice Card when HEL-SAF or safari_package_id is active
       const isSafariComposite = selectedRoomCode === 'HEL-SAF' || Boolean(safariPackageId);
@@ -19955,10 +20619,8 @@ def render_hotel_checkout_page(
       const gNameInput = document.getElementById('checkoutGuestName');
       const gEmailInput = document.getElementById('checkoutGuestEmail');
       const gPhoneInput = document.getElementById('checkoutGuestPhone');
-      const cNameInput = document.getElementById('checkoutCardName');
       const mPhoneInput = document.getElementById('checkoutMomoPhone');
       if (gNameInput && selectedGuestName && !gNameInput.value) gNameInput.value = selectedGuestName;
-      if (cNameInput && selectedGuestName && !cNameInput.value) cNameInput.value = selectedGuestName;
       if (gEmailInput && selectedGuestEmail && !gEmailInput.value) gEmailInput.value = selectedGuestEmail;
       if (gPhoneInput && selectedGuestPhone && !gPhoneInput.value) gPhoneInput.value = selectedGuestPhone;
       if (mPhoneInput && selectedGuestPhone && !mPhoneInput.value) {{
@@ -19968,14 +20630,42 @@ def render_hotel_checkout_page(
 
       syncCheckoutDisplayState();
       try {{
-        const [landRes, stayRes, settingsRes, conciergeRes] = await Promise.all([
+        const [landRes, stayRes, settingsRes, conciergeRes, capsRes] = await Promise.all([
           fetch(`/api/properties/${{PROP_ID}}/landing`),
           targetRef && !targetRef.startsWith('DIRECT-DIRECT-')
             ? fetch(`/api/stays/${{encodeURIComponent(targetRef)}}?property_id=${{encodeURIComponent(PROP_ID)}}`)
             : Promise.resolve(null),
           fetch(`/api/properties/${{PROP_ID}}/settings`),
           fetch(`/api/properties/${{PROP_ID}}/active-concierge`),
+          fetch(`/api/properties/${{PROP_ID}}/payment-capabilities`),
         ]);
+
+        if (capsRes && capsRes.ok) {{
+          checkoutPayCapabilities = await capsRes.json();
+          const allowPoa = Boolean(checkoutPayCapabilities.allow_pay_on_arrival);
+          const arrivalBtn = document.getElementById('railTab-arrival');
+          const tabRow = document.getElementById('railTabRow');
+          if (arrivalBtn) arrivalBtn.classList.toggle('hidden', !allowPoa);
+          if (tabRow) {{
+            tabRow.classList.toggle('grid-cols-4', allowPoa);
+            tabRow.classList.toggle('grid-cols-3', !allowPoa);
+          }}
+          const simBtn = document.getElementById('stkSimulateApproveBtn');
+          if (simBtn) simBtn.classList.toggle('hidden', !Boolean(checkoutPayCapabilities.sandbox_enabled));
+
+          const noGwBox = document.getElementById('checkoutNoOnlineGatewayBox');
+          if (noGwBox) noGwBox.classList.toggle('hidden', Boolean(checkoutPayCapabilities.any_online_gateway));
+          const gwSel = document.getElementById('checkoutOnlineGatewaySelect');
+          if (gwSel && checkoutPayCapabilities.gateways) {{
+            Array.from(gwSel.options).forEach(opt => {{
+              if (opt.value === 'auto') return;
+              const info = checkoutPayCapabilities.gateways[opt.value];
+              if (info) {{
+                opt.textContent = `${{info.label}}${{info.configured ? ' (Active)' : ' (Awaiting hotel keys)'}}`;
+              }}
+            }});
+          }}
+        }}
 
         if (stayRes && stayRes.ok) {{
           const stay = await stayRes.json();
@@ -20276,6 +20966,9 @@ def render_hotel_checkout_page(
     }}
 
     function switchCheckoutRail(rail) {{
+      if (rail === 'arrival' && !checkoutPayCapabilities.allow_pay_on_arrival) {{
+        rail = 'momo';
+      }}
       activeRail = rail;
       const rails = ['momo', 'card', 'wire', 'arrival'];
       rails.forEach(r => {{
@@ -20293,6 +20986,181 @@ def render_hotel_checkout_page(
           else pane.classList.add('hidden');
         }}
       }});
+
+      const payLbl = document.getElementById('payBtnLabel');
+      if (payLbl) {{
+        if (rail === 'arrival') payLbl.textContent = 'Hold Room — Pay at Front Desk ($0.00 Upfront)';
+        else if (rail === 'wire') payLbl.textContent = `Submit Bank Wire Proof ($${{depositAmt.toFixed(2)}} USD)`;
+        else if (rail === 'card') payLbl.textContent = `Continue to Online Gateway ($${{depositAmt.toFixed(2)}} USD)`;
+        else payLbl.textContent = checkoutPaymentKind === 'deposit'
+          ? `Pay $${{depositAmt.toFixed(2)}} USD Deposit & Lock Allotment`
+          : `Pay $${{depositAmt.toFixed(2)}} USD Now`;
+      }}
+    }}
+
+    function applyCheckoutOutcomeCopy(outcomeMode, confirmedUsd, statusNote) {{
+      checkoutOutcomeMode = outcomeMode || 'confirmed';
+      checkoutConfirmedAmountUsd = Number(confirmedUsd || 0);
+      const badgeEl = document.getElementById('checkoutSuccessBadge');
+      const headEl = document.getElementById('checkoutSuccessHeading');
+      const subEl = document.getElementById('checkoutSuccessSubtitle');
+      const amtLbl = document.getElementById('checkoutSuccessAmountLabel');
+      const paidEl = document.getElementById('successDepositPaid');
+      const balEl = document.getElementById('successBalanceDue');
+
+      if (outcomeMode === 'pending_verification') {{
+        if (badgeEl) {{
+          badgeEl.className = 'px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300';
+          badgeEl.textContent = 'Transfer Proof Submitted • Pending Verification';
+        }}
+        if (headEl) headEl.textContent = 'Reference Received — Awaiting Bank/MoMo Verification';
+        if (subEl) subEl.textContent = statusNote || 'Reception Accounts will verify your transfer reference against our statement shortly ($0.00 confirmed paid until matched).';
+        if (amtLbl) amtLbl.textContent = 'Confirmed Paid So Far:';
+        if (paidEl) paidEl.textContent = '$0.00 USD (Pending Review)';
+        if (balEl) balEl.textContent = `$${{totalStay.toFixed(2)}} USD`;
+      }} else if (outcomeMode === 'pay_on_arrival') {{
+        if (badgeEl) {{
+          badgeEl.className = 'px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider bg-sky-100 text-sky-900 border border-sky-300';
+          badgeEl.textContent = 'Room Hold Active • Pay on Arrival';
+        }}
+        if (headEl) headEl.textContent = 'Room Held — Settle Balance at Front Desk';
+        if (subEl) subEl.textContent = statusNote || 'Your room allotment is held under hotel Pay-on-Arrival policy ($0.00 collected upfront).';
+        if (amtLbl) amtLbl.textContent = 'Confirmed Paid Upfront:';
+        if (paidEl) paidEl.textContent = '$0.00 USD';
+        if (balEl) balEl.textContent = `$${{totalStay.toFixed(2)}} USD`;
+      }} else {{
+        if (badgeEl) {{
+          badgeEl.className = 'px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300';
+          badgeEl.textContent = 'Booking Confirmed • Allotment Locked';
+        }}
+        if (headEl) headEl.textContent = 'Your Stay is Guaranteed!';
+        if (subEl) subEl.textContent = statusNote || 'Your payment has been verified. Our Front Desk team have provisioned your room allotment.';
+        if (amtLbl) amtLbl.textContent = 'Confirmed Payment:';
+        if (paidEl) paidEl.textContent = `$${{Number(confirmedUsd ?? depositAmt).toFixed(2)}} USD`;
+        const remBal = Math.max(0, totalStay - Number(confirmedUsd ?? depositAmt));
+        if (balEl) balEl.textContent = `$${{remBal.toFixed(2)}} USD`;
+      }}
+    }}
+
+    async function maybeLinkCompositeSafari(selectedMethod, txRef) {{
+      if (!(selectedRoomCode === 'HEL-SAF' || safariPackageId)) return;
+      const guestName = getCheckoutGuestName();
+      const guestEmail = getCheckoutGuestEmail();
+      const guestPhone = getCheckoutGuestPhone();
+      const compRes = await fetch('/api/hotel/composite-safari-staging', {{
+        method: 'POST',
+        headers: {{ 'Content-Type': 'application/json' }},
+        body: JSON.stringify({{
+          property_id: PROP_ID,
+          stay_ref: targetRef,
+          guest_name: guestName,
+          guest_email: guestEmail || undefined,
+          guest_phone: guestPhone || undefined,
+          room_code: selectedRoomCode || 'HEL-SAF',
+          room_name: selectedRoomName || 'Junior Lake Suite',
+          adults: selectedAdults,
+          check_in_date: selectedCheckIn || undefined,
+          staging_mode: stagingMode || '1_pre',
+          staging_nights: stagingNights,
+          safari_package_id: safariPackageId || 'ug-bwindi-gorilla-classic-5d',
+          dining_addon_usd: diningAddonUsd,
+          fasttrack_addon_usd: fasttrackAddonUsd,
+          payment_method: selectedMethod,
+          payment_reference: txRef
+        }})
+      }});
+      if (compRes.ok) {{
+        const compData = await compRes.json();
+        if (compData.safari_case_id) linkedSafariCaseId = compData.safari_case_id;
+        const resolvedSafUrl = compData.safari_portal_url || (compData.schedule_2_safari_outfitter_invoice && compData.schedule_2_safari_outfitter_invoice.client_portal_url) || '';
+        if (resolvedSafUrl) linkedSafariPortalUrl = resolvedSafUrl;
+        if (compData.return_stay_ref) returnStayRef = compData.return_stay_ref;
+      }}
+    }}
+
+    function showCheckoutConfirmationUi(outcomeMode, confirmedUsd, statusNote) {{
+      const checkoutGuestRel = `/hotel/${{PROP_SLUG}}/guest?ref=${{encodeURIComponent(targetRef)}}`;
+      if (!window._checkoutResumeUrl) {{
+        window._checkoutResumeUrl = `${{window.location.origin}}${{window.__prefixAppPath ? window.__prefixAppPath(checkoutGuestRel) : checkoutGuestRel}}`;
+      }}
+      ['continueToPreArrivalBtn', 'modalPreArrivalBtn'].forEach(btnId => {{
+        const el = document.getElementById(btnId);
+        if (el && window._checkoutResumeUrl) el.href = window._checkoutResumeUrl;
+      }});
+
+      const formSection = document.getElementById('checkoutFormSection');
+      if (formSection) formSection.style.setProperty('display', 'none', 'important');
+      const successSection = document.getElementById('checkoutSuccessSection');
+      if (successSection) {{
+        successSection.classList.remove('hidden');
+        successSection.style.setProperty('display', 'block', 'important');
+      }}
+
+      syncCheckoutDisplayState();
+      applyCheckoutOutcomeCopy(outcomeMode, confirmedUsd, statusNote);
+
+      const stage3Col = document.getElementById('trackerStage3Col');
+      if (stage3Col) stage3Col.className = 'flex flex-col items-center space-y-1 text-emerald-400';
+      const stage3Icon = document.getElementById('trackerStage3');
+      if (stage3Icon) {{
+        stage3Icon.className = 'w-7 h-7 rounded-full bg-emerald-500/20 border border-emerald-500 flex items-center justify-center';
+        stage3Icon.innerHTML = '<i class="fa-solid fa-check text-xs"></i>';
+      }}
+      const stage3Label = document.getElementById('trackerStage3Label');
+      if (stage3Label) stage3Label.className = 'truncate max-w-[80px] sm:max-w-none font-bold text-emerald-400';
+
+      const stage4Col = document.getElementById('trackerStage4Col');
+      if (stage4Col) stage4Col.className = 'flex flex-col items-center space-y-1 text-[#FF385C]';
+      const stage4Icon = document.getElementById('trackerStage4');
+      if (stage4Icon) stage4Icon.className = 'w-7 h-7 rounded-full bg-[#FF385C]/20 border-2 border-[#FF385C] flex items-center justify-center shadow-xs text-[#FF385C]';
+      const stage4Label = document.getElementById('trackerStage4Label');
+      if (stage4Label) stage4Label.className = 'truncate max-w-[80px] sm:max-w-none font-extrabold text-[#FF385C]';
+
+      window.scrollTo(0, 0);
+      const modal = document.getElementById('checkoutSuccessModal');
+      if (modal && typeof modal.showModal === 'function') modal.showModal();
+    }}
+
+    async function submitManualMomoProof() {{
+      clearCheckoutError();
+      const guestName = getCheckoutGuestName();
+      if (!guestName) {{
+        showCheckoutError('Please enter your Full Name or Organization above before submitting your MoMo reference.', 'checkoutGuestName');
+        return;
+      }}
+      const tid = (document.getElementById('checkoutMomoManualTid')?.value || '').trim();
+      if (!tid || tid.length < 4) {{
+        showCheckoutError('Enter the Mobile Money Transaction ID (TID) from your confirmation SMS.', 'checkoutMomoManualTid');
+        return;
+      }}
+      try {{
+        const res = await fetch(`/api/properties/${{encodeURIComponent(PROP_ID)}}/stays/${{encodeURIComponent(targetRef)}}/payment-submission`, {{
+          method: 'POST',
+          headers: {{ 'Content-Type': 'application/json' }},
+          body: JSON.stringify({{
+            payment_kind: checkoutPaymentKind === 'custom' ? 'balance' : checkoutPaymentKind,
+            method: 'mobile_money',
+            provider_label: 'Mobile Money (Manual Dial)',
+            amount_usd: depositAmt,
+            reference: tid,
+            phone_number: getCheckoutGuestPhone() || null,
+            notes: 'Guest submitted Mobile Money TID from checkout manual merchant section.',
+            guest_name: guestName,
+            guest_email: getCheckoutGuestEmail() || null,
+            room_type_name: selectedRoomName,
+            check_in_date: selectedCheckIn || null,
+            check_out_date: selectedCheckOut || selectedCheckIn || null,
+            payout_total_usd: totalStay,
+          }})
+        }});
+        const d = await res.json().catch(() => ({{}}));
+        if (!res.ok) throw new Error(d.detail || 'Could not submit MoMo TID proof');
+        if (d.stay_ref) targetRef = d.stay_ref;
+        await maybeLinkCompositeSafari('mobile_money_pending', tid);
+        showCheckoutConfirmationUi('pending_verification', 0.0, `Mobile Money TID ${{tid}} submitted for verification by Front Office.`);
+      }} catch (err) {{
+        showCheckoutError(err.message || 'Could not submit MoMo proof.');
+      }}
     }}
 
     async function submitDepositPayment(confirmedTxRef = null) {{
@@ -20304,15 +21172,8 @@ def render_hotel_checkout_page(
 
       const guestName = getCheckoutGuestName();
       if (!guestName) {{
-        showCheckoutError('Please enter your Full Name or Organization above to issue your confirmed reservation.', 'checkoutGuestName');
+        showCheckoutError('Please enter your Full Name or Organization above to proceed.', 'checkoutGuestName');
         return;
-      }}
-      if (activeRail === 'card') {{
-        const cardNum = (document.getElementById('checkoutCardNumber')?.value || '').trim();
-        if (!cardNum || cardNum.length < 8) {{
-          showCheckoutError('Please enter a valid card number.', 'checkoutCardNumber');
-          return;
-        }}
       }}
 
       const guestEmail = getCheckoutGuestEmail();
@@ -20321,33 +21182,114 @@ def render_hotel_checkout_page(
       const originalBtnHtml = btn ? btn.innerHTML : '';
       if (btn) {{
         btn.disabled = true;
-        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-2"></i>Securing Room Allotment...';
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-2"></i>Processing Request...';
       }}
 
-      const methodMapping = {{
-        'momo': 'mtn_momo_stk',
-        'card': 'pos_terminal',
-        'wire': 'bank_wire',
-        'arrival': 'cash_front_desk'
-      }};
-      const selectedMethod = methodMapping[activeRail] || 'mtn_momo_stk';
-      const txRef = confirmedTxRef || ('DEP-' + Math.random().toString(36).substring(2, 9).toUpperCase());
-      const arrivalNote = (document.getElementById('checkoutArrivalNote')?.value || '').trim();
-      const paymentNotes = arrivalNote
-        ? `Direct guest reservation deposit (${{selectedMethod}}). Voucher: ${{arrivalNote}}`
-        : `Direct guest reservation deposit secured via online checkout (${{selectedMethod}})`;
-
       try {{
-        // Record payment & persist real SSOT stay in backend
+        if (activeRail === 'card') {{
+          const selectedGw = document.getElementById('checkoutOnlineGatewaySelect')?.value || 'auto';
+          const intentRes = await fetch(`/api/properties/${{encodeURIComponent(PROP_ID)}}/stays/${{encodeURIComponent(targetRef)}}/checkout-intent`, {{
+            method: 'POST',
+            headers: {{ 'Content-Type': 'application/json' }},
+            body: JSON.stringify({{
+              mode: 'online_gateway',
+              payment_kind: checkoutPaymentKind,
+              amount_usd: depositAmt,
+              gateway: selectedGw,
+              guest_name: guestName,
+              guest_email: guestEmail || null,
+              guest_phone: guestPhone || null,
+              room_type_name: selectedRoomName,
+              check_in_date: selectedCheckIn || null,
+              check_out_date: selectedCheckOut || selectedCheckIn || null,
+              payout_total_usd: totalStay,
+              num_adults: selectedAdults,
+            }})
+          }});
+          const intentData = await intentRes.json().catch(() => ({{}}));
+          if (!intentRes.ok) throw new Error(intentData.detail || 'Could not initialize hosted online payment.');
+          if (intentData.stay_ref) targetRef = intentData.stay_ref;
+          await maybeLinkCompositeSafari(selectedGw, intentData.link_id || targetRef);
+          if (intentData.gateway_configured && intentData.checkout_url && /^https?:\\/\\//i.test(intentData.checkout_url)) {{
+            window.location.href = intentData.checkout_url;
+            return;
+          }}
+          throw new Error(intentData.message || 'Online card gateway is not yet configured for this hotel. Use Bank transfer or Mobile Money to submit a reference cleanly.');
+        }}
+
+        if (activeRail === 'arrival') {{
+          const arrivalNote = (document.getElementById('checkoutArrivalNote')?.value || '').trim();
+          const poaRes = await fetch(`/api/properties/${{encodeURIComponent(PROP_ID)}}/stays/${{encodeURIComponent(targetRef)}}/checkout-intent`, {{
+            method: 'POST',
+            headers: {{ 'Content-Type': 'application/json' }},
+            body: JSON.stringify({{
+              mode: 'pay_on_arrival',
+              payment_kind: 'deposit',
+              amount_usd: depositAmt,
+              guest_name: guestName,
+              guest_email: guestEmail || null,
+              guest_phone: guestPhone || null,
+              room_type_name: selectedRoomName,
+              check_in_date: selectedCheckIn || null,
+              check_out_date: selectedCheckOut || selectedCheckIn || null,
+              payout_total_usd: totalStay,
+              num_adults: selectedAdults,
+              arrival_note: arrivalNote || null,
+            }})
+          }});
+          const poaData = await poaRes.json().catch(() => ({{}}));
+          if (!poaRes.ok) throw new Error(poaData.detail || 'Pay on Arrival hold could not be placed.');
+          if (poaData.stay_ref) targetRef = poaData.stay_ref;
+          try {{ localStorage.setItem(`last_stay_ref_${{PROP_ID}}`, targetRef); }} catch (_e) {{}}
+          await maybeLinkCompositeSafari('pay_on_arrival', targetRef);
+          showCheckoutConfirmationUi('pay_on_arrival', 0.0, poaData.message);
+          return;
+        }}
+
+        if (activeRail === 'wire') {{
+          const wireRef = (document.getElementById('checkoutWireRefInput')?.value || '').trim();
+          if (!wireRef) {{
+            throw new Error('Please enter your Bank Wire / EFT transaction reference number before submitting.');
+          }}
+          const wireRes = await fetch(`/api/properties/${{encodeURIComponent(PROP_ID)}}/stays/${{encodeURIComponent(targetRef)}}/payment-submission`, {{
+            method: 'POST',
+            headers: {{ 'Content-Type': 'application/json' }},
+            body: JSON.stringify({{
+              payment_kind: checkoutPaymentKind === 'custom' ? 'balance' : checkoutPaymentKind,
+              method: 'bank_wire',
+              amount_usd: depositAmt,
+              reference: wireRef,
+              phone_number: guestPhone || null,
+              notes: 'Submitted by guest via Checkout Bank Wire rail.',
+              guest_name: guestName,
+              guest_email: guestEmail || null,
+              room_type_name: selectedRoomName,
+              check_in_date: selectedCheckIn || null,
+              check_out_date: selectedCheckOut || selectedCheckIn || null,
+              payout_total_usd: totalStay,
+            }})
+          }});
+          const wireData = await wireRes.json().catch(() => ({{}}));
+          if (!wireRes.ok) throw new Error(wireData.detail || 'Could not submit bank wire reference.');
+          if (wireData.stay_ref) targetRef = wireData.stay_ref;
+          try {{ localStorage.setItem(`last_stay_ref_${{PROP_ID}}`, targetRef); }} catch (_e) {{}}
+          await maybeLinkCompositeSafari('bank_wire_pending', wireRef);
+          showCheckoutConfirmationUi('pending_verification', 0.0, `Bank Wire Ref ${{wireRef}} submitted ($${{depositAmt.toFixed(2)}}). Confirmed paid remains $0.00 until Reception matches the transfer.`);
+          return;
+        }}
+
+        // Server-verified STK Push completion (activeRail === 'momo' && confirmedTxRef)
+        const txRef = confirmedTxRef;
         const payRes = await fetch(`/api/stays/${{encodeURIComponent(targetRef)}}/record-payment`, {{
           method: 'POST',
           headers: {{ 'Content-Type': 'application/json' }},
           body: JSON.stringify({{
             amount_paid_usd: depositAmt,
-            payment_method: selectedMethod,
+            payment_kind: checkoutPaymentKind === 'custom' ? 'balance' : checkoutPaymentKind,
+            payment_method: 'mtn_momo_stk',
             reference: txRef,
-            authorized_by: 'Direct Guest Checkout',
-            notes: paymentNotes,
+            authorized_by: 'Verified STK Push',
+            notes: `Verified Mobile Money STK payment (${{txRef}})`,
             property_id: PROP_ID,
             guest_name: guestName,
             guest_email: guestEmail || null,
@@ -20363,65 +21305,16 @@ def render_hotel_checkout_page(
           }})
         }});
         const payData = await payRes.json();
-        if (!payRes.ok) {{
-          throw new Error(payData.detail || 'Could not record payment in reservation ledger.');
-        }}
+        if (!payRes.ok) throw new Error(payData.detail || 'Could not record payment in reservation ledger.');
         checkoutReceiptEmailSent = Boolean(payData.email_dispatched ?? payData.email_sent);
-        if (payData.assigned_room_number) {{
-          assignedCheckoutRoom = payData.assigned_room_number;
+        if (payData.assigned_room_number) assignedCheckoutRoom = payData.assigned_room_number;
+        if (payData.ota_confirmation_no) targetRef = payData.ota_confirmation_no;
+        try {{ localStorage.setItem(`last_stay_ref_${{PROP_ID}}`, targetRef); }} catch (_e) {{}}
+        if (payData.resume_url) {{
+          window._checkoutResumeUrl = window.__prefixAppPath ? window.__prefixAppPath(payData.resume_url) : payData.resume_url;
         }}
-        if (payData.ota_confirmation_no) {{
-          targetRef = payData.ota_confirmation_no;
-        }}
-        try {{
-          localStorage.setItem(`last_stay_ref_${{PROP_ID}}`, targetRef);
-        }} catch (_e) {{}}
-        const checkoutGuestRel = `/hotel/${{PROP_SLUG}}/guest?ref=${{encodeURIComponent(targetRef)}}`;
-        window._checkoutResumeUrl = (payData.resume_url
-          ? (window.__prefixAppPath ? window.__prefixAppPath(payData.resume_url) : payData.resume_url)
-          : `${{window.location.origin}}${{window.__prefixAppPath ? window.__prefixAppPath(checkoutGuestRel) : checkoutGuestRel}}`);
-        ['continueToPreArrivalBtn', 'modalPreArrivalBtn'].forEach(btnId => {{
-          const el = document.getElementById(btnId);
-          if (el && window._checkoutResumeUrl) el.href = window._checkoutResumeUrl;
-        }});
-
-        if (selectedRoomCode === 'HEL-SAF' || safariPackageId) {{
-          const compRes = await fetch('/api/hotel/composite-safari-staging', {{
-            method: 'POST',
-            headers: {{ 'Content-Type': 'application/json' }},
-            body: JSON.stringify({{
-              property_id: PROP_ID,
-              stay_ref: targetRef,
-              guest_name: guestName,
-              guest_email: guestEmail || undefined,
-              guest_phone: guestPhone || undefined,
-              room_code: selectedRoomCode || 'HEL-SAF',
-              room_name: selectedRoomName || 'Junior Lake Suite',
-              adults: selectedAdults,
-              check_in_date: selectedCheckIn || undefined,
-              staging_mode: stagingMode || '1_pre',
-              staging_nights: stagingNights,
-              safari_package_id: safariPackageId || 'ug-bwindi-gorilla-classic-5d',
-              dining_addon_usd: diningAddonUsd,
-              fasttrack_addon_usd: fasttrackAddonUsd,
-              payment_method: selectedMethod,
-              payment_reference: txRef
-            }})
-          }});
-          if (compRes.ok) {{
-            const compData = await compRes.json();
-            if (compData.safari_case_id) {{
-              linkedSafariCaseId = compData.safari_case_id;
-            }}
-            const resolvedSafUrl = compData.safari_portal_url || (compData.schedule_2_safari_outfitter_invoice && compData.schedule_2_safari_outfitter_invoice.client_portal_url) || '';
-            if (resolvedSafUrl) {{
-              linkedSafariPortalUrl = resolvedSafUrl;
-            }}
-            if (compData.return_stay_ref) {{
-              returnStayRef = compData.return_stay_ref;
-            }}
-          }}
-        }}
+        await maybeLinkCompositeSafari('mtn_momo_stk', txRef);
+        showCheckoutConfirmationUi('confirmed', depositAmt, `Your $${{depositAmt.toFixed(2)}} USD payment (${{txRef}}) has been verified in the hotel ledger.`);
       }} catch (err) {{
         showCheckoutError(err.message || 'Payment verification failed. Please check details and try again.');
         if (btn) {{
@@ -20429,59 +21322,6 @@ def render_hotel_checkout_page(
           btn.innerHTML = originalBtnHtml;
         }}
         return;
-      }}
-
-      // 1. Completely hide checkoutFormSection with inline style to override md:grid
-      const formSection = document.getElementById('checkoutFormSection');
-      if (formSection) {{
-        formSection.style.setProperty('display', 'none', 'important');
-      }}
-
-      // 2. Show in-page confirmation section as clean page content
-      const successSection = document.getElementById('checkoutSuccessSection');
-      if (successSection) {{
-        successSection.classList.remove('hidden');
-        successSection.style.setProperty('display', 'block', 'important');
-      }}
-
-      // 3. Update all confirmation labels in page and modal
-      syncCheckoutDisplayState();
-
-      // 4. Update 4-Stage Progress Tracker
-      const stage3Col = document.getElementById('trackerStage3Col');
-      if (stage3Col) {{
-        stage3Col.className = 'flex flex-col items-center space-y-1 text-emerald-400';
-      }}
-      const stage3Icon = document.getElementById('trackerStage3');
-      if (stage3Icon) {{
-        stage3Icon.className = 'w-7 h-7 rounded-full bg-emerald-500/20 border border-emerald-500 flex items-center justify-center';
-        stage3Icon.innerHTML = '<i class="fa-solid fa-check text-xs"></i>';
-      }}
-      const stage3Label = document.getElementById('trackerStage3Label');
-      if (stage3Label) {{
-        stage3Label.className = 'truncate max-w-[80px] sm:max-w-none font-bold text-emerald-400';
-      }}
-
-      const stage4Col = document.getElementById('trackerStage4Col');
-      if (stage4Col) {{
-        stage4Col.className = 'flex flex-col items-center space-y-1 text-[#FF385C]';
-      }}
-      const stage4Icon = document.getElementById('trackerStage4');
-      if (stage4Icon) {{
-        stage4Icon.className = 'w-7 h-7 rounded-full bg-[#FF385C]/20 border-2 border-[#FF385C] flex items-center justify-center shadow-xs text-[#FF385C]';
-      }}
-      const stage4Label = document.getElementById('trackerStage4Label');
-      if (stage4Label) {{
-        stage4Label.className = 'truncate max-w-[80px] sm:max-w-none font-extrabold text-[#FF385C]';
-      }}
-
-      // 5. Scroll window to top so in-page content is directly aligned
-      window.scrollTo(0, 0);
-
-      // 6. Open Centered Native Modal Dialog in Viewport Center
-      const modal = document.getElementById('checkoutSuccessModal');
-      if (modal && typeof modal.showModal === 'function') {{
-        modal.showModal();
       }}
     }}
 

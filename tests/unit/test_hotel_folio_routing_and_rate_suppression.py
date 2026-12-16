@@ -921,7 +921,14 @@ async def test_multi_property_invoice_isolation_production_pin_gate_and_blank_pa
     2. Production environment rejects hardcoded demo PIN '1234' while accepting staff.pin_code and internal override.
     3. /hotel/checkout and /hotel/guest do not pre-fill dummy card/phone values.
     """
-    from app.hotel_models import HotelOperationalPolicyORM, HotelPropertyConfigORM, HotelStaffORM
+    from app.hotel_models import (
+        HotelOperationalPolicyORM,
+        HotelPaymentLinkORM,
+        HotelPaymentSubmissionORM,
+        HotelPaymentTransactionORM,
+        HotelPropertyConfigORM,
+        HotelStaffORM,
+    )
     from app.settings import get_settings
 
     custom_prop_id = "prop_serena_test_iso"
@@ -929,6 +936,12 @@ async def test_multi_property_invoice_isolation_production_pin_gate_and_blank_pa
     staff_id = "staff_sarah_serena_iso"
 
     async with session_scope() as session:
+        await session.execute(delete(HotelPaymentSubmissionORM).where(HotelPaymentSubmissionORM.property_id == custom_prop_id))
+        await session.execute(delete(HotelPaymentLinkORM).where(HotelPaymentLinkORM.property_id == custom_prop_id))
+        await session.execute(delete(HotelPaymentTransactionORM).where(HotelPaymentTransactionORM.property_id == custom_prop_id))
+        await session.execute(delete(HotelPaymentSubmissionORM).where(HotelPaymentSubmissionORM.property_id == custom_prop_id))
+        await session.execute(delete(HotelPaymentLinkORM).where(HotelPaymentLinkORM.property_id == custom_prop_id))
+        await session.execute(delete(HotelPaymentTransactionORM).where(HotelPaymentTransactionORM.property_id == custom_prop_id))
         await session.execute(delete(FolioChargeRecordORM).where(FolioChargeRecordORM.property_id == custom_prop_id))
         await session.execute(delete(OtaBookingLogORM).where(OtaBookingLogORM.property_id == custom_prop_id))
         await session.execute(delete(HotelStaffORM).where(HotelStaffORM.property_id == custom_prop_id))
@@ -1085,6 +1098,9 @@ async def test_multi_property_invoice_isolation_production_pin_gate_and_blank_pa
             monkeypatch.delenv("MEDIA_BUCKET", raising=False)
             get_settings.cache_clear()
 
+        await session.execute(delete(HotelPaymentSubmissionORM).where(HotelPaymentSubmissionORM.property_id == custom_prop_id))
+        await session.execute(delete(HotelPaymentLinkORM).where(HotelPaymentLinkORM.property_id == custom_prop_id))
+        await session.execute(delete(HotelPaymentTransactionORM).where(HotelPaymentTransactionORM.property_id == custom_prop_id))
         await session.execute(delete(FolioChargeRecordORM).where(FolioChargeRecordORM.property_id == custom_prop_id))
         await session.execute(delete(OtaBookingLogORM).where(OtaBookingLogORM.property_id == custom_prop_id))
         await session.execute(delete(HotelStaffORM).where(HotelStaffORM.property_id == custom_prop_id))

@@ -40,6 +40,7 @@ import type { MapCommand } from "../lib/mapCommands";
 import { PERSON_ROLE_OPTIONS } from "../lib/momentCatalog";
 import type { MapEntity } from "../maps/entities/entityModel";
 import type { OutboxEntry } from "../offline/outbox";
+import { getShowcaseClientLink } from "../api";
 import { formatTimeOfDay, tripDayFromTravel } from "../utils";
 import { hasActivePushSubscription, isPushSupported, optInToPush, optOutOfPush } from "../lib/push";
 import { supportsWebGL } from "../lib/webgl";
@@ -1143,11 +1144,34 @@ function InTripStoryContent(props: InTripStorySurfaceProps): ReactElement {
       const next = prev === "classic" ? "hallstatt" : "classic";
       try {
         window.localStorage.setItem("safari_map_chrome_style", next);
+        window.dispatchEvent(new CustomEvent("safari-map-chrome-change", { detail: next }));
       } catch {
         // ignore storage errors
       }
       return next;
     });
+  }, []);
+
+  useEffect(() => {
+    const syncChrome = (event: Event) => {
+      const detail = (event as CustomEvent<"classic" | "hallstatt">).detail;
+      if (detail === "classic" || detail === "hallstatt") {
+        setMapChromeStyle(detail);
+        return;
+      }
+      try {
+        const stored = window.localStorage.getItem("safari_map_chrome_style");
+        if (stored === "classic" || stored === "hallstatt") setMapChromeStyle(stored);
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener("safari-map-chrome-change", syncChrome);
+    window.addEventListener("storage", syncChrome);
+    return () => {
+      window.removeEventListener("safari-map-chrome-change", syncChrome);
+      window.removeEventListener("storage", syncChrome);
+    };
   }, []);
   const initialMissionId = useMemo(() => {
     return new URLSearchParams(window.location.search).get("mission_id");
@@ -1300,23 +1324,25 @@ function InTripStoryContent(props: InTripStorySurfaceProps): ReactElement {
                           const missionId = val.replace("exp:", "");
                           const target = MISSION_CASE_MAP[missionId];
                           if (target) {
-                            window.location.search = `?case_id=${target.caseId}&t=${target.token}&mission_id=${missionId}&mode=3d`;
+                            void getShowcaseClientLink(target.caseId)
+                              .then((res) => {
+                                window.location.search = `?case_id=${encodeURIComponent(res.case_id)}&t=${encodeURIComponent(res.token)}&mission_id=${encodeURIComponent(missionId)}&mode=3d`;
+                              })
+                              .catch(() => {
+                                window.location.search = `?case_id=${encodeURIComponent(target.caseId)}&t=${encodeURIComponent(target.token)}&mission_id=${encodeURIComponent(missionId)}&mode=3d`;
+                              });
                           }
                         } else {
-                          const tokens: Record<string, string> = {
-                            "a69ca2b5583943ad8591446b23c439bf": "6bce66a92a85eb25e767a2627e5fe131",
-                            "case_tz_migration_2026": "7d8f303869a52bdb10c2147e1ad0902c",
-                            "case_jinja_nile_rafting_extreme": "jinja_rafting_token_2026",
-                            "case_rwenzori_margherita_summit": "rwenzori_summit_token_2026",
-                            "case_rwenzori_clara_botanical": "rwenzori_clara_token_2026",
-                            "case_studio_ea6f090d": "mount_elgon_sipi_token_2026",
-                          };
-                          const t =
-                            tokens[val] ||
-                            (val === props.safariCase.id ? (props.proposalToken ?? "") : "");
-                          window.location.search = t
-                            ? `?case_id=${encodeURIComponent(val)}&t=${encodeURIComponent(t)}`
-                            : `?case_id=${encodeURIComponent(val)}`;
+                          void getShowcaseClientLink(val)
+                            .then((res) => {
+                              window.location.search = `?case_id=${encodeURIComponent(res.case_id)}&t=${encodeURIComponent(res.token)}&mode=${encodeURIComponent(mapMode)}`;
+                            })
+                            .catch(() => {
+                              const t = val === props.safariCase.id ? (props.proposalToken ?? "") : "";
+                              window.location.search = t
+                                ? `?case_id=${encodeURIComponent(val)}&t=${encodeURIComponent(t)}`
+                                : `?case_id=${encodeURIComponent(val)}`;
+                            });
                         }
                       }}
                     >

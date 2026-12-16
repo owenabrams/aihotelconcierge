@@ -1626,3 +1626,25 @@ def build_showcase_links_payload() -> list[dict[str, str]]:
             }
         )
     return items
+
+
+DEMO_EXPEDITION_SHOWCASE_IDS: tuple[str, ...] = (
+    "case_tz_migration_2026",
+    "case_jinja_nile_rafting_extreme",
+    "case_rwenzori_margherita_summit",
+    "case_rwenzori_clara_botanical",
+    "case_studio_ea6f090d",
+)
+
+
+def build_showcase_client_link(case_id: str) -> dict[str, str] | None:
+    """Return a freshly signed client link for an allowlisted showcase/demo case ID."""
+    allowlisted = set(PIPELINE_FULL_SHOWCASE_IDS) | set(DEMO_EXPEDITION_SHOWCASE_IDS)
+    if case_id not in allowlisted:
+        return None
+    token = make_proposal_token(case_id, 1)
+    return {
+        "case_id": case_id,
+        "token": token,
+        "path": f"/client/?case_id={case_id}&t={token}",
+    }

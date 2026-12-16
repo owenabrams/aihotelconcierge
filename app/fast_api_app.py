@@ -1159,6 +1159,19 @@ async def get_public_showcase_links() -> dict[str, Any]:
     return {"cases": build_showcase_links_payload()}
 
 
+@app.get("/api/public/showcase-client-link")
+async def get_public_showcase_client_link(
+    case_id: str = Query(..., min_length=1),
+) -> dict[str, str]:
+    """Return a signed client entry link for an allowlisted showcase/expedition journey."""
+    from app.showcase_seed import build_showcase_client_link
+
+    payload = build_showcase_client_link(case_id.strip())
+    if payload is None:
+        raise HTTPException(status_code=404, detail="showcase journey not found")
+    return payload
+
+
 # ---------------------------------------------------------------------------
 # GSMA Edge AI Comparative Evidence & Hotel Offline Runtime
 # ---------------------------------------------------------------------------
@@ -2778,16 +2791,51 @@ async def staff_resend_proposal(
 async def stripe_webhook(
     request: Request,
     handler: SafariResumeHandler = Depends(get_resume_handler),
-) -> dict[str, str]:
-    """Verify the payment signature, dedupe, and confirm the deposit payment.
+) -> dict[str, Any]:
+    """Verify the payment signature, dedupe, and confirm Safari or Hotel payments.
 
-    400 on a bad signature (caller error — Stripe will not retry uselessly);
-    200 on both a fresh delivery and a duplicate delivery (Stripe should not
-    retry an already-processed event); a bug in this handler surfaces as a
-    500 so Stripe *does* retry (transient-error semantics per plan §2.9).
+    400 on a bad signature; 200 on fresh or duplicate deliveries.
     """
     payload = await request.body()
     sig_header = request.headers.get("stripe-signature", "")
+
+    raw_meta: dict[str, Any] = {}
+    try:
+        parsed_raw = json.loads(payload)
+        raw_meta = ((parsed_raw.get("data") or {}).get("object") or {}).get("metadata") or {}
+    except Exception:
+        raw_meta = {}
+
+    if str(raw_meta.get("domain") or "").strip().lower() == "hotel":
+        from app.adapters.hotel_payments import HotelPaymentGatewayAdapter
+        from app.services.hotel_domain_service import HotelDomainService
+
+        prop_id = str(raw_meta.get("property_id") or "").strip()
+        stay_ref = str(raw_meta.get("stay_ref") or "").strip()
+        if not (prop_id and stay_ref):
+            raise HTTPException(status_code=400, detail="hotel webhook missing property_id or stay_ref")
+        async with session_scope() as session:
+            eff = await HotelDomainService.get_effective_hotel_settings(session, prop_id)
+            secret = str(eff.get("stripe_webhook_secret") or get_settings().STRIPE_WEBHOOK_SECRET or "").strip()
+            if not secret:
+                raise HTTPException(status_code=400, detail="stripe_webhook_secret is not configured")
+            try:
+                parsed = HotelPaymentGatewayAdapter.parse_stripe_hotel_event(payload, sig_header, secret)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=f"invalid webhook signature: {exc}") from exc
+            res = await HotelDomainService.confirm_gateway_payment(
+                session=session,
+                property_id=prop_id,
+                stay_ref=stay_ref,
+                gateway="stripe",
+                event_id=parsed["event_id"],
+                amount_usd=float(parsed["amount_usd"] or 0.0),
+                payment_kind=str(raw_meta.get("payment_kind") or "deposit"),
+                payment_link_id=raw_meta.get("payment_link_id"),
+                external_ref=parsed["checkout_session_id"],
+            )
+            return {"status": "ok", "domain": "hotel", "transaction": res}
+
     provider = app.state.services.payment_provider
     try:
         event = provider.verify_webhook(payload, sig_header)
@@ -11127,10 +11175,21 @@ class HotelPropertySettingsUpdateBody(BaseModel):
     payment_gateway_link: str | None = None
     payment_gateway_merchant_id: str | None = None
     payment_gateway_api_key: str | None = None
+    stripe_publishable_key: str | None = None
+    stripe_secret_key: str | None = None
+    stripe_webhook_secret: str | None = None
     flutterwave_public_key: str | None = None
     flutterwave_secret_key: str | None = None
     flutterwave_encryption_key: str | None = None
     flutterwave_merchant_id: str | None = None
+    flutterwave_webhook_hash: str | None = None
+    pesapal_consumer_key: str | None = None
+    pesapal_consumer_secret: str | None = None
+    pesapal_ipn_id: str | None = None
+    flexipay_client_id: str | None = None
+    flexipay_client_secret: str | None = None
+    flexipay_merchant_code: str | None = None
+    allow_pay_on_arrival: bool | None = None
     bank_wire_details: str | None = None
     momo_merchant_code: str | None = None
     airtel_merchant_code: str | None = None
@@ -11358,6 +11417,27 @@ async def test_property_resend_email_endpoint(
         }
 
 
+def _mask_hotel_settings_secrets(eff: dict[str, Any]) -> dict[str, Any]:
+    eff_copy = dict(eff)
+    for key in (
+        "ota_imap_password",
+        "ota_inbound_webhook_secret",
+        "resend_api_key",
+        "sage2_api_key",
+        "jev_api_key",
+        "payment_gateway_api_key",
+        "stripe_secret_key",
+        "stripe_webhook_secret",
+        "flutterwave_secret_key",
+        "flutterwave_encryption_key",
+        "flutterwave_webhook_hash",
+        "pesapal_consumer_secret",
+        "flexipay_client_secret",
+    ):
+        eff_copy[f"{key}_masked"] = _mask_secret(eff_copy.pop(key, "")) or ""
+    return eff_copy
+
+
 @app.get("/api/properties/{property_id_or_slug}/settings")
 async def get_hotel_property_settings_endpoint(property_id_or_slug: str) -> dict[str, Any]:
     """Return full effective per-hotel settings (with 2-tier cascade fallback to global Settings)."""
@@ -11366,22 +11446,7 @@ async def get_hotel_property_settings_endpoint(property_id_or_slug: str) -> dict
     async with session_scope() as session:
         eff = await HotelDomainService.get_effective_hotel_settings(session, property_id_or_slug)
         await session.commit()
-        eff_copy = dict(eff)
-        eff_copy["ota_imap_password_masked"] = _mask_secret(eff_copy.pop("ota_imap_password", "")) or ""
-        eff_copy["ota_inbound_webhook_secret_masked"] = (
-            _mask_secret(eff_copy.pop("ota_inbound_webhook_secret", "")) or ""
-        )
-        eff_copy["resend_api_key_masked"] = _mask_secret(eff_copy.pop("resend_api_key", "")) or ""
-        eff_copy["sage2_api_key_masked"] = _mask_secret(eff_copy.pop("sage2_api_key", "")) or ""
-        eff_copy["jev_api_key_masked"] = _mask_secret(eff_copy.pop("jev_api_key", "")) or ""
-        eff_copy["payment_gateway_api_key_masked"] = _mask_secret(eff_copy.pop("payment_gateway_api_key", "")) or ""
-        eff_copy["flutterwave_secret_key_masked"] = (
-            _mask_secret(eff_copy.pop("flutterwave_secret_key", "")) or ""
-        )
-        eff_copy["flutterwave_encryption_key_masked"] = (
-            _mask_secret(eff_copy.pop("flutterwave_encryption_key", "")) or ""
-        )
-        return eff_copy
+        return _mask_hotel_settings_secrets(eff)
 
 
 @app.put("/api/properties/{property_id_or_slug}/settings")
@@ -11428,24 +11493,36 @@ async def update_hotel_property_settings_endpoint(
             "payment_gateway_vendor",
             "payment_gateway_link",
             "payment_gateway_merchant_id",
+            "stripe_publishable_key",
             "flutterwave_public_key",
             "flutterwave_merchant_id",
+            "pesapal_consumer_key",
+            "pesapal_ipn_id",
+            "flexipay_client_id",
+            "flexipay_merchant_code",
             "bank_wire_details",
         ):
             val = getattr(body, field_name, None)
             if val is not None:
                 setattr(cfg, field_name, val.strip() if isinstance(val, str) else val)
 
-        if body.ota_imap_password is not None and body.ota_imap_password.strip() and "••••" not in body.ota_imap_password:
-            cfg.ota_imap_password = body.ota_imap_password.strip()
-        if body.resend_api_key is not None and body.resend_api_key.strip() and "••••" not in body.resend_api_key:
-            cfg.resend_api_key = body.resend_api_key.strip()
-        if (
-            body.ota_inbound_webhook_secret is not None
-            and body.ota_inbound_webhook_secret.strip()
-            and "••••" not in body.ota_inbound_webhook_secret
+        for secret_field in (
+            "ota_imap_password",
+            "resend_api_key",
+            "ota_inbound_webhook_secret",
+            "payment_gateway_api_key",
+            "stripe_secret_key",
+            "stripe_webhook_secret",
+            "flutterwave_secret_key",
+            "flutterwave_encryption_key",
+            "flutterwave_webhook_hash",
+            "pesapal_consumer_secret",
+            "flexipay_client_secret",
         ):
-            cfg.ota_inbound_webhook_secret = body.ota_inbound_webhook_secret.strip()
+            raw_sec = getattr(body, secret_field, None)
+            if raw_sec is not None and raw_sec.strip() and "••••" not in raw_sec:
+                setattr(cfg, secret_field, raw_sec.strip())
+
         _can_sync_env = (
             resolved_id == "prop_khotels_entebbe"
             and os.getenv("ENVIRONMENT") != "test"
@@ -11461,27 +11538,10 @@ async def update_hotel_property_settings_endpoint(
             if _can_sync_env:
                 _update_env_var("JEV_API_KEY", body.jev_api_key.strip())
                 get_settings.cache_clear()
-        if (
-            body.payment_gateway_api_key is not None
-            and body.payment_gateway_api_key.strip()
-            and "••••" not in body.payment_gateway_api_key
-        ):
-            cfg.payment_gateway_api_key = body.payment_gateway_api_key.strip()
-        if (
-            body.flutterwave_secret_key is not None
-            and body.flutterwave_secret_key.strip()
-            and "••••" not in body.flutterwave_secret_key
-        ):
-            cfg.flutterwave_secret_key = body.flutterwave_secret_key.strip()
-        if (
-            body.flutterwave_encryption_key is not None
-            and body.flutterwave_encryption_key.strip()
-            and "••••" not in body.flutterwave_encryption_key
-        ):
-            cfg.flutterwave_encryption_key = body.flutterwave_encryption_key.strip()
 
-        # Update operational policy values (MoMo, Airtel, USD->UGX rate) if provided
         policy = await get_or_create_operational_policy(session, resolved_id)
+        if body.allow_pay_on_arrival is not None:
+            policy.allow_pay_on_arrival = bool(body.allow_pay_on_arrival)
         if body.momo_merchant_code is not None and body.momo_merchant_code.strip():
             policy.momo_merchant_code = body.momo_merchant_code.strip()
         if body.airtel_merchant_code is not None and body.airtel_merchant_code.strip():
@@ -11489,7 +11549,6 @@ async def update_hotel_property_settings_endpoint(
         if body.usd_to_ugx_rate is not None and body.usd_to_ugx_rate > 0:
             policy.usd_to_ugx_rate = float(body.usd_to_ugx_rate)
 
-        # Log system-wide audit event
         import json
         await HotelDomainService.log_audit_event(
             session=session,
@@ -11499,32 +11558,17 @@ async def update_hotel_property_settings_endpoint(
             staff_name="Hotel Administrator",
             staff_role="Admin",
             details_json=json.dumps({
-                "updated_fields": [k for k, v in body.model_dump(exclude_unset=True).items() if "secret" not in k and "key" not in k]
+                "updated_fields": [k for k, v in body.model_dump(exclude_unset=True).items() if "secret" not in k and "key" not in k and "hash" not in k]
             }),
             status="success",
         )
 
         await session.commit()
         eff = await HotelDomainService.get_effective_hotel_settings(session, resolved_id)
-        eff_copy = dict(eff)
-        eff_copy["ota_imap_password_masked"] = _mask_secret(eff_copy.pop("ota_imap_password", "")) or ""
-        eff_copy["ota_inbound_webhook_secret_masked"] = (
-            _mask_secret(eff_copy.pop("ota_inbound_webhook_secret", "")) or ""
-        )
-        eff_copy["resend_api_key_masked"] = _mask_secret(eff_copy.pop("resend_api_key", "")) or ""
-        eff_copy["sage2_api_key_masked"] = _mask_secret(eff_copy.pop("sage2_api_key", "")) or ""
-        eff_copy["jev_api_key_masked"] = _mask_secret(eff_copy.pop("jev_api_key", "")) or ""
-        eff_copy["payment_gateway_api_key_masked"] = _mask_secret(eff_copy.pop("payment_gateway_api_key", "")) or ""
-        eff_copy["flutterwave_secret_key_masked"] = (
-            _mask_secret(eff_copy.pop("flutterwave_secret_key", "")) or ""
-        )
-        eff_copy["flutterwave_encryption_key_masked"] = (
-            _mask_secret(eff_copy.pop("flutterwave_encryption_key", "")) or ""
-        )
         return {
             "status": "updated",
             "property_id": resolved_id,
-            "settings": eff_copy,
+            "settings": _mask_hotel_settings_secrets(eff),
         }
 
 
@@ -14698,6 +14742,8 @@ class StayPaymentOverrideBody(BaseModel):
     num_adults: int | None = Field(default=None, ge=1, description="Number of guests / delegates")
     pricing_basis: str | None = Field(default=None, description="Pricing basis (per_night, per_delegate_day, flat_venue_day, etc.)")
     source_channel: str | None = Field(default=None, description="Booking source channel")
+    payment_kind: Literal["deposit", "balance", "extra_settlement", "refund"] = Field(default="deposit")
+    folio_target: Literal["personal", "master"] = Field(default="personal")
 
 
 @app.post("/api/stays/{ref_or_id}/record-payment")
@@ -14896,6 +14942,27 @@ async def record_stay_payment_endpoint(
                 )
 
         await session.commit()
+
+        await HotelDomainService.record_hotel_payment(
+            session,
+            property_id=prop_id,
+            stay_ref=stay.ota_confirmation_no or ref_or_id,
+            amount_usd=float(body.amount_paid_usd),
+            payment_kind=body.payment_kind or "deposit",
+            folio_target=body.folio_target or "personal",
+            payment_method=body.payment_method,
+            provider="manual_override",
+            external_ref=body.reference or f"MANUAL-{uuid.uuid4().hex[:8].upper()}",
+            idempotency_key=(
+                f"manual_stay:{stay.ota_confirmation_no or ref_or_id}:{body.reference}"
+                if (body.reference or "").strip()
+                else f"manual_stay:{stay.ota_confirmation_no or ref_or_id}:{uuid.uuid4().hex[:10]}"
+            ),
+            verified_by_staff_id=body.authorized_by,
+            cashier_pin_verified=True,
+            notes=body.notes,
+            send_receipt_email=False,
+        )
 
         # Best-effort Official Booking Voucher dispatch via shared hotel email service
         payment_method_labels = {
@@ -17155,12 +17222,12 @@ async def get_split_folios_query_endpoint(
     stay_ref: str = Query(...),
     is_guest_facing: bool = False,
 ) -> dict[str, Any]:
-    """Query-parameter split billing folios lookup (safe for stay_refs containing slashes)."""
+    """Query-parameter unified hotel folio & split billing ledger (safe for stay_refs containing slashes)."""
     from app.services.hotel_domain_service import HotelDomainService
 
     async with session_scope() as session:
         property_id = await _resolve_property_id(session, property_id, allow_unknown=True)
-        return await HotelDomainService.get_split_folios(
+        return await HotelDomainService.compute_hotel_folio(
             session=session,
             property_id=property_id,
             stay_ref=stay_ref,
@@ -17174,12 +17241,12 @@ async def get_split_folios_endpoint(
     stay_ref: str,
     is_guest_facing: bool = False,
 ) -> dict[str, Any]:
-    """Retrieve split billing folios: Folio A (Master Company) vs Folio B (Personal Guest Extras)."""
+    """Retrieve unified hotel ledger: room, deposit, transactions, proofs, links & Master/Personal folios."""
     from app.services.hotel_domain_service import HotelDomainService
 
     async with session_scope() as session:
         property_id = await _resolve_property_id(session, property_id, allow_unknown=True)
-        return await HotelDomainService.get_split_folios(
+        return await HotelDomainService.compute_hotel_folio(
             session=session,
             property_id=property_id,
             stay_ref=stay_ref,
@@ -17410,16 +17477,545 @@ async def stk_simulate_approve_endpoint(
     property_id: str,
     transaction_reference: str,
 ) -> dict[str, Any]:
-    """Immediately force approval of an STK push transaction (sandbox test & front desk demo bypass)."""
+    """Immediately force approval of an STK push transaction (local / sandbox mode only)."""
     from app.services.hotel_domain_service import HotelDomainService
 
     async with session_scope() as session:
         property_id = await _resolve_property_id(session, property_id, allow_unknown=True)
-        return await HotelDomainService.simulate_stk_approval(
-            session=session,
-            property_id=property_id,
-            transaction_reference=transaction_reference,
+        try:
+            return await HotelDomainService.simulate_stk_approval(
+                session=session,
+                property_id=property_id,
+                transaction_reference=transaction_reference,
+            )
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+# ---------------------------------------------------------------------------
+# Hotel Multi-Gateway Payment Links, Proof Queue, Checkout Intent & Reconciliation
+# ---------------------------------------------------------------------------
+
+
+@app.get("/api/properties/{property_id}/payment-capabilities")
+async def get_hotel_payment_capabilities_endpoint(property_id: str) -> dict[str, Any]:
+    """Return non-secret readiness status of all 5 online gateways + Bank Wire + MoMo + Pay-on-Arrival policy."""
+    from app.services.hotel_domain_service import HotelDomainService
+
+    async with session_scope() as session:
+        property_id = await _resolve_property_id(session, property_id, allow_unknown=True)
+        eff = await HotelDomainService.get_effective_hotel_settings(session, property_id)
+        caps = dict(eff.get("payment_capabilities") or {})
+        caps["property_id"] = eff.get("property_id")
+        caps["property_name"] = eff.get("property_name")
+        caps["property_slug"] = eff.get("property_slug")
+        caps["usd_to_ugx_rate"] = eff.get("usd_to_ugx_rate", 3750.0)
+        caps["momo_merchant_code"] = eff.get("momo_merchant_code", "")
+        caps["airtel_merchant_code"] = eff.get("airtel_merchant_code", "")
+        caps["bank_wire_details"] = eff.get("bank_wire_details", "")
+        caps["payment_gateway_vendor"] = eff.get("payment_gateway_vendor", "")
+        caps["allow_pay_on_arrival"] = bool(eff.get("allow_pay_on_arrival", False))
+        return caps
+
+
+class HotelPaymentLinkCreateBody(BaseModel):
+    payment_kind: Literal["deposit", "balance", "extra_settlement", "custom"] = "balance"
+    folio_target: Literal["personal", "master"] = "personal"
+    amount_usd: float | None = Field(default=None, gt=0)
+    gateway: str | None = None
+    created_by: str = "Front Desk"
+    send_email: bool = False
+
+
+@app.post("/api/properties/{property_id}/stays/{stay_ref}/payment-links")
+async def create_hotel_payment_link_endpoint(
+    property_id: str,
+    stay_ref: str,
+    body: HotelPaymentLinkCreateBody,
+) -> dict[str, Any]:
+    """Generate a hosted payment link for a hotel stay's deposit, balance, open extras, or custom amount."""
+    from app.services.hotel_domain_service import HotelDomainService
+
+    async with session_scope() as session:
+        property_id = await _resolve_property_id(session, property_id, allow_unknown=True)
+        base_url = await effective_public_base_url(get_settings(), session)
+        try:
+            return await HotelDomainService.create_hotel_payment_link(
+                session,
+                property_id=property_id,
+                stay_ref=stay_ref,
+                payment_kind=body.payment_kind,
+                folio_target=body.folio_target,
+                amount_usd=body.amount_usd,
+                requested_gateway=body.gateway,
+                created_by=body.created_by,
+                send_email=body.send_email,
+                public_base_url=base_url,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/properties/{property_id}/payment-links")
+async def list_hotel_payment_links_endpoint(
+    property_id: str,
+    stay_ref: str | None = None,
+) -> dict[str, Any]:
+    from app.services.hotel_domain_service import HotelDomainService
+
+    async with session_scope() as session:
+        property_id = await _resolve_property_id(session, property_id, allow_unknown=True)
+        items = await HotelDomainService.list_hotel_payment_links(
+            session, property_id, stay_ref=stay_ref
         )
+        return {"property_id": property_id, "links": items}
+
+
+class HotelCheckoutIntentBody(BaseModel):
+    mode: Literal["pay_on_arrival", "online_gateway"] = "online_gateway"
+    payment_kind: Literal["deposit", "balance", "extra_settlement", "custom"] = "deposit"
+    amount_usd: float = Field(..., gt=0)
+    gateway: str | None = None
+    guest_name: str = Field(..., min_length=1)
+    guest_email: str | None = None
+    guest_phone: str | None = None
+    room_type_name: str | None = None
+    check_in_date: str | None = None
+    check_out_date: str | None = None
+    payout_total_usd: float | None = None
+    num_adults: int = Field(default=1, ge=1)
+    arrival_note: str | None = None
+
+
+@app.post("/api/properties/{property_id}/stays/{stay_ref}/checkout-intent")
+async def hotel_checkout_intent_endpoint(
+    property_id: str,
+    stay_ref: str,
+    body: HotelCheckoutIntentBody,
+) -> dict[str, Any]:
+    """Process public checkout holds (Pay-on-Arrival ONLY if admin allows) or launch hosted gateway link."""
+    import uuid
+    from app.hotel_models import OtaBookingLogORM
+    from app.jev_engine import get_or_create_operational_policy, resolve_operational_business_date
+    from app.services.hotel_domain_service import HotelDomainService
+
+    async with session_scope() as session:
+        property_id = await _resolve_property_id(session, property_id, allow_unknown=True)
+        policy = await get_or_create_operational_policy(session, property_id)
+        allow_poa = bool(getattr(policy, "allow_pay_on_arrival", False) or False)
+
+        if body.mode == "pay_on_arrival" and not allow_poa:
+            raise HTTPException(
+                status_code=403,
+                detail="Pay on Arrival is disabled by property policy. Please complete online payment or submit a Bank Wire / Mobile Money reference.",
+            )
+
+        stay, _ = await HotelDomainService._resolve_stay_for_payment(session, property_id, stay_ref)
+        biz_info = resolve_operational_business_date(cutoff_hour=policy.business_date_cutoff_hour)
+        if not stay:
+            ci = (body.check_in_date or "").strip() or biz_info["business_date"]
+            co = (body.check_out_date or "").strip() or ci
+            total_val = float(body.payout_total_usd) if body.payout_total_usd and body.payout_total_usd > 0 else round(body.amount_usd / 0.3, 2)
+            stay_status = "reserved_pay_on_arrival" if body.mode == "pay_on_arrival" else "created"
+            note_txt = (
+                f"Provisional room hold (Pay on Arrival authorized; $0.00 paid upfront). {body.arrival_note or ''}".strip()
+                if body.mode == "pay_on_arrival"
+                else f"Online checkout initiated for ${body.amount_usd:.2f} USD."
+            )
+            stay = OtaBookingLogORM(
+                id=f"ota_{uuid.uuid4().hex[:12]}",
+                property_id=property_id,
+                case_id=f"stay_{stay_ref.lower().replace('-', '_')}",
+                source_channel="direct_checkout",
+                ota_confirmation_no=stay_ref,
+                guest_name=body.guest_name.strip(),
+                guest_email=(body.guest_email or "").strip() or None,
+                guest_phone=(body.guest_phone or "").strip() or None,
+                check_in_date=ci,
+                check_out_date=co,
+                room_type_name=(body.room_type_name or "").strip() or "Classic Standard Room",
+                num_adults=body.num_adults,
+                num_children=0,
+                payout_total_usd=total_val,
+                raw_email_subject=f"Direct Hold: {body.guest_name.strip()} ({stay_ref})",
+                raw_email_snippet=note_txt,
+                processing_status=stay_status,
+                created_at=_utcnow(),
+            )
+            session.add(stay)
+            await session.flush()
+        elif body.mode == "pay_on_arrival":
+            curr_st = (stay.processing_status or "created").strip().lower()
+            if curr_st in ("created", "inquiry_pending"):
+                stay.processing_status = "reserved_pay_on_arrival"
+
+        if body.mode == "pay_on_arrival":
+            try:
+                from app.services.hotel_notification_service import dispatch_staff_notification
+
+                await dispatch_staff_notification(
+                    session,
+                    property_id,
+                    category="pay_on_arrival",
+                    severity="normal",
+                    title=f"Pay-on-Arrival Hold: {stay.guest_name} ({stay.ota_confirmation_no})",
+                    message=f"Guest reserved room on Pay-on-Arrival policy ($0.00 paid upfront). Collect balance at Front Desk check-in.",
+                    stay_ref=stay.ota_confirmation_no,
+                    source_channel="direct_checkout",
+                    target_role="Front Desk",
+                    notify_email=False,
+                    commit=False,
+                )
+            except Exception:
+                pass
+            await session.commit()
+            return {
+                "mode": "pay_on_arrival",
+                "status": stay.processing_status,
+                "stay_ref": stay.ota_confirmation_no,
+                "paid_total_usd": 0.0,
+                "message": "Room allotment held under Pay-on-Arrival policy ($0.00 collected upfront). Settle at Front Desk.",
+            }
+
+        await session.commit()
+        base_url = await effective_public_base_url(get_settings(), session)
+        link_res = await HotelDomainService.create_hotel_payment_link(
+            session,
+            property_id=property_id,
+            stay_ref=stay.ota_confirmation_no or stay_ref,
+            payment_kind=body.payment_kind,
+            amount_usd=body.amount_usd,
+            requested_gateway=body.gateway,
+            created_by="Guest Checkout",
+            public_base_url=base_url,
+        )
+        return {"mode": "online_gateway", "stay_ref": stay.ota_confirmation_no or stay_ref, **link_res}
+
+
+class HotelPaymentSubmissionBody(BaseModel):
+    method: Literal["bank_wire", "mobile_money", "external_bank_link", "cash_promise"] = "bank_wire"
+    payment_kind: Literal["deposit", "balance", "extra_settlement"] = "deposit"
+    amount_usd: float = Field(..., gt=0)
+    provider_label: str | None = None
+    reference: str | None = Field(default=None, max_length=160)
+    phone_number: str | None = None
+    proof_file_url: str | None = None
+    notes: str | None = None
+    guest_name: str | None = None
+    guest_email: str | None = None
+    room_type_name: str | None = None
+    check_in_date: str | None = None
+    check_out_date: str | None = None
+    payout_total_usd: float | None = None
+
+
+@app.post("/api/properties/{property_id}/stays/{stay_ref}/payment-submission")
+async def submit_hotel_payment_proof_endpoint(
+    property_id: str,
+    stay_ref: str,
+    body: HotelPaymentSubmissionBody,
+) -> dict[str, Any]:
+    """Guest submits Bank Wire / MoMo / External Bank Link reference for Ops verification (never self-confirms)."""
+    from app.services.hotel_domain_service import HotelDomainService
+
+    async with session_scope() as session:
+        property_id = await _resolve_property_id(session, property_id, allow_unknown=True)
+        return await HotelDomainService.submit_hotel_payment_proof(
+            session,
+            property_id=property_id,
+            stay_ref=stay_ref,
+            method=body.method,
+            payment_kind=body.payment_kind,
+            amount_usd=body.amount_usd,
+            provider_label=body.provider_label,
+            reference=body.reference,
+            phone_number=body.phone_number,
+            proof_file_url=body.proof_file_url,
+            notes=body.notes,
+            guest_name=body.guest_name,
+            guest_email=body.guest_email,
+            room_type_name=body.room_type_name,
+            check_in_date=body.check_in_date,
+            check_out_date=body.check_out_date,
+            payout_total_usd=body.payout_total_usd,
+        )
+
+
+@app.get("/api/properties/{property_id}/payment-submissions")
+async def list_hotel_payment_submissions_endpoint(
+    property_id: str,
+    status: str = "all",
+) -> dict[str, Any]:
+    from app.services.hotel_domain_service import HotelDomainService
+
+    async with session_scope() as session:
+        property_id = await _resolve_property_id(session, property_id, allow_unknown=True)
+        items = await HotelDomainService.list_hotel_payment_submissions(
+            session, property_id, status=status
+        )
+        return {"property_id": property_id, "submissions": items}
+
+
+class HotelPaymentReviewBody(BaseModel):
+    reviewer_name: str = "Front Desk Cashier"
+    cashier_staff_id: str | None = None
+    cashier_pin: str | None = None
+    review_notes: str | None = None
+    override_amount_usd: float | None = Field(default=None, gt=0)
+    override_reference: str | None = None
+
+
+@app.post("/api/properties/{property_id}/payment-submissions/{submission_id}/approve")
+async def approve_hotel_payment_submission_endpoint(
+    property_id: str,
+    submission_id: str,
+    body: HotelPaymentReviewBody,
+) -> dict[str, Any]:
+    from app.services.hotel_domain_service import HotelDomainService
+
+    async with session_scope() as session:
+        property_id = await _resolve_property_id(session, property_id, allow_unknown=True)
+        try:
+            return await HotelDomainService.review_hotel_payment_submission(
+                session,
+                property_id=property_id,
+                submission_id=submission_id,
+                action="approve",
+                reviewer_name=body.reviewer_name,
+                cashier_staff_id=body.cashier_staff_id,
+                cashier_pin=body.cashier_pin,
+                review_notes=body.review_notes,
+                override_amount_usd=body.override_amount_usd,
+                override_reference=body.override_reference,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/properties/{property_id}/payment-submissions/{submission_id}/reject")
+async def reject_hotel_payment_submission_endpoint(
+    property_id: str,
+    submission_id: str,
+    body: HotelPaymentReviewBody,
+) -> dict[str, Any]:
+    from app.services.hotel_domain_service import HotelDomainService
+
+    async with session_scope() as session:
+        property_id = await _resolve_property_id(session, property_id, allow_unknown=True)
+        try:
+            return await HotelDomainService.review_hotel_payment_submission(
+                session,
+                property_id=property_id,
+                submission_id=submission_id,
+                action="reject",
+                reviewer_name=body.reviewer_name,
+                cashier_staff_id=body.cashier_staff_id,
+                cashier_pin=body.cashier_pin,
+                review_notes=body.review_notes,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/properties/{property_id}/reconciliation")
+async def get_hotel_reconciliation_endpoint(
+    property_id: str,
+    business_date: str | None = None,
+    format: str = "json",
+):
+    """Return Night-Audit & Cashier Reconciliation totals by payment rail (JSON or CSV)."""
+    import csv
+    import io
+    from fastapi.responses import Response
+    from app.services.hotel_domain_service import HotelDomainService
+
+    async with session_scope() as session:
+        property_id = await _resolve_property_id(session, property_id, allow_unknown=True)
+        report = await HotelDomainService.get_reconciliation_report(
+            session, property_id, business_date=business_date
+        )
+        if format.lower() == "csv":
+            buf = io.StringIO()
+            writer = csv.writer(buf)
+            writer.writerow([
+                "Transaction ID",
+                "Business Date",
+                "Stay Ref",
+                "Kind",
+                "Folio",
+                "Method",
+                "Provider",
+                "Amount USD",
+                "Amount UGX",
+                "External Ref",
+                "Verified By",
+                "Created At",
+            ])
+            for tx in report["transactions"]:
+                writer.writerow([
+                    tx["id"],
+                    tx["business_date"] or "",
+                    tx["stay_ref"],
+                    tx["payment_kind"],
+                    tx["folio_target"],
+                    tx["payment_method"],
+                    tx["provider"],
+                    tx["amount_usd"],
+                    tx["amount_ugx"],
+                    tx["external_ref"] or "",
+                    tx["verified_by_staff_id"] or "",
+                    tx["created_at"] or "",
+                ])
+            return Response(
+                content=buf.getvalue(),
+                media_type="text/csv",
+                headers={
+                    "Content-Disposition": f'attachment; filename="reconciliation_{property_id}_{report["business_date"]}.csv"'
+                },
+            )
+        return report
+
+
+@app.post("/api/webhooks/flutterwave")
+async def flutterwave_webhook_endpoint(request: Request) -> dict[str, Any]:
+    """Verify Flutterwave `verif-hash` and idempotently confirm a hotel payment."""
+    from app.adapters.hotel_payments import HotelPaymentGatewayAdapter
+    from app.services.hotel_domain_service import HotelDomainService
+
+    raw = await request.body()
+    try:
+        payload = json.loads(raw)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="invalid json payload") from exc
+
+    data = payload.get("data") or {}
+    meta = payload.get("meta") or payload.get("meta_data") or data.get("meta") or {}
+    prop_id = str(meta.get("property_id") or "").strip()
+    stay_ref = str(meta.get("stay_ref") or "").strip()
+    if not (prop_id and stay_ref):
+        raise HTTPException(status_code=400, detail="missing property_id or stay_ref in webhook metadata")
+
+    async with session_scope() as session:
+        eff = await HotelDomainService.get_effective_hotel_settings(session, prop_id)
+        expected_hash = str(eff.get("flutterwave_webhook_hash") or eff.get("flutterwave_secret_key") or "").strip()
+        sig = request.headers.get("verif-hash")
+        if expected_hash and not HotelPaymentGatewayAdapter.verify_flutterwave_signature(sig, expected_hash):
+            raise HTTPException(status_code=401, detail="invalid flutterwave verif-hash")
+
+        status_val = str(data.get("status") or payload.get("status") or "").lower()
+        if status_val not in ("successful", "completed"):
+            return {"status": "ignored", "gateway_status": status_val}
+
+        tx_id = str(data.get("id") or data.get("tx_ref") or payload.get("id") or "")
+        amount_usd = float(data.get("amount") or 0.0)
+        res = await HotelDomainService.confirm_gateway_payment(
+            session=session,
+            property_id=prop_id,
+            stay_ref=stay_ref,
+            gateway="flutterwave",
+            event_id=tx_id or f"flw_{uuid.uuid4().hex[:10]}",
+            amount_usd=amount_usd,
+            payment_kind=str(meta.get("payment_kind") or "deposit"),
+            payment_link_id=meta.get("payment_link_id") or data.get("tx_ref"),
+            external_ref=str(data.get("flw_ref") or tx_id),
+        )
+        return {"status": "ok", "transaction": res}
+
+
+@app.post("/api/webhooks/pesapal")
+async def pesapal_webhook_endpoint(request: Request) -> dict[str, Any]:
+    """Receive Pesapal v3 IPN callback and confirm matching hotel payment link."""
+    from app.hotel_models import HotelPaymentLinkORM
+    from app.services.hotel_domain_service import HotelDomainService
+
+    raw = await request.body()
+    try:
+        payload = json.loads(raw) if raw else {}
+    except Exception:
+        payload = {}
+    tracking_id = str(
+        payload.get("OrderTrackingId")
+        or request.query_params.get("OrderTrackingId")
+        or ""
+    ).strip()
+    merchant_ref = str(
+        payload.get("OrderMerchantReference")
+        or request.query_params.get("OrderMerchantReference")
+        or ""
+    ).strip()
+    if not (tracking_id or merchant_ref):
+        raise HTTPException(status_code=400, detail="missing Pesapal OrderTrackingId or OrderMerchantReference")
+
+    async with session_scope() as session:
+        stmt = select(HotelPaymentLinkORM).where(
+            or_(
+                HotelPaymentLinkORM.id == merchant_ref,
+                HotelPaymentLinkORM.gateway_session_id == tracking_id,
+            )
+        ).limit(1)
+        link = (await session.execute(stmt)).scalars().first()
+        if not link:
+            raise HTTPException(status_code=404, detail="matching hotel payment link not found")
+        res = await HotelDomainService.confirm_gateway_payment(
+            session=session,
+            property_id=link.property_id,
+            stay_ref=link.stay_ref,
+            gateway="pesapal",
+            event_id=tracking_id or link.id,
+            amount_usd=float(link.amount_usd),
+            payment_kind=link.payment_kind,
+            payment_link_id=link.id,
+            external_ref=tracking_id or merchant_ref,
+        )
+        return {"status": "ok", "transaction": res}
+
+
+@app.post("/api/webhooks/flexipay")
+async def flexipay_webhook_endpoint(request: Request) -> dict[str, Any]:
+    """Receive Stanbic FlexiPay webhook callback and confirm matching hotel payment link."""
+    from app.hotel_models import HotelPaymentLinkORM
+    from app.services.hotel_domain_service import HotelDomainService
+
+    raw = await request.body()
+    try:
+        payload = json.loads(raw)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="invalid json payload") from exc
+    tx_ref = str(payload.get("transactionReference") or payload.get("tx_ref") or payload.get("payment_link_id") or "").strip()
+    if not tx_ref:
+        raise HTTPException(status_code=400, detail="missing transactionReference")
+
+    async with session_scope() as session:
+        link = (
+            await session.execute(
+                select(HotelPaymentLinkORM).where(
+                    or_(
+                        HotelPaymentLinkORM.id == tx_ref,
+                        HotelPaymentLinkORM.gateway_session_id == tx_ref,
+                    )
+                ).limit(1)
+            )
+        ).scalars().first()
+        if not link:
+            raise HTTPException(status_code=404, detail="matching hotel payment link not found")
+        res = await HotelDomainService.confirm_gateway_payment(
+            session=session,
+            property_id=link.property_id,
+            stay_ref=link.stay_ref,
+            gateway="stanbic_flexipay",
+            event_id=str(payload.get("event_id") or tx_ref),
+            amount_usd=float(payload.get("amount_usd") or link.amount_usd),
+            payment_kind=link.payment_kind,
+            payment_link_id=link.id,
+            external_ref=str(payload.get("bank_reference") or tx_ref),
+        )
+        return {"status": "ok", "transaction": res}
 
 
 class BulkRoomingBody(BaseModel):

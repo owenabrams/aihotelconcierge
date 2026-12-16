@@ -1033,6 +1033,7 @@ class HotelOperationalPolicyORM(Base):
     absa_pos_terminal_id: Mapped[str] = mapped_column(String(64), nullable=False, default="ABSA-ENT-01")
     equity_pos_terminal_id: Mapped[str] = mapped_column(String(64), nullable=False, default="EQTY-ENT-02")
     stk_push_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    allow_pay_on_arrival: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
     )
@@ -1100,10 +1101,20 @@ class HotelPropertyConfigORM(Base):
     payment_gateway_link: Mapped[str | None] = mapped_column(String(512), nullable=True, default=None)
     payment_gateway_merchant_id: Mapped[str | None] = mapped_column(String(128), nullable=True, default=None)
     payment_gateway_api_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    stripe_publishable_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    stripe_secret_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    stripe_webhook_secret: Mapped[str | None] = mapped_column(String(255), nullable=True)
     flutterwave_public_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
     flutterwave_secret_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
     flutterwave_encryption_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
     flutterwave_merchant_id: Mapped[str | None] = mapped_column(String(128), nullable=True, default=None)
+    flutterwave_webhook_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    pesapal_consumer_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    pesapal_consumer_secret: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    pesapal_ipn_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    flexipay_client_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    flexipay_client_secret: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    flexipay_merchant_code: Mapped[str | None] = mapped_column(String(128), nullable=True)
     bank_wire_details: Mapped[str | None] = mapped_column(
         Text,
         nullable=True,
@@ -1449,4 +1460,123 @@ class HotelStkPushTransactionORM(Base):
     initiated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     error_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+# ---------------------------------------------------------------------------
+# Canonical Hotel Payment Ledger, Guest Proof Submissions & Payment Links
+# ---------------------------------------------------------------------------
+
+
+class HotelPaymentTransactionORM(Base):
+    """Canonical financial receipt/refund ledger for hotel stays and folios."""
+
+    __tablename__ = "hotel_payment_transactions"
+    __table_args__ = (
+        Index("ix_hotel_pay_tx_prop_stay", "property_id", "stay_ref"),
+        Index("ix_hotel_pay_tx_prop_biz", "property_id", "business_date"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    property_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("properties.id"), nullable=False, index=True
+    )
+    stay_ref: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    case_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    payment_kind: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="deposit"
+    )  # "deposit" | "balance" | "extra_settlement" | "refund"
+    folio_target: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="personal"
+    )  # "personal" | "master"
+    payment_method: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="bank_wire"
+    )
+    provider: Mapped[str] = mapped_column(String(64), nullable=False, default="manual")
+    amount_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    amount_ugx: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    exchange_rate: Mapped[float] = mapped_column(Float, nullable=False, default=3750.0)
+    currency: Mapped[str] = mapped_column(String(12), nullable=False, default="USD")
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="confirmed"
+    )  # "confirmed" | "refunded" | "voided"
+    external_ref: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    idempotency_key: Mapped[str | None] = mapped_column(
+        String(160), unique=True, nullable=True, index=True
+    )
+    verified_by_staff_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    cashier_pin_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    business_date: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    receipt_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+
+
+class HotelPaymentSubmissionORM(Base):
+    """Guest-submitted out-of-band payment proof (Bank Wire / MoMo / External Link) awaiting Ops verification."""
+
+    __tablename__ = "hotel_payment_submissions"
+    __table_args__ = (
+        Index("ix_hotel_pay_sub_prop_status", "property_id", "status"),
+        Index("ix_hotel_pay_sub_stay", "property_id", "stay_ref"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    property_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("properties.id"), nullable=False, index=True
+    )
+    stay_ref: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    guest_name: Mapped[str] = mapped_column(String(255), nullable=False, default="Valued Guest")
+    guest_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    payment_kind: Mapped[str] = mapped_column(String(32), nullable=False, default="deposit")
+    method: Mapped[str] = mapped_column(
+        String(48), nullable=False, default="bank_wire"
+    )  # "bank_wire" | "mobile_money" | "external_bank_link" | "cash_promise"
+    provider_label: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    amount_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    amount_ugx: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    reference: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    phone_number: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    proof_file_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="pending_review"
+    )  # "pending_review" | "approved" | "rejected"
+    reviewed_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    review_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    linked_transaction_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class HotelPaymentLinkORM(Base):
+    """Server-generated trackable hosted payment link for hotel deposit, balance, extras, or custom invoice."""
+
+    __tablename__ = "hotel_payment_links"
+    __table_args__ = (
+        Index("ix_hotel_pay_link_prop_stay", "property_id", "stay_ref"),
+        Index("ix_hotel_pay_link_status", "property_id", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    property_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("properties.id"), nullable=False, index=True
+    )
+    stay_ref: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    payment_kind: Mapped[str] = mapped_column(String(32), nullable=False, default="deposit")
+    folio_target: Mapped[str] = mapped_column(String(16), nullable=False, default="personal")
+    amount_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    amount_ugx: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    currency: Mapped[str] = mapped_column(String(12), nullable=False, default="USD")
+    gateway_vendor: Mapped[str] = mapped_column(String(64), nullable=False, default="external_bank_link")
+    checkout_url: Mapped[str] = mapped_column(String(1024), nullable=False)
+    gateway_session_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="active"
+    )  # "active" | "paid" | "expired" | "cancelled"
+    requires_manual_proof: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    linked_transaction_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+
 

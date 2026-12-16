@@ -8,6 +8,8 @@
  * and local high-res curated safari trail nodes with bearing sync.
  */
 
+import { resolveClientPortalUrl } from "../../lib/assetUrl";
+
 export type TrailImageNode = {
   id: string;
   locationName: string;
@@ -175,7 +177,7 @@ export const BUNDLED_SAFARI_TRAIL_NODES: TrailImageNode[] = [
     latitude: 0.5450,
     longitude: 33.0880,
     compassAngle: 345,
-    imageUrl: "/client/landing/nile-overtime-drop-grade5.webp",
+    imageUrl: resolveClientPortalUrl("/client/landing/nile-overtime-drop-grade5.webp"),
     capturedAt: "2026-10-15T10:45:00Z",
     caption: "High-volume Grade 5 standing crest and 4-meter stepped waterfall drop with explosive hydraulic cushions.",
     tags: ["jinja", "nile", "rafting", "overtime", "whitewater", "raftafrica"],
@@ -190,7 +192,7 @@ export const BUNDLED_SAFARI_TRAIL_NODES: TrailImageNode[] = [
     latitude: 0.5750,
     longitude: 33.0645,
     compassAngle: 330,
-    imageUrl: "/client/landing/nile-the-bad-place-itanda.webp",
+    imageUrl: resolveClientPortalUrl("/client/landing/nile-the-bad-place-itanda.webp"),
     capturedAt: "2026-10-15T14:00:00Z",
     caption: "Africa's most notorious churning hydraulic keeper hole delivering weightless flips and adrenaline rushes.",
     tags: ["jinja", "nile", "bad-place", "whitewater", "extreme", "raftafrica"],
@@ -205,7 +207,7 @@ export const BUNDLED_SAFARI_TRAIL_NODES: TrailImageNode[] = [
     latitude: 0.6002,
     longitude: 33.0577,
     compassAngle: 25,
-    imageUrl: "/client/landing/nile-the-bad-place-itanda.webp",
+    imageUrl: resolveClientPortalUrl("/client/landing/nile-the-bad-place-itanda.webp"),
     capturedAt: "2026-10-15T14:30:00Z",
     caption: "Roaring Grade 5+ cataracts and sacred basalt ledges where the Nile thunders through prehistoric fissures.",
     tags: ["itanda", "falls", "nile", "cataracts", "sacred", "raftafrica"],

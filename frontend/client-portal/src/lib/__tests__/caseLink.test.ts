@@ -17,6 +17,7 @@ import { readAndConsumeCaseLink } from "../caseLink";
 describe("readAndConsumeCaseLink", () => {
   beforeEach(() => {
     localStorage.clear();
+    setStoredToken(null);
   });
 
   it("stores a matching case token and removes it from the visible URL", () => {

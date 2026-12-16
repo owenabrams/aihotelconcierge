@@ -1069,9 +1069,20 @@ export function getTrackerSightings(
 /** Fetch pseudonymized nearby IN_TRIP opted-in trail companions. */
 export function getTrailCompanions(
   caseId: string,
+  proposalToken?: string | null,
 ): Promise<TrailCompanionsResponse> {
+  const query = proposalToken ? `?t=${encodeURIComponent(proposalToken)}` : "";
   return requestJson<TrailCompanionsResponse>(
-    `/api/cases/${encodeURIComponent(caseId)}/trail-companions`,
+    `/api/cases/${encodeURIComponent(caseId)}/trail-companions${query}`,
+  );
+}
+
+/** Resolve a fresh signed client link for an allowlisted showcase/demo journey. */
+export function getShowcaseClientLink(
+  caseId: string,
+): Promise<{ case_id: string; token: string; path: string }> {
+  return requestJson<{ case_id: string; token: string; path: string }>(
+    `/api/public/showcase-client-link?case_id=${encodeURIComponent(caseId)}`,
   );
 }
 

@@ -125,14 +125,22 @@ function JourneyReplayContent({ safariCase, proposalToken, onBack, memoirDownloa
     else setPlaying((current) => !current);
   };
 
+  const isPostTrip = safariCase.current_step === "POST_TRIP";
+  const backLabel = isPostTrip ? "← Back to your memoir" : "← Back to your journey";
+  const eyebrowLabel = isPostTrip ? "Trip complete · read-only" : "Interactive 3D Safari Globe";
+  const headingLabel = isPostTrip ? "Your safari, remembered." : "Explore your journey in 3D.";
+  const subtitleLabel = isPostTrip
+    ? "Relive your journey in trip order. This replay is never live tracking."
+    : "Fly along your safari corridor, inspect lodges & contacts, and replay every sighting.";
+
   return (
-    <main className="journey-replay" aria-label="Your safari, remembered">
+    <main className="journey-replay" aria-label={headingLabel}>
       <header className="journey-replay-header">
-        <button type="button" className="journey-back" onClick={onBack} data-component-id="memoir-back">← Back to your memoir</button>
+        <button type="button" className="journey-back" onClick={onBack} data-component-id="memoir-back">{backLabel}</button>
         <div>
-          <p className="journey-eyebrow">Trip complete · read-only</p>
-          <h1>Your safari, remembered.</h1>
-          <p>Relive your journey in trip order. This replay is never live tracking.</p>
+          <p className="journey-eyebrow">{eyebrowLabel}</p>
+          <h1>{headingLabel}</h1>
+          <p>{subtitleLabel}</p>
         </div>
         <div className="journey-header-actions">
           <button type="button" onClick={() => { pause(); setOverview(true); }} data-component-id="journey-full-route">View full journey</button>
@@ -159,11 +167,13 @@ function JourneyReplayContent({ safariCase, proposalToken, onBack, memoirDownloa
           <JourneyReplay3D
             caseId={safariCase.id}
             proposalToken={proposalToken}
+            clientName={safariCase.client?.name}
             selectedStop={selectedStop}
             segments={state.story?.segments ?? []}
             storyItems={state.story?.items ?? []}
             autoLoad={true}
             onSelectStop={selectReplayStop}
+            onClose={onBack}
           />
           <DirectedReplay
             caseId={safariCase.id}

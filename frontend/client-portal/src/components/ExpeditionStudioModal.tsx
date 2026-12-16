@@ -17,6 +17,7 @@ import { useState, useEffect } from "react";
 import type { ReactElement } from "react";
 import { createPortal } from "react-dom";
 import { createStudioExpedition, type StudioWaypointInput } from "../api";
+import { resolveClientPortalUrl } from "../lib/assetUrl";
 import "./ExpeditionStudioModal.css";
 
 type Props = {
@@ -369,7 +370,7 @@ export function ExpeditionStudioModal({
       lng: currentLng ?? (lastWp ? parseFloat((lastWp.lng - 0.05).toFixed(4)) : 30.0000),
       altitude_m: lastWp?.altitude_m ? lastWp.altitude_m + 300 : 2000,
       note: "Scenic trail waypoint with geolocated observation card.",
-      photo_url: PHOTO_OPTIONS[waypoints.length % PHOTO_OPTIONS.length].url,
+      photo_url: resolveClientPortalUrl(PHOTO_OPTIONS[waypoints.length % PHOTO_OPTIONS.length].url),
       mode: "trail",
     };
     setWaypoints([...waypoints, newWp]);

@@ -9976,6 +9976,79 @@ dialog.safari-doc-viewer-dialog::backdrop {
   box-shadow: 0 18px 40px rgba(18, 44, 58, 0.2);
 }
 
+/* Extended Hallstatt Minimalist Alpine Chrome for 3D Globe & Renderer Overlays */
+.map-chrome-hallstatt.map-experience,
+.map-chrome-hallstatt .map-experience {
+  border-radius: 26px;
+  border: 1px solid rgba(190, 212, 224, 0.72);
+  background: linear-gradient(180deg, rgba(244, 249, 252, 0.96) 0%, rgba(235, 244, 249, 0.92) 100%);
+  box-shadow: 0 20px 44px rgba(18, 44, 58, 0.14);
+}
+
+.map-chrome-hallstatt .map-experience-header {
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-bottom: 1px solid rgba(180, 206, 220, 0.65);
+}
+
+.map-chrome-hallstatt .map-header-btn.active {
+  background: #e9f6fb;
+  border-color: #2c7a9b;
+  color: #174b61;
+}
+
+.map-chrome-hallstatt .map-experience-controls {
+  background: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(180, 206, 220, 0.72);
+  border-radius: 22px;
+}
+
+.map-chrome-hallstatt .map-renderer-canvas .tactical-telemetry-badge,
+.map-chrome-hallstatt .map-renderer-canvas .tactical-compass-tape,
+.map-chrome-hallstatt .map-renderer-canvas .contacts-toggle-btn,
+.map-chrome-hallstatt .map-renderer-canvas .contacts-drawer-panel,
+.map-chrome-hallstatt .map-renderer-canvas .replay-timeline-container,
+.map-chrome-hallstatt .map-renderer-canvas .witness-card-container {
+  background: rgba(246, 250, 253, 0.9);
+  border: 1px solid rgba(176, 204, 220, 0.78);
+  color: #153445;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 14px 32px rgba(16, 42, 56, 0.16);
+}
+
+.map-chrome-hallstatt .map-renderer-canvas .hud-action-pill,
+.map-chrome-hallstatt .map-renderer-canvas .transport-btn,
+.map-chrome-hallstatt .map-renderer-canvas .speed-pill {
+  background: rgba(226, 240, 248, 0.85);
+  color: #174b61;
+  border: 1px solid rgba(44, 122, 155, 0.25);
+}
+
+.map-chrome-hallstatt .map-renderer-canvas .contacts-radar-dot {
+  background: #2c7a9b;
+  box-shadow: 0 0 0 3px rgba(44, 122, 155, 0.2);
+}
+
+.map-fallback-street-btn {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 22;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(20, 25, 22, 0.86);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  backdrop-filter: blur(12px);
+}
+
 /* ============================================================================
  * Minimalistic "View Proposal" Glow, Drawer Compact Matches Rail,
  * Clean Compact Proposal Header & 4-Rail Hotel-Style PaymentPanel
