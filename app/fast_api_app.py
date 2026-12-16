@@ -17779,15 +17779,105 @@ async def hotel_stay_chat_endpoint(body: HotelChatRequest) -> dict[str, Any]:
         )
         concierge_name = front_desk.name if front_desk else (prop.concierge_name if prop else "Alice Namubiru")
 
+        from sqlalchemy import or_
+        from app.hotel_models import FolioChargeRecordORM, OtaBookingLogORM
+
         slug_guest = re.sub(r"[^a-z0-9]+", "_", body.guest_name.lower()).strip("_") or "guest"
+        lookup_ref = body.stay_ref or (getattr(body, "case_id", None) if getattr(body, "case_id", None) not in (None, "", "anonymous") else None)
         linked_stay, linked_room = await HotelDomainService.resolve_guest_room_and_stay(
             session=session,
             property_id=resolved_prop_id,
-            stay_ref=body.stay_ref,
+            stay_ref=lookup_ref,
             guest_name=body.guest_name,
             guest_email=detected_email,
             guest_phone=detected_phone,
         )
+        if not linked_stay and lookup_ref:
+            stay_stmt = select(OtaBookingLogORM).where(
+                OtaBookingLogORM.property_id == resolved_prop_id,
+                or_(
+                    OtaBookingLogORM.ota_confirmation_no == lookup_ref,
+                    OtaBookingLogORM.case_id == lookup_ref,
+                    OtaBookingLogORM.id == lookup_ref,
+                ),
+            )
+            linked_stay = (await session.execute(stay_stmt)).scalars().first()
+            if linked_stay and not linked_room:
+                linked_room = linked_stay.assigned_room
+        if not linked_stay and detected_email:
+            email_stmt = (
+                select(OtaBookingLogORM)
+                .where(
+                    OtaBookingLogORM.property_id == resolved_prop_id,
+                    OtaBookingLogORM.guest_email == detected_email,
+                )
+                .order_by(OtaBookingLogORM.created_at.desc())
+                .limit(1)
+            )
+            linked_stay = (await session.execute(email_stmt)).scalars().first()
+            if linked_stay and not linked_room:
+                linked_room = linked_stay.assigned_room
+
+        effective_guest_name = (
+            linked_stay.guest_name
+            if linked_stay
+            and linked_stay.guest_name
+            and (not body.guest_name or body.guest_name.strip().lower() == "guest")
+            else body.guest_name
+        )
+
+        stay_folio_context = ""
+        if linked_stay is not None:
+            candidate_refs = [
+                ref
+                for ref in (linked_stay.case_id, linked_stay.ota_confirmation_no, linked_stay.id)
+                if ref
+            ]
+            folio_rows = (
+                (
+                    await session.execute(
+                        select(FolioChargeRecordORM).where(
+                            FolioChargeRecordORM.property_id == resolved_prop_id,
+                            FolioChargeRecordORM.stay_ref.in_(candidate_refs),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+                if candidate_refs
+                else []
+            )
+            settled_statuses = {"paid_momo", "paid_card", "paid_cash", "billed_to_company", "settled"}
+            settled_usd = sum(
+                float(c.amount_usd or 0.0)
+                for c in folio_rows
+                if (c.payment_status or "").lower() in settled_statuses
+            )
+            unpaid_usd = sum(
+                float(c.amount_usd or 0.0)
+                for c in folio_rows
+                if (c.payment_status or "").lower() not in settled_statuses
+            )
+            charge_preview = (
+                " (" + "; ".join(
+                    f"{c.description}: ${float(c.amount_usd or 0.0):,.2f} [{c.payment_status}]"
+                    for c in folio_rows[:6]
+                ) + ")"
+                if folio_rows
+                else ""
+            )
+            stay_folio_context = (
+                f"\nActive Guest Reservation & Folio Context:\n"
+                f"- Guest Name: {linked_stay.guest_name}\n"
+                f"- Confirmation Ref: {linked_stay.ota_confirmation_no} (Case ID: {linked_stay.case_id})\n"
+                f"- Stay Status: {linked_stay.processing_status}\n"
+                f"- Assigned Room: {linked_stay.assigned_room or linked_room or 'Pending rooming'} ({linked_stay.room_type_name})\n"
+                f"- Check-in Date: {linked_stay.check_in_date} | Check-out Date: {linked_stay.check_out_date}\n"
+                f"- Booked Stay Total: ${float(linked_stay.payout_total_usd or 0.0):,.2f} USD\n"
+                f"- Folio Breakdown: ${settled_usd:,.2f} USD settled, ${unpaid_usd:,.2f} USD open/unpaid balance across {len(folio_rows)} charge(s){charge_preview}\n"
+                f"Always cite these exact room, date, and folio figures when the guest asks about their reservation, room, checkout, or balance."
+            )
+
         durable_case_id = (
             body.stay_ref
             or (linked_stay.case_id if linked_stay and linked_stay.case_id else None)
@@ -18158,13 +18248,18 @@ async def hotel_stay_chat_endpoint(body: HotelChatRequest) -> dict[str, Any]:
             reply = fallback_reply
             reply_source = "contextual_fallback"
 
+            is_stay_question = any(
+                w in msg_lower
+                for w in ("room", "check-out", "checkout", "folio", "balance", "reservation", "booking")
+            )
+
             # 2. Live Gemini Conversational Generation (skip for deterministic safety/dietary/runner/service protocols)
             if (
                 not is_service_order
                 and not is_emergency_panic
-                and not is_dietary_inquiry
+                and (not is_dietary_inquiry or is_stay_question)
                 and not abandoned_insight_id
-                and decision.intent != "airport_shuttle"
+                and (decision.intent != "airport_shuttle" or is_stay_question)
             ):
                 try:
                     import os
@@ -18192,7 +18287,7 @@ async def hotel_stay_chat_endpoint(body: HotelChatRequest) -> dict[str, Any]:
                         sys_prompt = (
                             f"You are {concierge_name}, the hospitable, highly attentive, and knowledgeable Front Office Concierge on duty at {hotel_name} "
                             f"({hotel_addr}).\n"
-                            f"Guest Name: {body.guest_name}\n"
+                            f"Guest Name: {effective_guest_name}\n"
                             f"Current Durable Journey Step: {durable_state['current_step']} (Case ID: {durable_state['case_id']})\n"
                             f"Available Rooms & Nightly Rates at {hotel_name}:\n{rooms_bullet_list}\n"
                             f"Direct Booking Perks: {direct_perk_label}, complimentary welcome cocktails, late check-out until 12:00 PM, "
@@ -18201,7 +18296,7 @@ async def hotel_stay_chat_endpoint(body: HotelChatRequest) -> dict[str, Any]:
                             f"A {deposit_pct_display}% deposit locks the room allotment. Check-in is {prop.check_in_time if prop else '14:00'}, "
                             f"check-out is {prop.check_out_time if prop else '10:00'}.\n"
                             f"Culinary & Airport: Our culinary team prepares dedicated pure vegetarian, vegan, and Halal dining. "
-                            f"Our chauffeur service provides prompt airport transfers.{pending_context}\n\n"
+                            f"Our chauffeur service provides prompt airport transfers.{stay_folio_context}{pending_context}\n\n"
                             f"Behavioral Guidelines for 5-Star Human Conversational Polish:\n"
                             f"1. Sound completely human, warm, and natural. Never sound robotic, formulaic, or canned.\n"
                             f"2. Do NOT introduce yourself again (e.g. 'Hello, I am {concierge_name}...') if the conversation has already begun.\n"
@@ -18211,7 +18306,7 @@ async def hotel_stay_chat_endpoint(body: HotelChatRequest) -> dict[str, Any]:
                         )
                         user_content = (
                             f"Recent conversation history:\n{history_block}\n\n"
-                            f"Latest message from {body.guest_name}: {body.message}"
+                            f"Latest message from {effective_guest_name}: {body.message}"
                         )
                         gen_resp = await client.aio.models.generate_content(
                             model=model_id,

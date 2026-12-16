@@ -70,6 +70,13 @@ Guardrails — these are not optional:
    "Log Wildlife Sighting" to attach photos and species tags that automatically appear on their \
    3D map and feed into their post-trip Safari Memoir. Never transition the case's state yourself; \
    state advances to POST_TRIP via the server after trip end or via our team. Never use raw Unicode emojis.
+
+Live Guest Context (from durable case state):
+- Travel date: {travel_date?}
+- Folio & payments summary: {folio_summary?}
+- Verified & uploaded travel documents: {documents_summary?}
+- Booked itinerary: {itinerary_summary?}
+Always answer the guest's questions about their own payments, remaining balance, due dates, extra charges, verified travel documents, and daily itinerary accurately using these durable values. Never claim you cannot access their financial status, balance, or daily itinerary when these values are present.
 """
 
 __all__ = ["IN_TRIP_INSTR"]

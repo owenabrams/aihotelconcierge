@@ -435,17 +435,34 @@ def _state_delta_for_case(
     )
 
     booking_summary: dict[str, Any] | None = None
+    itinerary_summary = "Not yet booked"
     if case.booking is not None:
         booked_pkg = get_package(case.booking.package_id)
+        pkg_name = (
+            case.booking.package_name
+            or (booked_pkg.get("name") if isinstance(booked_pkg, dict) else None)
+            or case.booking.package_id
+        )
         booking_summary = {
             "package_id": case.booking.package_id,
-            "package_name": (
-                case.booking.package_name
-                or (booked_pkg.get("name") if isinstance(booked_pkg, dict) else None)
-            ),
+            "package_name": pkg_name,
             "price_usd": case.booking.price_usd,
             "duration_days": case.booking.duration_days,
         }
+        day_lines: list[str] = []
+        for day in (case.booking.itinerary or [])[:8]:
+            d_date = day.date.isoformat() if day.date else "TBD"
+            title = day.headline or day.location or "Safari Day"
+            lodge_name = day.lodge.name if day.lodge and day.lodge.name else None
+            if lodge_name:
+                day_lines.append(f"Day {day.day_number} ({d_date}): {title} @ {lodge_name}")
+            else:
+                day_lines.append(f"Day {day.day_number} ({d_date}): {title}")
+        itinerary_summary = (
+            f"{pkg_name}: " + "; ".join(day_lines)
+            if day_lines
+            else f"{pkg_name} ({case.booking.duration_days or 'multi-day'} itinerary booked)"
+        )
 
     checklist_summary = [
         {"key": item.key, "label": item.label, "status": item.status}
@@ -495,8 +512,9 @@ def _state_delta_for_case(
         "payment_summary": payment_summary,
         "folio_summary": folio_summary,
         "documents_summary": documents_summary,
-        "travel_date": travel_date_str,
+        "travel_date": travel_date_str or "Not scheduled yet",
         "booking_summary": booking_summary,
+        "itinerary_summary": itinerary_summary,
         "checklist_summary": checklist_summary,
         "trip_brief_ready": bool(case.trip_brief is not None),
         "sightings_summary": sightings_summary,

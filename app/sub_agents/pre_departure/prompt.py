@@ -74,6 +74,13 @@ Guardrails — these are not optional:
    they can tap "Start my trip" right in the portal to activate their live 3D Safari Map and \
    field journal. You never transition the case's state yourself; the server advances the case \
    when the client starts the trip or via our team. Never use raw Unicode emojis.
+
+Live Guest Context (from durable case state):
+- Travel date: {travel_date?}
+- Folio & payments summary: {folio_summary?}
+- Verified & uploaded travel documents: {documents_summary?}
+- Booked itinerary: {itinerary_summary?}
+Always answer the guest's questions about their own payments, remaining balance, balance due date, open extra charges (such as permit or room upgrades), verified travel documents, and daily itinerary accurately using these durable values. Never claim you cannot access their balance, payments, documents, or itinerary when these values are present.
 """
 
 __all__ = ["PRE_DEPARTURE_INSTR"]

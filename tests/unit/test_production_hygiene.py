@@ -123,6 +123,7 @@ async def test_run_production_data_hygiene_full_end_to_end(tmp_path: Path):
             delta = _state_delta_for_case(elena)
             assert delta["folio_summary"]["status"] == "paid_in_full"
             assert len(delta["documents_summary"]) == 3
+            assert isinstance(delta["itinerary_summary"], str) and "Day 1 (" in delta["itinerary_summary"]
             agent_summary = _build_case_summary(delta)
             assert "Folio: status=paid_in_full" in agent_summary
             assert "Travel documents:" in agent_summary
@@ -217,4 +218,17 @@ def test_hotel_landing_endpoint_returns_200_with_resolved_assets():
         assert body["property"]["id"] == "prop_khotels_entebbe"
         assert body["branding"]["hero_image_url"]
         assert len(body["rooms"]) >= 1
+
+
+def test_specialist_prompts_include_live_guest_context_placeholders():
+    from app.sub_agents.in_trip.prompt import IN_TRIP_INSTR
+    from app.sub_agents.post_trip.prompt import POST_TRIP_INSTR
+    from app.sub_agents.pre_departure.prompt import PRE_DEPARTURE_INSTR
+
+    for instr in (PRE_DEPARTURE_INSTR, IN_TRIP_INSTR, POST_TRIP_INSTR):
+        assert "{travel_date?}" in instr
+        assert "{folio_summary?}" in instr
+        assert "{documents_summary?}" in instr
+        assert "{itinerary_summary?}" in instr
+
 
