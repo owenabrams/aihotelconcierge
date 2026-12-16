@@ -4508,8 +4508,31 @@ class HotelDomainService:
         effective_room = (room_number or "").strip() or resolved_room or ""
         dietary_note = BookingMetadataCodec.extract_dietary_summary(linked_stay.raw_email_snippet) if linked_stay else None
 
+        # Primary fast-decision gate: Gemini Decision 2 (~150ms single-pass routing + concession stacking)
+        decision_triage = None
+        try:
+            from app.adapters.gemini_decision_client import evaluate_hotel_guest_triage
+
+            decision_triage = await evaluate_hotel_guest_triage(
+                message_text,
+                context={"room": effective_room, "property_id": resolved_prop_id},
+            )
+        except Exception:
+            decision_triage = None
+
+        d2_dept = (
+            decision_triage.get("primary_department")
+            if (decision_triage and float(decision_triage.get("department_confidence") or 0.0) >= 0.55)
+            else None
+        )
+        concession_escalated = bool(
+            decision_triage and decision_triage.get("concession_escalation_required")
+        )
+
         # Dynamic classification of department, SLA policy & on-duty specialist
-        if any(w in text_lower for w in ["towel", "pillow", "linen", "blanket", "sheet", "clean", "laundry", "steam", "iron", "turndown", "soap", "shampoo", "slippers", "robe", "sauna", "spa"]):
+        if d2_dept == "housekeeping" or (
+            d2_dept is None and any(w in text_lower for w in ["towel", "pillow", "linen", "blanket", "sheet", "clean", "laundry", "steam", "iron", "turndown", "soap", "shampoo", "slippers", "robe", "sauna", "spa"])
+        ):
             staff_role = "housekeeping"
             default_sla = 10
             department = "housekeeping"
@@ -4520,7 +4543,9 @@ class HotelDomainService:
                 f"{staff_name} from {staff_badge} here! I have noted your request for {room_ref}. "
                 f"Our {sla_mins}-minute service timer has started. I will have fresh supplies brought up immediately."
             )
-        elif any(w in text_lower for w in ["airport", "transfer", "flight", "pickup", "dropoff", "chauffeur", "car", "driver", "van", "expressway", "ebbe"]):
+        elif d2_dept == "transport" or (
+            d2_dept is None and any(w in text_lower for w in ["airport", "transfer", "flight", "pickup", "dropoff", "chauffeur", "car", "driver", "van", "expressway", "ebbe"])
+        ):
             staff_role = "chauffeur"
             default_sla = 15
             department = "transport"
@@ -4531,7 +4556,9 @@ class HotelDomainService:
                 f"{staff_name}, {staff_badge} here! I have your transport inquiry logged for {room_ref}. "
                 f"I monitor arrival radar and traffic along the route. Our VIP vehicle will be ready on schedule."
             )
-        elif any(w in text_lower for w in ["ac", "aircon", "air conditioning", "temperature", "cold", "hot", "wifi", "internet", "tv", "remote", "water", "pressure", "shower", "socket", "light"]):
+        elif d2_dept == "maintenance" or (
+            d2_dept is None and any(w in text_lower for w in ["ac", "aircon", "air conditioning", "temperature", "cold", "hot", "wifi", "internet", "tv", "remote", "water", "pressure", "shower", "socket", "light"])
+        ):
             staff_role = "engineering"
             default_sla = 15
             department = "maintenance"
@@ -4542,16 +4569,28 @@ class HotelDomainService:
                 f"{staff_name} from {staff_badge}. Received your maintenance note for {room_ref}. "
                 f"I am sending an engineer with testing tools right away ({sla_mins}m SLA). Thank you for letting us know!"
             )
-        elif any(w in text_lower for w in ["checkout", "check out", "late checkout", "folio", "bill", "invoice", "receipt", "key", "card", "extend", "rate", "manager", "front desk"]):
-            staff_role = "front_desk"
-            default_sla = 10
+        elif d2_dept == "front_desk" or concession_escalated or (
+            d2_dept is None and any(w in text_lower for w in ["checkout", "check out", "late checkout", "folio", "bill", "invoice", "receipt", "key", "card", "extend", "rate", "manager", "front desk"])
+        ):
+            staff_role = "gm" if concession_escalated else "front_desk"
+            default_sla = 15 if concession_escalated else 10
             department = "front_desk"
             staff_name, staff_badge, sup_label = await cls._resolve_on_duty_specialist(session, resolved_prop_id, department)
+            if concession_escalated:
+                staff_name = "Mr Kash (GM Tier-2 Approval)"
+                staff_badge = "General Manager · Concession Review"
             sla_mins = await cls._resolve_dept_sla_minutes(session, resolved_prop_id, department, default_minutes=default_sla)
+            if concession_escalated:
+                sla_mins = 15
             room_ref = f"Room {effective_room}" if effective_room else "your suite"
             reply_text = (
-                f"{staff_name} ({staff_badge}) here! Delighted to assist you, {guest_name}. "
-                f"I am reviewing your folio and room schedule for {room_ref}. We are processing this under our {sla_mins}-minute guest guarantee."
+                f"{staff_name} ({staff_badge}) here! Re-escalated your additional concession request for {room_ref} "
+                f"for Tier-2 General Manager review under a fresh {sla_mins}-minute SLA guarantee."
+                if concession_escalated
+                else (
+                    f"{staff_name} ({staff_badge}) here! Delighted to assist you, {guest_name}. "
+                    f"I am reviewing your folio and room schedule for {room_ref}. We are processing this under our {sla_mins}-minute guest guarantee."
+                )
             )
         else:
             staff_role = "chef"
@@ -4686,6 +4725,13 @@ class HotelDomainService:
                 "widget_type": "sla_timer",
                 "widget_payload": widget_payload,
                 "created_at": (now + timedelta(seconds=1)).isoformat(),
+            },
+            "decision_triage": decision_triage
+            or {
+                "primary_department": department,
+                "secondary_departments": [],
+                "concession_escalation_required": False,
+                "evaluator": "keyword_fallback",
             },
         }
 

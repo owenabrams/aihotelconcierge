@@ -93,6 +93,22 @@ class SafariIntakeTriage(BaseModel):
         default_factory=dict,
         description="Per-field calibrated extraction confidence scores.",
     )
+    out_of_policy_discount: bool = Field(
+        default=False,
+        description="True when client requests out-of-policy pricing concessions.",
+    )
+    protected_species_gps_risk: bool = Field(
+        default=False,
+        description="True when text mentions endangered gorilla/rhino/pangolin coordinates.",
+    )
+    sentiment_nps_tier: int | None = Field(
+        default=None,
+        description="0=Detractor, 1=Passive, 2=Promoter scored by Decision 2 gate.",
+    )
+    decision_gate_evaluator: str | None = Field(
+        default=None,
+        description="Primary decision gate used (gemini_decision_2 or deterministic_fallback).",
+    )
 
 
 def _compute_safari_missing_and_confidences(
@@ -736,8 +752,44 @@ class SafariSageIntakeEngine:
         message: str,
         context: dict[str, Any] | None = None,
     ) -> SafariIntakeTriage:
-        """Evaluate a client discovery message and return structured triage."""
-        return await self.adapter.evaluate(message, context)
+        """Evaluate a client discovery message with primary Decision 2 safety gate + Sage2/deterministic backup."""
+        d2_gate = None
+        try:
+            from app.adapters.gemini_decision_client import evaluate_safari_safety_and_intake
+
+            d2_gate = await evaluate_safari_safety_and_intake(message, context=context)
+        except Exception:
+            d2_gate = None
+
+        triage = await self.adapter.evaluate(message, context)
+        if d2_gate:
+            updates: dict[str, Any] = {
+                "out_of_policy_discount": bool(d2_gate.get("out_of_policy_discount")),
+                "protected_species_gps_risk": bool(d2_gate.get("protected_species_gps_risk")),
+                "sentiment_nps_tier": d2_gate.get("sentiment_nps_tier"),
+                "decision_gate_evaluator": d2_gate.get("evaluator") or "gemini_decision_2",
+            }
+            if d2_gate.get("requires_custom_quote") and not triage.requires_custom_operator_quote:
+                updates["requires_custom_operator_quote"] = True
+                updates["custom_quote_reason"] = (
+                    triage.custom_quote_reason
+                    or "Flagged for specialist quote review by Gemini Decision 2 gate"
+                )
+            triage = triage.model_copy(update=updates)
+        else:
+            lowered = (message or "").lower()
+            triage = triage.model_copy(
+                update={
+                    "out_of_policy_discount": any(
+                        tok in lowered for tok in ("free night", "30% off", "50% off", "waive fee")
+                    ),
+                    "protected_species_gps_risk": any(
+                        tok in lowered for tok in ("rhino", "pangolin", "gorilla")
+                    ),
+                    "decision_gate_evaluator": "deterministic_fallback",
+                }
+            )
+        return triage
 
     async def enrich_case(
         self,

@@ -582,6 +582,44 @@ def classify_lost_reason(chat_text: str, poll_response: str | None = None) -> di
     }
 
 
+async def classify_lost_reason_with_decision2(
+    chat_text: str,
+    poll_response: str | None = None,
+    *,
+    api_key: str | None = None,
+    allow_in_test: bool = False,
+) -> dict[str, Any]:
+    """Primary `gemini-decision-2` lost-reason classifier with deterministic backup."""
+    if poll_response and poll_response in LOST_REASON_CATALOG:
+        return classify_lost_reason(chat_text, poll_response)
+
+    try:
+        from app.adapters.gemini_decision_client import evaluate_hotel_guest_triage
+
+        triage = await evaluate_hotel_guest_triage(
+            chat_text or "",
+            api_key=api_key,
+            allow_in_test=allow_in_test,
+        )
+        if triage:
+            reason_code = triage.get("abandoned_reason") or "none"
+            if reason_code in LOST_REASON_CATALOG:
+                info = LOST_REASON_CATALOG[reason_code]
+                return {
+                    "reason_code": reason_code,
+                    "label": info["label"],
+                    "winback_offer": info["winback_offer"],
+                    "confidence": float(triage.get("abandoned_confidence") or 0.91),
+                    "source": "gemini_decision_2",
+                    "evaluator": "gemini_decision_2",
+                }
+    except Exception:
+        pass
+    fallback = classify_lost_reason(chat_text, poll_response)
+    fallback.setdefault("evaluator", "deterministic_fallback")
+    return fallback
+
+
 async def get_or_create_operational_policy(
     session: AsyncSession,
     property_id: str = "prop_khotels_entebbe",
@@ -704,7 +742,7 @@ async def evaluate_jev_coprocessor(
 
     elif task_area == "lost_reason_classification":
         primitive = "Choice"
-        cls_res = classify_lost_reason(message)
+        cls_res = await classify_lost_reason_with_decision2(message, api_key=jev_api_key)
         decision_label = cls_res["reason_code"]
         confidence = cls_res["confidence"]
         explanation = cls_res
@@ -725,11 +763,22 @@ async def evaluate_jev_coprocessor(
     else:
     #Default: coordinator_routing (Choice primitive constrained by SafariJourneyStep)
         primitive = "Choice"
+        decision2_triage = None
+        try:
+            from app.adapters.gemini_decision_client import evaluate_hotel_guest_triage
+
+            decision2_triage = await evaluate_hotel_guest_triage(
+                message,
+                context={"step": current_step, "property_id": property_id},
+            )
+        except Exception:
+            decision2_triage = None
+
         live_triage = None
         import os as _os
         from app.settings import get_settings as _get_settings
         jev_key = (jev_api_key or "").strip() or _get_settings().JEV_API_KEY or _os.getenv("JEV_API_KEY")
-        if jev_key and _os.getenv("ENVIRONMENT") != "test":
+        if decision2_triage is None and jev_key and _os.getenv("ENVIRONMENT") != "test":
             try:
                 from app.adapters.decision_classifier import JevDecisionAdapter
                 adapter = JevDecisionAdapter(api_key=jev_key)
@@ -737,7 +786,25 @@ async def evaluate_jev_coprocessor(
             except Exception:
                 live_triage = None
 
-        if live_triage and live_triage.evaluator == "jev_systemone":
+        if decision2_triage:
+            dept_to_route = {
+                "f_and_b": "in_house_service",
+                "housekeeping": "in_house_service",
+                "transport": "in_house_service",
+                "maintenance": "in_house_service",
+                "front_desk": "authority_negotiation"
+                if decision2_triage.get("concession_escalation_required")
+                else "planning_proposal",
+            }
+            if decision2_triage.get("concession_escalation_required"):
+                decision_label = "authority_negotiation"
+            else:
+                decision_label = dept_to_route.get(
+                    decision2_triage.get("primary_department") or "front_desk",
+                    "in_house_service",
+                )
+            confidence = float(decision2_triage.get("department_confidence") or 0.90)
+        elif live_triage and live_triage.evaluator == "jev_systemone":
             intent_to_route = {
                 "group_block": "authority_negotiation",
                 "conference": "planning_proposal",
@@ -783,7 +850,12 @@ async def evaluate_jev_coprocessor(
             "seasonal_mode": policy.seasonal_mode,
             "lead_temperature": lead_preview["temperature"],
             "lead_score": lead_preview["score"],
-            "evaluator": live_triage.evaluator if live_triage else ("jev_systemone_key_ready" if jev_key else "local_rules"),
+            "evaluator": (
+                decision2_triage.get("evaluator")
+                if decision2_triage
+                else (live_triage.evaluator if live_triage else ("jev_systemone_key_ready" if jev_key else "local_rules"))
+            ),
+            "decision2_triage": decision2_triage,
         }
 
     fallback_triggered = confidence < policy.jev_confidence_threshold

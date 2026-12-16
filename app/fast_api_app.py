@@ -1225,6 +1225,87 @@ async def get_hotel_edge_ai_runtime_js() -> Response:
     )
 
 
+class DecisionEvaluateBody(BaseModel):
+    domain: Literal["hotel_triage", "document_triage", "safari_safety"]
+    text: str
+    doc_kind: str = "general"
+
+
+@app.get("/api/decisions/status")
+async def get_decisions_status() -> dict[str, Any]:
+    """Report active primary Decisions API model (`gemini-decision-2`) and backup chain."""
+    from app.adapters.gemini_decision_client import (
+        DECISION2_INPUT_PRICE_PER_1M,
+        DEFAULT_DECISION_MODEL,
+        resolve_gemini_decision_api_key,
+    )
+
+    configured = bool(resolve_gemini_decision_api_key())
+    return {
+        "primary_model": DEFAULT_DECISION_MODEL,
+        "configured": configured,
+        "input_price_per_1m_usd": DECISION2_INPUT_PRICE_PER_1M,
+        "output_price_per_1m_usd": 0.0,
+        "backup_chain": [
+            "jev_systemone",
+            "sage2",
+            "subq_savant",
+            "deterministic_fallback",
+        ],
+    }
+
+
+@app.post("/api/decisions/evaluate")
+async def evaluate_decision_route(body: DecisionEvaluateBody) -> dict[str, Any]:
+    """Run primary `gemini-decision-2` gate with transparent deterministic/backup fallback."""
+    from app.adapters.gemini_decision_client import (
+        evaluate_document_triage,
+        evaluate_hotel_guest_triage,
+        evaluate_safari_safety_and_intake,
+    )
+
+    if body.domain == "hotel_triage":
+        res = await evaluate_hotel_guest_triage(body.text)
+        if res:
+            return res
+        from app.jev_engine import classify_lost_reason
+
+        lost = classify_lost_reason(body.text)
+        return {
+            "primary_department": "housekeeping"
+            if any(w in body.text.lower() for w in ("towel", "pillow", "clean", "laundry"))
+            else ("transport" if any(w in body.text.lower() for w in ("airport", "shuttle", "pickup")) else "front_desk"),
+            "concession_escalation_required": any(w in body.text.lower() for w in ("free night", "extra discount", "waive")),
+            "abandoned_reason": lost["reason_code"],
+            "evaluator": "deterministic_fallback",
+        }
+    if body.domain == "document_triage":
+        res = await evaluate_document_triage(
+            text_excerpt=body.text,
+            doc_kind=body.doc_kind,
+        )
+        if res:
+            return res
+        return {
+            "is_legible": bool(body.text.strip()),
+            "document_category": body.doc_kind,
+            "is_cover_or_toc_only": "table of contents" in body.text.lower(),
+            "needs_heavy_ocr": not bool(body.text.strip()),
+            "evaluator": "deterministic_fallback",
+        }
+
+    res = await evaluate_safari_safety_and_intake(body.text)
+    if res:
+        return res
+    lowered = body.text.lower()
+    return {
+        "out_of_policy_discount": any(w in lowered for w in ("free night", "50% off", "waive")),
+        "protected_species_gps_risk": any(w in lowered for w in ("rhino", "pangolin", "gorilla")),
+        "requires_custom_quote": "charter" in lowered or "private jet" in lowered,
+        "evaluator": "deterministic_fallback",
+    }
+
+
 # ---------------------------------------------------------------------------
 # GET /api/cases/{id} — authoritative case payload (client-token or staff)
 # ---------------------------------------------------------------------------
@@ -4098,6 +4179,18 @@ async def sync_sighting(
     is_sensitive_species = any(s in SENSITIVE_SPECIES for s in normalized_species) or any(
         tok in lowered_note for tok in ("rhino", "pangolin", "gorilla")
     )
+    if not is_sensitive_species and (sync_req.note or normalized_species):
+        try:
+            from app.adapters.gemini_decision_client import evaluate_safari_safety_and_intake
+
+            d2_safety = await evaluate_safari_safety_and_intake(
+                f"{' '.join(normalized_species)} {sync_req.note or ''}".strip(),
+                context={"step": case.current_step.value, "visibility_scope": sync_req.visibility_scope or ""},
+            )
+            if d2_safety and d2_safety.get("protected_species_gps_risk"):
+                is_sensitive_species = True
+        except Exception:
+            pass
     requested_scope = sync_req.visibility_scope
     if requested_scope is None:
         effective_scope = "trail_pulse" if sync_req.share_with_trackers else "private"
@@ -15067,7 +15160,7 @@ async def classify_abandoned_booking_endpoint(
 ) -> dict[str, Any]:
     """Record Layer 2 Guest 1-Tap Exit Poll or run Layer 3 Jev/Gemini thread classification."""
     from app.hotel_models import AbandonedBookingInsightORM
-    from app.jev_engine import classify_lost_reason
+    from app.jev_engine import classify_lost_reason_with_decision2
 
     async with session_scope() as session:
         property_id = await _resolve_property_id(session, property_id, allow_unknown=True)
@@ -15079,7 +15172,10 @@ async def classify_abandoned_booking_endpoint(
         item = res.scalars().first()
         if not item:
             # If submitted from Guest PWA for an active stay/ref, create an insight record on the fly
-            cls_info = classify_lost_reason(body.chat_excerpt or "", body.one_tap_poll_response)
+            cls_info = await classify_lost_reason_with_decision2(
+                body.chat_excerpt or "",
+                body.one_tap_poll_response,
+            )
             item = AbandonedBookingInsightORM(
                 id=f"aband_{uuid.uuid4().hex[:8]}",
                 property_id=property_id,
@@ -15107,7 +15203,10 @@ async def classify_abandoned_booking_endpoint(
                 item.chat_excerpt = body.chat_excerpt
             if body.one_tap_poll_response:
                 item.one_tap_poll_response = body.one_tap_poll_response
-            cls_info = classify_lost_reason(item.chat_excerpt or "", item.one_tap_poll_response)
+            cls_info = await classify_lost_reason_with_decision2(
+                item.chat_excerpt or "",
+                item.one_tap_poll_response,
+            )
             item.ai_classified_reason = cls_info["reason_code"]
             item.ai_confidence = cls_info["confidence"]
             item.winback_offer = cls_info["winback_offer"]

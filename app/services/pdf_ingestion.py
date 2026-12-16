@@ -101,6 +101,7 @@ class PdfDocumentAnalysis(BaseModel):
     reference_codes: list[str] = Field(default_factory=list)
     confidence: float = Field(default=0.5, ge=0.0, le=1.0)
     evaluator: str = "deterministic"
+    decision_triage: dict[str, Any] | None = None
 
 
 class PdfIngestionResult(BaseModel):
@@ -474,6 +475,37 @@ async def ingest_pdf_with_ai(
     baseline = build_deterministic_pdf_analysis(extraction, doc_kind=doc_kind, title=resolved_title)
     analysis = baseline
 
+    # Primary fast-screening gate: Gemini Decision 2 (~150ms, $0 output tokens)
+    decision_triage: dict[str, Any] | None = None
+    try:
+        from app.adapters.gemini_decision_client import evaluate_document_triage
+
+        decision_triage = await evaluate_document_triage(
+            data_bytes=data,
+            mime_type="application/pdf",
+            text_excerpt=extraction.text[:6000],
+            doc_kind=doc_kind,
+            filename=filename or "document.pdf",
+        )
+    except Exception as exc:
+        logger.debug("Gemini Decision 2 PDF triage skipped (%s)", exc)
+
+    if decision_triage:
+        action_items = list(baseline.action_items)
+        if decision_triage.get("is_cover_or_toc_only"):
+            note = "Cover/TOC page detected by Decision 2; safe to exclude from training segments."
+            if note not in action_items:
+                action_items.insert(0, note)
+        analysis = analysis.model_copy(
+            update={
+                "document_category": str(decision_triage.get("document_category") or baseline.document_category),
+                "action_items": action_items,
+                "confidence": max(baseline.confidence, float(decision_triage.get("category_confidence") or 0.85)),
+                "evaluator": "gemini_decision_2",
+                "decision_triage": decision_triage,
+            }
+        )
+
     if extraction.text.strip() and not extraction.is_scanned:
         try:
             subq_client = await get_subq_client(session=session, company_id=company_id)
@@ -495,10 +527,10 @@ async def ingest_pdf_with_ai(
                             )
                     analysis = PdfDocumentAnalysis(
                         summary=str(ai_payload.get("summary") or baseline.summary)[:1200],
-                        document_category=str(ai_payload.get("document_category") or doc_kind)[:60],
+                        document_category=str(ai_payload.get("document_category") or analysis.document_category)[:60],
                         key_facts=parsed_facts or baseline.key_facts,
                         action_items=[str(x)[:240] for x in (ai_payload.get("action_items") or []) if str(x).strip()]
-                        or baseline.action_items,
+                        or analysis.action_items,
                         dates=[str(x)[:60] for x in (ai_payload.get("dates") or []) if str(x).strip()]
                         or baseline.dates,
                         amounts=[str(x)[:60] for x in (ai_payload.get("amounts") or []) if str(x).strip()]
@@ -507,8 +539,9 @@ async def ingest_pdf_with_ai(
                             str(x)[:60] for x in (ai_payload.get("reference_codes") or []) if str(x).strip()
                         ]
                         or baseline.reference_codes,
-                        confidence=float(ai_payload.get("confidence", baseline.confidence)),
+                        confidence=float(ai_payload.get("confidence", analysis.confidence)),
                         evaluator=str(ai_payload.get("evaluator") or "subq_savant"),
+                        decision_triage=decision_triage,
                     )
         except Exception as exc:
             logger.warning("SubQ PDF analysis failed (%s); falling back to deterministic summary.", exc)
