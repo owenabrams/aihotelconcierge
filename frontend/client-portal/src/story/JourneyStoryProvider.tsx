@@ -1,10 +1,27 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 
-import { getJourneyStory } from "../api";
+import { getJourneyStory, getStoredToken } from "../api";
+import { resolveAuthorizedMediaUrl } from "../lib/assetUrl";
 import { deleteStorySnapshot, loadStorySnapshot, saveStorySnapshot } from "../offline/storyCache";
 import type { JourneyStoryPage } from "../types";
 import { journeyStoryItemsToReplayStops, type ReplayStop } from "./journeyReplayModel";
+
+function authorizeStoryPageMedia(
+  page: JourneyStoryPage,
+  token: string | null | undefined,
+): JourneyStoryPage {
+  return {
+    ...page,
+    items: page.items.map((item) => ({
+      ...item,
+      media: item.media.map((m) => ({
+        ...m,
+        url: resolveAuthorizedMediaUrl(m.url, token) ?? m.url,
+      })),
+    })),
+  };
+}
 
 export type JourneyStoryState = {
   story: JourneyStoryPage | null;
@@ -70,8 +87,9 @@ export function JourneyStoryProvider({ caseId, proposalToken, refreshKey, childr
     void loadJourneyStory(caseId, proposalToken, controller.signal)
       .then((page) => {
         if (!controller.signal.aborted) {
-          setStory(page);
-          void saveStorySnapshot(page).catch(() => undefined);
+          const authorizedPage = authorizeStoryPageMedia(page, proposalToken || getStoredToken());
+          setStory(authorizedPage);
+          void saveStorySnapshot(authorizedPage).catch(() => undefined);
         }
       })
       .catch(async (caught: unknown) => {
@@ -79,7 +97,7 @@ export function JourneyStoryProvider({ caseId, proposalToken, refreshKey, childr
         try {
           const saved = await loadStorySnapshot(caseId);
           if (!controller.signal.aborted && saved) {
-            setStory(saved.payload);
+            setStory(authorizeStoryPageMedia(saved.payload, proposalToken || getStoredToken()));
             setOfflineSavedAt(saved.savedAt);
             return;
           }

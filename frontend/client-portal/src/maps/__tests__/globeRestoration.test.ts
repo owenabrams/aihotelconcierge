@@ -1,7 +1,11 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { detectAppBasePrefix, resolveClientPortalUrl } from "../../lib/assetUrl";
+import {
+  detectAppBasePrefix,
+  resolveAuthorizedMediaUrl,
+  resolveClientPortalUrl,
+} from "../../lib/assetUrl";
 import { iconForEntityType, SAFARI_ASSET_BASE } from "../entities/modelRegistry";
 import { MapExperience } from "../MapExperience";
 import type { ImmersiveMapConfig } from "../providers/config";
@@ -27,6 +31,39 @@ describe("3D Globe subpath asset resolution & overlay restoration", () => {
     expect(resolveClientPortalUrl("/client/cesium/")).toBe("/aihotelconcierge/client/cesium/");
     expect(resolveClientPortalUrl("/aihotelconcierge/client/cesium/")).toBe("/aihotelconcierge/client/cesium/");
     expect(iconForEntityType("safari_vehicle")).toBe("/aihotelconcierge/client/models/safari/icons/safari-vehicle.svg");
+  });
+
+  it("prefixes and tokenizes /api/cases/... sighting media URLs without double-appending ?t=", () => {
+    vi.stubGlobal("window", {
+      __APP_BASE_PATH__: "/aihotelconcierge",
+      location: {
+        pathname: "/aihotelconcierge/client/",
+        search: "?case_id=case_rwenzori_margherita_summit&t=url_tok_123",
+      },
+      localStorage: {
+        getItem: () => "stored_tok_456",
+      },
+    });
+
+    expect(
+      resolveAuthorizedMediaUrl("/api/cases/case_rwenzori_margherita_summit/sightings/rw_s_02/photo"),
+    ).toBe(
+      "/aihotelconcierge/api/cases/case_rwenzori_margherita_summit/sightings/rw_s_02/photo?t=url_tok_123",
+    );
+    expect(
+      resolveAuthorizedMediaUrl(
+        "/api/cases/case_rwenzori_margherita_summit/sightings/rw_s_02/photo?t=already_here",
+        "explicit_tok",
+      ),
+    ).toBe(
+      "/aihotelconcierge/api/cases/case_rwenzori_margherita_summit/sightings/rw_s_02/photo?t=already_here",
+    );
+    expect(resolveAuthorizedMediaUrl("/client/landing/rwenzori-trail-sun.webp", "explicit_tok")).toBe(
+      "/aihotelconcierge/client/landing/rwenzori-trail-sun.webp",
+    );
+    expect(resolveAuthorizedMediaUrl("https://cdn.example.com/photo.jpg", "explicit_tok")).toBe(
+      "https://cdn.example.com/photo.jpg",
+    );
   });
 
   it("renders Hallstatt toggle, Contacts, and Scenic Trail controls on MapExperience", () => {

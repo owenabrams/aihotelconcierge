@@ -13,8 +13,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
+import { getStoredToken } from "../../api";
 import type { JourneyStoryItem } from "../../types";
-import { resolveClientPortalUrl } from "../../lib/assetUrl";
+import { resolveAuthorizedMediaUrl, resolveClientPortalUrl } from "../../lib/assetUrl";
 
 type CesiumModule = typeof import("cesium");
 
@@ -334,8 +335,13 @@ export function WitnessMediaCard({
 
   if (!stop || !isSettled) return null;
 
-  const photoUrl = stop.media && stop.media.length > 0 ? stop.media[0].url : null;
+  const rawPhotoUrl = stop.media && stop.media.length > 0 ? stop.media[0].url : null;
+  const photoUrl = resolveAuthorizedMediaUrl(rawPhotoUrl, getStoredToken());
   const videoInfo = findVideoSource(stop);
+  const resolvedVideoSrc =
+    videoInfo.type === "video" && videoInfo.embedUrl
+      ? resolveAuthorizedMediaUrl(videoInfo.embedUrl, getStoredToken()) ?? videoInfo.embedUrl
+      : videoInfo.embedUrl;
   const rangerNote = videoInfo.cleanDescription || "Field observation recorded on trail.";
 
   const hasPinnedLayout = layout != null && layout.visible;
@@ -607,11 +613,11 @@ export function WitnessMediaCard({
                   {videoInfo.clipRangeLabel || "Geolocated Witness Clip"}
                 </span>
               </div>
-            ) : videoInfo.embedUrl && videoInfo.type === "video" ? (
+            ) : resolvedVideoSrc && videoInfo.type === "video" ? (
               <div className="witness-video-frame">
                 <video
-                  key={videoInfo.embedUrl}
-                  src={videoInfo.embedUrl}
+                  key={resolvedVideoSrc}
+                  src={resolvedVideoSrc}
                   controls
                   autoPlay
                   muted

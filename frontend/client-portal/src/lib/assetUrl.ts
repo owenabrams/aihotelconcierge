@@ -52,3 +52,40 @@ export function resolveClientPortalUrl(path: string): string {
   }
   return path;
 }
+
+/**
+ * Resolve a case-scoped media/asset URL for `<img>` / `<video>` tags:
+ * 1) Applies subpath prefixing via `resolveClientPortalUrl` (e.g. `/aihotelconcierge`), and
+ * 2) Appends `?t=<token>` when pointing at `/api/cases/...` without an existing query token.
+ */
+export function resolveAuthorizedMediaUrl(
+  url: string | null | undefined,
+  explicitToken?: string | null,
+): string | null {
+  if (!url) return null;
+  const resolved = resolveClientPortalUrl(url);
+  if (!/(?:^|\/)api\/cases\//.test(resolved) || /[?&](?:t|token)=/.test(resolved)) {
+    return resolved;
+  }
+
+  let token = typeof explicitToken === "string" ? explicitToken.trim() : "";
+  if (!token && typeof window !== "undefined") {
+    try {
+      const search = window.location?.search;
+      if (search) {
+        token = new URLSearchParams(search).get("t")?.trim() || "";
+      }
+    } catch {
+      // ignore URL parse failure
+    }
+    if (!token) {
+      try {
+        token = window.localStorage?.getItem("safari_client_token")?.trim() || "";
+      } catch {
+        // ignore private-mode storage restrictions
+      }
+    }
+  }
+  if (!token) return resolved;
+  return `${resolved}${resolved.includes("?") ? "&" : "?"}t=${encodeURIComponent(token)}`;
+}
