@@ -919,7 +919,7 @@ export function CompanySettings({
                 onChange={(e) =>
                   setRuntimeForm((f) => ({ ...f, agent_model_reasoning: e.target.value }))
                 }
-                placeholder="gemini-2.5-flash (default)"
+                placeholder="gemini-3.8-flash (default)"
                 data-component-id="input-runtime-model"
               />
             </div>

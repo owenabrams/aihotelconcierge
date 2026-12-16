@@ -984,8 +984,10 @@ class GeminiFastDecisionAdapter:
             from google import genai
             from google.genai import types
 
+            from app.agent_models import get_effective_fast_model_id
+
             client = genai.Client()
-            model_id = os.getenv("AGENT_MODEL_FAST", "gemini-2.5-flash")
+            model_id = get_effective_fast_model_id()
 
             prompt = (
                 f"You are the high-speed intake classifier for KHotels Entebbe.\n"

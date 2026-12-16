@@ -41,8 +41,8 @@ export function SettingsView({ onBack }: SettingsViewProps) {
   const [otaImapPassword, setOtaImapPassword] = useState("");
   const [otaImapFolder, setOtaImapFolder] = useState("INBOX");
   const [otaWebhookSecret, setOtaWebhookSecret] = useState("");
-  const [modelFast, setModelFast] = useState("gemini-2.5-flash");
-  const [modelReasoning, setModelReasoning] = useState("gemini-2.5-pro");
+  const [modelFast, setModelFast] = useState("gemini-3.8-flash");
+  const [modelReasoning, setModelReasoning] = useState("gemini-3.8-pro");
 
   useEffect(() => {
     loadSettings();
@@ -71,8 +71,8 @@ export function SettingsView({ onBack }: SettingsViewProps) {
       setOtaImapPassword(res.ota_email_ingestion?.imap_password || "");
       setOtaImapFolder(res.ota_email_ingestion?.imap_folder || "INBOX");
       setOtaWebhookSecret(res.ota_email_ingestion?.webhook_secret || "");
-      setModelFast(res.ai_models.agent_model_fast || "gemini-2.5-flash");
-      setModelReasoning(res.ai_models.agent_model_reasoning || "gemini-2.5-pro");
+      setModelFast(res.ai_models.agent_model_fast || "gemini-3.8-flash");
+      setModelReasoning(res.ai_models.agent_model_reasoning || "gemini-3.8-pro");
       setErrorMessage(null);
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "Failed to load integrations");
@@ -830,7 +830,7 @@ export function SettingsView({ onBack }: SettingsViewProps) {
                   type="text"
                   value={modelFast}
                   onChange={(e) => setModelFast(e.target.value)}
-                  placeholder="gemini-2.5-flash"
+                  placeholder="gemini-3.8-flash"
                   style={{
                     width: "100%",
                     padding: "0.65rem 0.85rem",
@@ -849,7 +849,7 @@ export function SettingsView({ onBack }: SettingsViewProps) {
                   type="text"
                   value={modelReasoning}
                   onChange={(e) => setModelReasoning(e.target.value)}
-                  placeholder="gemini-2.5-pro"
+                  placeholder="gemini-3.8-pro"
                   style={{
                     width: "100%",
                     padding: "0.65rem 0.85rem",

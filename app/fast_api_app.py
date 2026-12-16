@@ -18602,7 +18602,7 @@ async def health_integrations_endpoint() -> dict[str, Any]:
                 "configured": bool(s.JEV_API_KEY),
                 "masked_key": _mask_secret(s.JEV_API_KEY),
                 "endpoint": "https://api.typesafe.ai/v1/systemone",
-                "fallback": "Gemini Fast (gemini-2.5-flash)",
+                "fallback": f"Gemini Fast ({get_effective_fast_model_id()})",
                 "status": "ready" if jev_ok else "fallback_only",
             },
             "google_maps_grounding_lite": {
@@ -25016,6 +25016,22 @@ async def property_ingest_pdf_document(
         context={"scope": "hotel_ops", "property_id": resolved_prop},
         company_id=get_settings().DEFAULT_COMPANY_ID,
     )
+
+
+@app.get("/api/models/registry")
+async def get_central_model_registry(live: bool = False) -> dict[str, Any]:
+    """Return central Hotel/Safari model lifecycle status, sunset warnings, and optional live discovery."""
+    from app.agent_models import get_model_registry_status
+
+    return get_model_registry_status(include_live=bool(live))
+
+
+@app.post("/api/models/refresh")
+async def refresh_central_model_registry() -> dict[str, Any]:
+    """Force refresh Google AI Studio live model discovery for Hotel/Safari."""
+    from app.agent_models import get_model_registry_status
+
+    return get_model_registry_status(include_live=True)
 
 
 if __name__ == "__main__":
