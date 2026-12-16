@@ -52,6 +52,7 @@ from app.hotel_models import (
     RoomTypeORM,
 )
 from app.hotel_seed import ensure_hotel_seed_data
+from app.settings import get_settings
 from app.showcase_seed import PIPELINE_FULL_SHOWCASE_IDS, ensure_full_pipeline_showcase_cases
 from app.state_schema import CaseORM
 from app.story_models import MapProviderConfigORM
@@ -641,25 +642,45 @@ async def _ensure_map_providers_and_models(
             existing.config_revision = (existing.config_revision or 1) + 1
             providers_upserted += 1
 
-    # 3. Ensure active non-retired Gemini model defaults in RuntimeSettings + in-memory cache
+    # 3. Ensure active, working Gemini model defaults in RuntimeSettings + in-memory cache.
+    # On regional Vertex AI (e.g. projects/.../locations/us-central1), gemini-3.8/3.6/3.5
+    # publisher models return 404 NOT_FOUND while gemini-2.5-flash and gemini-2.5-pro are live.
+    env_settings = get_settings()
+    vertex_regional = bool(
+        env_settings.GOOGLE_GENAI_USE_VERTEXAI
+        and (env_settings.GOOGLE_CLOUD_LOCATION or "us-central1").lower() != "global"
+    )
+    if vertex_regional:
+        target_fast = env_settings.AGENT_MODEL_FAST or "gemini-2.5-flash"
+        if target_fast.startswith(("gemini-2.0", "gemini-3.8", "gemini-3.6", "gemini-3.5")):
+            target_fast = "gemini-2.5-flash"
+        target_reasoning = env_settings.AGENT_MODEL_REASONING or "gemini-2.5-pro"
+        if target_reasoning.startswith(("gemini-2.0", "gemini-3.8", "gemini-3.6", "gemini-3.5")):
+            target_reasoning = "gemini-2.5-pro"
+        unhealthy_prefixes = ("gemini-2.0", "gemini-3.8", "gemini-3.6", "gemini-3.5")
+    else:
+        target_fast = DEFAULT_FAST_MODEL
+        target_reasoning = DEFAULT_REASONING_MODEL
+        unhealthy_prefixes = ("gemini-2.0", "gemini-2.5")
+
     rt = await session.get(RuntimeSettingsORM, company_id)
     if rt is None:
         rt = RuntimeSettingsORM(
             company_id=company_id,
-            agent_model_fast=DEFAULT_FAST_MODEL,
-            agent_model_reasoning=DEFAULT_REASONING_MODEL,
+            agent_model_fast=target_fast,
+            agent_model_reasoning=target_reasoning,
             updated_at=now,
         )
         session.add(rt)
     else:
-        if not rt.agent_model_fast or rt.agent_model_fast.startswith(("gemini-2.0", "gemini-2.5")):
-            rt.agent_model_fast = DEFAULT_FAST_MODEL
-        if not rt.agent_model_reasoning or rt.agent_model_reasoning.startswith(("gemini-2.0", "gemini-2.5")):
-            rt.agent_model_reasoning = DEFAULT_REASONING_MODEL
+        if not rt.agent_model_fast or rt.agent_model_fast.startswith(unhealthy_prefixes):
+            rt.agent_model_fast = target_fast
+        if not rt.agent_model_reasoning or rt.agent_model_reasoning.startswith(unhealthy_prefixes):
+            rt.agent_model_reasoning = target_reasoning
 
     set_runtime_model_overrides(
-        fast=rt.agent_model_fast or DEFAULT_FAST_MODEL,
-        reasoning=rt.agent_model_reasoning or DEFAULT_REASONING_MODEL,
+        fast=rt.agent_model_fast,
+        reasoning=rt.agent_model_reasoning,
     )
     return {
         "map_providers_upserted": providers_upserted,

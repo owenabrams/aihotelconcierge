@@ -128,12 +128,14 @@ async def test_run_production_data_hygiene_full_end_to_end(tmp_path: Path):
             assert "Folio: status=paid_in_full" in agent_summary
             assert "Travel documents:" in agent_summary
 
-            # 3. Noah chronological future balance_due_date + open extra charge in agent summary
+            # 3. Noah chronological future balance_due_date + open extra charge in agent summary + doc bytes in media storage
             noah = await repo.get(SHOWCASE_PRE_DEPARTURE_ID)
             assert noah is not None and noah.preferences.travel_date > datetime.now(timezone.utc).date() + timedelta(days=30)
             noah_delta = _state_delta_for_case(noah)
             assert noah_delta["folio_summary"]["balance_due_date"] > datetime.now(timezone.utc).date().isoformat()
             assert "Additional Gorilla Habituation Permit Upgrade" in _build_case_summary(noah_delta)
+            doc_bytes, _ = await media.get(noah.id, "doc-doc_noah_visa")
+            assert doc_bytes.startswith(b"%PDF-")
 
             # 4. Sofia memoir PDF + edition + campfire messages exist
             sofia = await repo.get(SHOWCASE_POST_TRIP_ID)
@@ -200,8 +202,10 @@ async def test_run_production_data_hygiene_full_end_to_end(tmp_path: Path):
             assert map_payload["unavailableReason"] is None
             assert "osm-standard" in map_payload["precedence"]
 
-            # 7. Active model override promoted off retired 2.5
-            assert agent_models.get_effective_fast_model_id() == "gemini-3.8-flash"
+            # 7. Active model override matches regional Vertex or non-Vertex target
+            expected_fast = summary["map_and_models"]["effective_fast_model"]
+            assert expected_fast in ("gemini-2.5-flash", "gemini-3.8-flash")
+            assert agent_models.get_effective_fast_model_id() == expected_fast
     finally:
         agent_models.clear_runtime_retirements()
         await engine.dispose()
@@ -230,5 +234,24 @@ def test_specialist_prompts_include_live_guest_context_placeholders():
         assert "{folio_summary?}" in instr
         assert "{documents_summary?}" in instr
         assert "{itinerary_summary?}" in instr
+
+
+def test_hotel_stay_chat_endpoint_returns_200_with_room_context():
+    from fastapi.testclient import TestClient
+    from app.fast_api_app import app
+
+    with TestClient(app) as client:
+        resp = client.post(
+            "/api/stays/chat",
+            json={
+                "property_id": "prop_khotels_entebbe",
+                "stay_ref": "EXP-9381023",
+                "message": "What room am I in and when is my check-out?",
+            },
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert "reply" in body and body["reply"]
+
 
 

@@ -1142,6 +1142,7 @@ async def _ensure_case_supporting_artifacts(
     session: AsyncSession,
     *,
     artifact_storage: ArtifactStorage,
+    media_storage: MediaStorage | None = None,
     company_id: str,
 ) -> None:
     """Ensure proposal HTML, trip brief HTML, travel docs, and Sofia's memoir + campfire exist."""
@@ -1149,18 +1150,30 @@ async def _ensure_case_supporting_artifacts(
     from app.tools.package_matcher import get_package
     from app.tools.catalogue_tools import calculate_package_price
 
-    # 1. Travel documents artifact bytes (so GET /documents/{doc_id} returns HTTP 200)
+    # 1. Travel documents artifact + media bytes (GET /documents/{doc_id} reads media_storage)
     for doc in case.travel_documents:
-        if not await _artifact_exists(artifact_storage, case.id, doc.artifact_id, content_type="application/pdf"):
-            from app.memoir import _fallback_html_to_pdf
+        in_artifact = await _artifact_exists(
+            artifact_storage, case.id, doc.artifact_id, content_type="application/pdf"
+        )
+        in_media = False
+        if media_storage is not None:
+            try:
+                in_media = await media_storage.exists(case.id, doc.artifact_id)
+            except Exception:
+                in_media = False
+        if in_artifact and (media_storage is None or in_media):
+            continue
 
-            doc_html = (
-                f"<h1>{doc.title}</h1>"
-                f"<p>Traveller: {case.client.name or 'Guest'} ({case.client.email or ''})</p>"
-                f"<p>Document Type: {doc.doc_type} | Reference: {doc.filename}</p>"
-                f"<p>Verification Summary: {doc.extracted_summary or 'Verified pre-departure document.'}</p>"
-            )
-            doc_bytes = _fallback_html_to_pdf(doc_html)
+        from app.memoir import _fallback_html_to_pdf
+
+        doc_html = (
+            f"<h1>{doc.title}</h1>"
+            f"<p>Traveller: {case.client.name or 'Guest'} ({case.client.email or ''})</p>"
+            f"<p>Document Type: {doc.doc_type} | Reference: {doc.filename}</p>"
+            f"<p>Verification Summary: {doc.extracted_summary or 'Verified pre-departure document.'}</p>"
+        )
+        doc_bytes = _fallback_html_to_pdf(doc_html)
+        if not in_artifact:
             await artifact_storage.put(
                 case.id,
                 doc.artifact_id,
@@ -1168,6 +1181,13 @@ async def _ensure_case_supporting_artifacts(
                 content_type="application/pdf",
                 title=doc.title,
                 kind="travel_document",
+            )
+        if media_storage is not None and not in_media:
+            await media_storage.put(
+                case.id,
+                doc.artifact_id,
+                doc_bytes,
+                "application/pdf",
             )
 
     # 2. Proposal HTML artifacts
@@ -1560,6 +1580,7 @@ async def ensure_full_pipeline_showcase_cases(
                 target_case,
                 session,
                 artifact_storage=resolved_artifacts,
+                media_storage=resolved_media,
                 company_id=company_id,
             )
         except Exception as exc:

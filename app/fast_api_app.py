@@ -17781,6 +17781,7 @@ async def hotel_stay_chat_endpoint(body: HotelChatRequest) -> dict[str, Any]:
 
         from sqlalchemy import or_
         from app.hotel_models import FolioChargeRecordORM, OtaBookingLogORM
+        from app.services.hotel_domain_service import BookingMetadataCodec
 
         slug_guest = re.sub(r"[^a-z0-9]+", "_", body.guest_name.lower()).strip("_") or "guest"
         lookup_ref = body.stay_ref or (getattr(body, "case_id", None) if getattr(body, "case_id", None) not in (None, "", "anonymous") else None)
@@ -17802,8 +17803,6 @@ async def hotel_stay_chat_endpoint(body: HotelChatRequest) -> dict[str, Any]:
                 ),
             )
             linked_stay = (await session.execute(stay_stmt)).scalars().first()
-            if linked_stay and not linked_room:
-                linked_room = linked_stay.assigned_room
         if not linked_stay and detected_email:
             email_stmt = (
                 select(OtaBookingLogORM)
@@ -17815,8 +17814,8 @@ async def hotel_stay_chat_endpoint(body: HotelChatRequest) -> dict[str, Any]:
                 .limit(1)
             )
             linked_stay = (await session.execute(email_stmt)).scalars().first()
-            if linked_stay and not linked_room:
-                linked_room = linked_stay.assigned_room
+        if linked_stay and not linked_room:
+            linked_room = BookingMetadataCodec.extract_room_number(linked_stay.raw_email_snippet)
 
         effective_guest_name = (
             linked_stay.guest_name
@@ -17871,7 +17870,7 @@ async def hotel_stay_chat_endpoint(body: HotelChatRequest) -> dict[str, Any]:
                 f"- Guest Name: {linked_stay.guest_name}\n"
                 f"- Confirmation Ref: {linked_stay.ota_confirmation_no} (Case ID: {linked_stay.case_id})\n"
                 f"- Stay Status: {linked_stay.processing_status}\n"
-                f"- Assigned Room: {linked_stay.assigned_room or linked_room or 'Pending rooming'} ({linked_stay.room_type_name})\n"
+                f"- Assigned Room: {linked_room or 'Pending rooming'} ({linked_stay.room_type_name})\n"
                 f"- Check-in Date: {linked_stay.check_in_date} | Check-out Date: {linked_stay.check_out_date}\n"
                 f"- Booked Stay Total: ${float(linked_stay.payout_total_usd or 0.0):,.2f} USD\n"
                 f"- Folio Breakdown: ${settled_usd:,.2f} USD settled, ${unpaid_usd:,.2f} USD open/unpaid balance across {len(folio_rows)} charge(s){charge_preview}\n"
