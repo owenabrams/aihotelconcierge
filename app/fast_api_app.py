@@ -583,6 +583,17 @@ async def _lifespan(app: FastAPI):
                 logger.info("Seeded showcase Safari cases: %s", ", ".join(seeded_showcase))
         except Exception as exc:
             logger.warning("Showcase Safari seed skipped: %s", exc)
+        try:
+            from app.production_hygiene import run_production_data_hygiene
+
+            async with session_scope() as hygiene_session:
+                hygiene_summary = await run_production_data_hygiene(
+                    hygiene_session,
+                    company_id=default_company_id,
+                )
+            logger.info("Startup production data hygiene: %s", hygiene_summary.get("status"))
+        except Exception as exc:
+            logger.warning("Startup production data hygiene skipped: %s", exc)
     app.state.services = AppServices()
     # Durable memoir worker delivery: use Cloud Tasks when configured, otherwise
     # the fail-closed DB-claim polling fallback (unchanged local/test behavior).
@@ -11694,7 +11705,7 @@ async def _load_live_safari_circuits_for_hotel(
                 "includes": list(p.get("includes") or []),
                 "best_months": list(p.get("best_months") or []),
                 "pre_departure_checklist_extras": list(p.get("pre_departure_checklist_extras") or []),
-                "hero_image_url": hero_url,
+                "hero_image_url": resolve_public_asset_url(hero_url),
                 "itinerary": list(p.get("itinerary") or []),
             }
         )
@@ -11823,7 +11834,7 @@ async def get_hotel_landing_payload_endpoint(property_id_or_slug: str) -> dict[s
                 "hero_badge": eff["hero_badge"],
                 "hero_title": eff["hero_title"],
                 "hero_subtitle": eff["hero_subtitle"],
-                "hero_image_url": eff["hero_image_url"],
+                "hero_image_url": resolve_public_asset_url(eff["hero_image_url"]),
                 "direct_perk_label": eff["direct_perk_label"],
                 "airport_lifeline_title": eff["airport_lifeline_title"],
                 "airport_lifeline_desc": eff["airport_lifeline_desc"],
@@ -25024,6 +25035,18 @@ async def get_central_model_registry(live: bool = False) -> dict[str, Any]:
     from app.agent_models import get_model_registry_status
 
     return get_model_registry_status(include_live=bool(live))
+
+
+@app.post("/api/admin/maintenance/run-data-hygiene", dependencies=[Depends(require_staff)])
+async def trigger_production_data_hygiene(
+    company_id: str | None = None,
+) -> dict[str, Any]:
+    """Run idempotent Hotel & Safari data cleanup, chronology alignment, and 8-stage seed."""
+    from app.production_hygiene import run_production_data_hygiene
+
+    target_company = company_id or (get_settings().DEFAULT_COMPANY_ID or "default")
+    async with session_scope() as session:
+        return await run_production_data_hygiene(session, company_id=target_company)
 
 
 @app.post("/api/models/refresh")

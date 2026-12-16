@@ -1045,6 +1045,44 @@ async def effective_public_base_url(
     return (settings.PUBLIC_BASE_URL or "").rstrip("/")
 
 
+def resolve_public_asset_url(
+    url: str | None,
+    settings: Settings | None = None,
+) -> str | None:
+    """Prefix relative portal assets (e.g. ``/client/landing/*.webp``) with ``APP_BASE_PATH``.
+
+    When deployed behind a subpath proxy (like ``microsavings.vercel.app/aihotelconcierge``),
+    a bare ``/client/landing/...`` URL resolves to the host root instead of the proxied
+    Safari/Hotel app and hits the wrong SPA fallback. External URLs (``https://...``) and
+    already-prefixed URLs are returned unchanged.
+    """
+    if not url:
+        return url
+    raw = str(url).strip()
+    if not raw or raw.startswith(("http://", "https://", "data:", "blob:")):
+        return raw
+    if not raw.startswith("/"):
+        return raw
+
+    resolved = settings or get_settings()
+    base_path = (resolved.APP_BASE_PATH or "").strip()
+    if not base_path and resolved.PUBLIC_BASE_URL:
+        from urllib.parse import urlparse
+
+        parsed_path = (urlparse(resolved.PUBLIC_BASE_URL).path or "").rstrip("/")
+        if parsed_path and parsed_path != "/":
+            base_path = parsed_path
+
+    if not base_path or base_path == "/":
+        return raw
+    norm_base = "/" + base_path.strip("/")
+    if raw == norm_base or raw.startswith(f"{norm_base}/"):
+        return raw
+    if raw.startswith(("/client/landing/", "/static/")):
+        return f"{norm_base}{raw}"
+    return raw
+
+
 def public_base_url_misconfigured(settings: Settings) -> str | None:
     """Return a warning message if `PUBLIC_BASE_URL` looks unset in a deployed env.
 

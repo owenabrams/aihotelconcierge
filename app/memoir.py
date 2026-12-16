@@ -798,11 +798,94 @@ def _format_trip_dates(case: SafariCase) -> str:
     return ""
 
 
+def _fallback_html_to_pdf(html_content: str) -> bytes:
+    """Pure-Python valid PDF 1.4 fallback when WeasyPrint native libs are unavailable."""
+    import re
+    import textwrap
+    from html import unescape
+
+    cleaned = re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", " ", html_content or "")
+    cleaned = re.sub(r"(?i)<(br|p|div|li|h[1-6]|tr)[^>]*>", "\n", cleaned)
+    cleaned = re.sub(r"<[^>]+>", " ", cleaned)
+    cleaned = unescape(cleaned)
+
+    raw_lines: list[str] = []
+    for line in cleaned.splitlines():
+        compact = " ".join(line.split())
+        if compact:
+            raw_lines.extend(textwrap.wrap(compact, width=84) or [""])
+    if not raw_lines:
+        raw_lines = ["Big Ten Safaris — Safari Memoir"]
+
+    def _pdf_escape(text: str) -> str:
+        ascii_text = text.encode("latin-1", errors="replace").decode("latin-1")
+        return ascii_text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+    lines_per_page = 44
+    pages = [raw_lines[i : i + lines_per_page] for i in range(0, len(raw_lines), lines_per_page)]
+    objects: list[bytes] = []
+    # Obj 1: Catalog, Obj 2: Pages, Obj 3: Font (placeholders appended first)
+    objects.append(b"")  # idx 0 -> obj 1
+    objects.append(b"")  # idx 1 -> obj 2
+    objects.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")  # obj 3
+
+    page_obj_nums: list[int] = []
+    for page_idx, page_lines in enumerate(pages):
+        stream_parts = ["BT", "/F1 10 Tf", "50 760 Td", "15 TL"]
+        for line_idx, line in enumerate(page_lines):
+            esc = _pdf_escape(line)
+            if line_idx == 0:
+                stream_parts.append(f"({esc}) Tj")
+            else:
+                stream_parts.append(f"T* ({esc}) Tj")
+        stream_parts.append("ET")
+        stream_bytes = "\n".join(stream_parts).encode("latin-1")
+        content_obj_num = len(objects) + 1
+        objects.append(
+            f"<< /Length {len(stream_bytes)} >>\nstream\n".encode("latin-1")
+            + stream_bytes
+            + b"\nendstream"
+        )
+        page_obj_num = len(objects) + 1
+        page_obj_nums.append(page_obj_num)
+        objects.append(
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            f"/Resources << /Font << /F1 3 0 R >> >> /Contents {content_obj_num} 0 R >>".encode("latin-1")
+        )
+
+    kids = " ".join(f"{num} 0 R" for num in page_obj_nums)
+    objects[0] = b"<< /Type /Catalog /Pages 2 0 R >>"
+    objects[1] = f"<< /Type /Pages /Kids [{kids}] /Count {len(page_obj_nums)} >>".encode("latin-1")
+
+    buf = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets: list[int] = [0]
+    for idx, body in enumerate(objects, start=1):
+        offsets.append(len(buf))
+        buf.extend(f"{idx} 0 obj\n".encode("latin-1"))
+        buf.extend(body)
+        buf.extend(b"\nendobj\n")
+
+    xref_pos = len(buf)
+    buf.extend(f"xref\n0 {len(objects) + 1}\n".encode("latin-1"))
+    buf.extend(b"0000000000 65535 f \n")
+    for off in offsets[1:]:
+        buf.extend(f"{off:010d} 00000 n \n".encode("latin-1"))
+    buf.extend(
+        (
+            f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\n"
+            f"startxref\n{xref_pos}\n%%EOF\n"
+        ).encode("latin-1")
+    )
+    return bytes(buf)
+
+
 def memoir_html_to_pdf(html_content: str, base_url: str | None = None) -> bytes:
     """Convert already-rendered memoir HTML to PDF without filesystem reads.
 
     If base_url is omitted, defaults to PUBLIC_BASE_URL so relative image
-    references like /api/admin/media/... resolve cleanly.
+    references like /api/admin/media/... resolve cleanly. Falls back cleanly
+    to a pure-Python valid PDF 1.4 renderer when WeasyPrint native libs are
+    missing in minimal container runtimes.
     """
     if sys.platform == "darwin":
         _paths = ["/opt/homebrew/lib", "/usr/local/lib"]
@@ -813,16 +896,20 @@ def memoir_html_to_pdf(html_content: str, base_url: str | None = None) -> bytes:
                 _p_list.append(_p)
         os.environ["DYLD_FALLBACK_LIBRARY_PATH"] = ":".join(_p_list)
 
-    import weasyprint  # noqa: PLC0415 - lazy import keeps module import light
-    from app.settings import get_settings  # noqa: PLC0415
-    from app.tools.proposal_generator import make_local_weasyprint_fetcher  # noqa: PLC0415
+    try:
+        import weasyprint  # noqa: PLC0415 - lazy import keeps module import light
+        from app.settings import get_settings  # noqa: PLC0415
+        from app.tools.proposal_generator import make_local_weasyprint_fetcher  # noqa: PLC0415
 
-    resolved_base = base_url or get_settings().PUBLIC_BASE_URL or "http://127.0.0.1:8000"
-    return weasyprint.HTML(
-        string=html_content,
-        base_url=resolved_base,
-        url_fetcher=make_local_weasyprint_fetcher(),
-    ).write_pdf()
+        resolved_base = base_url or get_settings().PUBLIC_BASE_URL or "http://127.0.0.1:8000"
+        return weasyprint.HTML(
+            string=html_content,
+            base_url=resolved_base,
+            url_fetcher=make_local_weasyprint_fetcher(),
+        ).write_pdf()
+    except Exception:
+        logger.warning("WeasyPrint memoir PDF render unavailable; using pure-Python PDF fallback", exc_info=True)
+        return _fallback_html_to_pdf(html_content)
 
 
 __all__ = [

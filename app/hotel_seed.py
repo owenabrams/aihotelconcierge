@@ -269,7 +269,13 @@ async def ensure_hotel_seed_data(
         if valid_company:
             company_id = valid_company.id
         else:
-            session.add(CompanyORM(id=fallback_company_id, name="Default Hospitality Group"))
+            session.add(
+                CompanyORM(
+                    id=fallback_company_id,
+                    name="Default Hospitality Group",
+                    slug=fallback_company_id,
+                )
+            )
             await session.flush()
             company_id = fallback_company_id
     property_profiles = {
@@ -519,11 +525,9 @@ async def ensure_hotel_seed_data(
     use_unsplash_media = prop_id == "prop_josire_residence"
 
     def _rimg(kh_url: str, unsplash_id: str) -> str:
-        return (
-            f"https://images.unsplash.com/{unsplash_id}?auto=format&fit=crop&w=1200&q=80"
-            if use_unsplash_media
-            else kh_url
-        )
+        # khotels.ug blocks hotlinking with Cloudflare 1010 / HTTP 403; always serve reliable HTTPS imagery.
+        del kh_url
+        return f"https://images.unsplash.com/{unsplash_id}?auto=format&fit=crop&w=1200&q=80"
 
     room_types_def = [
         # Room 1: Classic Room / Standard Room
@@ -685,7 +689,7 @@ async def ensure_hotel_seed_data(
                             )
                             .replace(
                                 "https://khotels.ug/images/all-images/rooftop-k-hotels-entebbe-uganda-7.webp",
-                                "https://khotels.ug/images/all-images/lakeview-image.webp",
+                                "https://images.unsplash.com/photo-1520250497591-112f2f40a3f4?auto=format&fit=crop&w=1200&q=80",
                             )
                         )
                     continue
@@ -1206,7 +1210,7 @@ async def ensure_hotel_seed_data(
                 "room_type_name": "Executive Lake Suite",
                 "payout_total_usd": 720.0,
                 "raw_email_subject": "Booking.com confirmation - BK-84920193 for Dr. Aris Thorne",
-                "raw_email_snippet": "Arriving on Qatar Airways flight QR 1387 around 14:15. Needs airport shuttle.",
+                "raw_email_snippet": "Arriving on Qatar Airways flight QR 1387 around 14:15. Needs airport shuttle. [Room: 207]",
                 "processing_status": "created",
                 "complimentary_airport_pickup": False,
                 "rate_suppressed": False,
@@ -1248,7 +1252,7 @@ async def ensure_hotel_seed_data(
                 "room_type_name": "Deluxe Double Lake View",
                 "payout_total_usd": 360.0,
                 "raw_email_subject": "Expedia New Reservation - EXP-9381023 (Sarah Jenkins)",
-                "raw_email_snippet": "Guest requested vegetarian breakfast options and quiet room. [Room: 104]",
+                "raw_email_snippet": "Guest requested vegetarian breakfast options and quiet room. [Room: 204]",
                 "processing_status": "created",
                 "complimentary_airport_pickup": False,
                 "rate_suppressed": False,
@@ -1342,7 +1346,7 @@ async def ensure_hotel_seed_data(
                 "room_type_name": "Classic Room / Standard Room",
                 "payout_total_usd": 540.0,
                 "raw_email_subject": "Expedia Itinerary 729103 - Carlos Mendoza",
-                "raw_email_snippet": "Late flight arrival at 23:45. Ingested via Expedia Partner Central.",
+                "raw_email_snippet": "Late flight arrival at 23:45. Ingested via Expedia Partner Central. [Room: 208]",
                 "processing_status": "created",
                 "complimentary_airport_pickup": False,
                 "rate_suppressed": False,
@@ -2561,104 +2565,111 @@ async def ensure_hotel_seed_data(
                 )
             )
 
-    # 12B. Housekeeping State Machine across all 52 Units (48 Rooms + 4 Suites)
-    # Seeded for every active property (both KHotels Entebbe & Josire Residence)
+    # 12B. Housekeeping State Machine (KHotels: 52 units; Josire Residence: 8 boutique residence units)
     hk_now = _utcnow()
     all_units: list[dict[str, Any]] = []
     is_khotels_hk = prop_id == "prop_khotels_entebbe"
-    for fl in range(1, 5):
-        cat_info = {
-            1: ("Classic Standard Room", "1 Queen Bed", "Garden View, High-Speed WiFi, Mini-Bar, Tea/Coffee"),
-            2: ("Deluxe Double Lake View", "1 Queen / 2 Twin Beds", "Lake Balcony, High-Speed WiFi, Mini-Bar, Rain Shower"),
-            3: ("Executive Lake Suite", "1 King Bed + Lounge", "Lake Victoria Terrace, Espresso Machine, Plush Bathrobes"),
-            4: ("Executive Panorama Suite", "1 King Bed + Salon", "Panoramic Lake View, Private Sundeck, Express Laundry"),
-        }[fl]
-        cat_name, bed_cfg, amen_sum = cat_info
-        for num in range(1, 13):
-            room_no = f"{fl}{num:02d}"
-            if room_no == "104":
-                all_units.append({
-                    "room_number": room_no,
-                    "floor": fl,
-                    "room_category": cat_name,
-                    "bed_configuration": bed_cfg,
-                    "amenities_summary": amen_sum,
-                    "status": "vacant_dirty",
-                    "is_priority_rush": True,
-                    "rush_reason": "Priority VIP Turnaround: Flight QR1383" if is_khotels_hk else "Priority Turnaround: VIP Arrival Prep",
-                    "attendant": "Grace Nakato",
-                    "inspector": None,
-                })
-            elif room_no == "204":
-                all_units.append({
-                    "room_number": room_no,
-                    "floor": fl,
-                    "room_category": cat_name,
-                    "bed_configuration": bed_cfg,
-                    "amenities_summary": amen_sum,
-                    "status": "cleaning_in_progress",
-                    "is_priority_rush": False,
-                    "rush_reason": None,
-                    "attendant": "Grace Nakato",
-                    "inspector": None,
-                })
-            elif room_no == "301":
-                all_units.append({
-                    "room_number": room_no,
-                    "floor": fl,
-                    "room_category": cat_name,
-                    "bed_configuration": bed_cfg,
-                    "amenities_summary": amen_sum,
-                    "status": "supervisor_inspected",
-                    "is_priority_rush": True,
-                    "rush_reason": "Priority Diplomatic Suite Setup: Ready for Inspection",
-                    "attendant": "Grace Nakato",
-                    "inspector": "Alice Namubiru",
-                })
-            elif room_no == "305":
-                all_units.append({
-                    "room_number": room_no,
-                    "floor": fl,
-                    "room_category": cat_name,
-                    "bed_configuration": bed_cfg,
-                    "amenities_summary": amen_sum,
-                    "status": "ready_for_checkin",
-                    "is_priority_rush": False,
-                    "rush_reason": (
-                        "Pre-Arrival Staging: Claire Nakamya (DIRECT-SELF-PAY-901)"
-                        if is_khotels_hk
-                        else "Pre-Arrival Staging: Suite Ready"
-                    ),
-                    "attendant": "Grace Nakato",
-                    "inspector": "Alice Namubiru",
-                })
-            else:
-                all_units.append({
-                    "room_number": room_no,
-                    "floor": fl,
-                    "room_category": cat_name,
-                    "bed_configuration": bed_cfg,
-                    "amenities_summary": amen_sum,
-                    "status": "ready_for_checkin",
-                    "is_priority_rush": False,
-                    "rush_reason": None,
-                    "attendant": "Grace Nakato",
-                    "inspector": "Alice Namubiru",
-                })
-    for s_idx in range(1, 5):
-        suite_no = f"Suite {s_idx}"
-        all_units.append({
-            "room_number": suite_no,
-            "floor": 5,
-            "room_category": "Presidential Lake Victoria Suite",
-            "bed_configuration": "1 Presidential King & Salon",
-            "amenities_summary": "Panoramic Lake Terrace, Eucalyptus Steam Access, Butler Pantry",
-            "status": "ready_for_checkin",
-            "is_priority_rush": False,
-            "rush_reason": None,
-            "attendant": "Grace Nakato",
-            "inspector": "Alice Namubiru",
-        })
+    if prop_id == "prop_josire_residence":
+        all_units = [
+            {"room_number": "101", "floor": 1, "room_category": "Bugonga Hill Garden Suite", "bed_configuration": "1 King Bed + Garden Terrace", "amenities_summary": "Bugonga Hill Garden View, Kitchenette, High-Speed WiFi", "status": "ready_for_checkin", "is_priority_rush": False, "rush_reason": None, "attendant": "Grace Nakato", "inspector": "Josire Front Desk"},
+            {"room_number": "102", "floor": 1, "room_category": "Bugonga Hill Garden Suite", "bed_configuration": "1 King Bed + Garden Terrace", "amenities_summary": "Bugonga Hill Garden View, Kitchenette, High-Speed WiFi", "status": "supervisor_inspected", "is_priority_rush": False, "rush_reason": "Pre-Arrival Staging: David Ssemogerere (JSR-DIRECT-101)", "attendant": "Grace Nakato", "inspector": "Josire Front Desk"},
+            {"room_number": "103", "floor": 1, "room_category": "Lakefront Canopy Villa", "bed_configuration": "1 Emperor King + Plunge Deck", "amenities_summary": "Lake Victoria Panorama, Espresso Bar, Private Veranda", "status": "ready_for_checkin", "is_priority_rush": False, "rush_reason": None, "attendant": "Grace Nakato", "inspector": "Josire Front Desk"},
+            {"room_number": "104", "floor": 1, "room_category": "Lakefront Canopy Villa", "bed_configuration": "1 Emperor King + Plunge Deck", "amenities_summary": "Lake Victoria Panorama, Espresso Bar, Private Veranda", "status": "ready_for_checkin", "is_priority_rush": False, "rush_reason": None, "attendant": "Grace Nakato", "inspector": "Josire Front Desk"},
+            {"room_number": "105", "floor": 2, "room_category": "Classic Residence Room", "bed_configuration": "1 Queen Bed", "amenities_summary": "Quiet Courtyard View, Desk, Rainfall Shower", "status": "occupied_clean", "is_priority_rush": False, "rush_reason": "In-House Guest: Beatrice Namono (JSR-PAPER-102)", "attendant": "Grace Nakato", "inspector": "Josire Front Desk"},
+            {"room_number": "106", "floor": 2, "room_category": "Classic Residence Room", "bed_configuration": "1 Queen Bed", "amenities_summary": "Quiet Courtyard View, Desk, Rainfall Shower", "status": "ready_for_checkin", "is_priority_rush": False, "rush_reason": None, "attendant": "Grace Nakato", "inspector": "Josire Front Desk"},
+            {"room_number": "107", "floor": 2, "room_category": "Executive Sanctuary Studio", "bed_configuration": "1 King Bed + Lounge", "amenities_summary": "Dedicated Work Nook, Coffee Bar, Soundproofing", "status": "ready_for_checkin", "is_priority_rush": False, "rush_reason": None, "attendant": "Grace Nakato", "inspector": "Josire Front Desk"},
+            {"room_number": "108", "floor": 2, "room_category": "Executive Sanctuary Studio", "bed_configuration": "1 King Bed + Lounge", "amenities_summary": "Dedicated Work Nook, Coffee Bar, Soundproofing", "status": "cleaning_in_progress", "is_priority_rush": False, "rush_reason": None, "attendant": "Grace Nakato", "inspector": None},
+        ]
+    else:
+        for fl in range(1, 5):
+            cat_info = {
+                1: ("Classic Standard Room", "1 Queen Bed", "Garden View, High-Speed WiFi, Mini-Bar, Tea/Coffee"),
+                2: ("Deluxe Double Lake View", "1 Queen / 2 Twin Beds", "Lake Balcony, High-Speed WiFi, Mini-Bar, Rain Shower"),
+                3: ("Executive Lake Suite", "1 King Bed + Lounge", "Lake Victoria Terrace, Espresso Machine, Plush Bathrobes"),
+                4: ("Executive Panorama Suite", "1 King Bed + Salon", "Panoramic Lake View, Private Sundeck, Express Laundry"),
+            }[fl]
+            cat_name, bed_cfg, amen_sum = cat_info
+            for num in range(1, 13):
+                room_no = f"{fl}{num:02d}"
+                if room_no == "104":
+                    all_units.append({
+                        "room_number": room_no,
+                        "floor": fl,
+                        "room_category": cat_name,
+                        "bed_configuration": bed_cfg,
+                        "amenities_summary": amen_sum,
+                        "status": "vacant_dirty",
+                        "is_priority_rush": True,
+                        "rush_reason": "Priority VIP Turnaround: Flight QR1383",
+                        "attendant": "Grace Nakato",
+                        "inspector": None,
+                    })
+                elif room_no == "204":
+                    all_units.append({
+                        "room_number": room_no,
+                        "floor": fl,
+                        "room_category": cat_name,
+                        "bed_configuration": bed_cfg,
+                        "amenities_summary": amen_sum,
+                        "status": "cleaning_in_progress",
+                        "is_priority_rush": False,
+                        "rush_reason": None,
+                        "attendant": "Grace Nakato",
+                        "inspector": None,
+                    })
+                elif room_no == "301":
+                    all_units.append({
+                        "room_number": room_no,
+                        "floor": fl,
+                        "room_category": cat_name,
+                        "bed_configuration": bed_cfg,
+                        "amenities_summary": amen_sum,
+                        "status": "supervisor_inspected",
+                        "is_priority_rush": True,
+                        "rush_reason": "Priority Diplomatic Suite Setup: Ready for Inspection",
+                        "attendant": "Grace Nakato",
+                        "inspector": "Alice Namubiru",
+                    })
+                elif room_no == "305":
+                    all_units.append({
+                        "room_number": room_no,
+                        "floor": fl,
+                        "room_category": cat_name,
+                        "bed_configuration": bed_cfg,
+                        "amenities_summary": amen_sum,
+                        "status": "ready_for_checkin",
+                        "is_priority_rush": False,
+                        "rush_reason": "Pre-Arrival Staging: Claire Nakamya (DIRECT-SELF-PAY-901)",
+                        "attendant": "Grace Nakato",
+                        "inspector": "Alice Namubiru",
+                    })
+                else:
+                    all_units.append({
+                        "room_number": room_no,
+                        "floor": fl,
+                        "room_category": cat_name,
+                        "bed_configuration": bed_cfg,
+                        "amenities_summary": amen_sum,
+                        "status": "ready_for_checkin",
+                        "is_priority_rush": False,
+                        "rush_reason": None,
+                        "attendant": "Grace Nakato",
+                        "inspector": "Alice Namubiru",
+                    })
+        for s_idx in range(1, 5):
+            suite_no = f"Suite {s_idx}"
+            all_units.append({
+                "room_number": suite_no,
+                "floor": 5,
+                "room_category": "Presidential Lake Victoria Suite",
+                "bed_configuration": "1 Presidential King & Salon",
+                "amenities_summary": "Panoramic Lake Terrace, Eucalyptus Steam Access, Butler Pantry",
+                "status": "ready_for_checkin",
+                "is_priority_rush": False,
+                "rush_reason": None,
+                "attendant": "Grace Nakato",
+                "inspector": "Alice Namubiru",
+            })
 
     for u in all_units:
         hk_id = f"hk_{prop_id}_{u['room_number'].replace(' ', '_')}"

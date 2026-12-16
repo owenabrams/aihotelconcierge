@@ -207,9 +207,24 @@ def effective_provider_configs(
         else:
             row_enabled = has_browser_env or (spec is not None and not spec.requires_secret_reference)
 
+        # Non-billable open sources (no secret reference, no paid entitlement)
+        # remain admissible whenever the tenant explicitly configures an enabled
+        # row and global + tenant immersive_map are active — even when the switch
+        # for billable external providers (`IMMERSIVE_MAP_PROVIDERS_ENABLED`) is off.
+        is_free_configured = bool(
+            row is not None
+            and row.enabled
+            and spec is not None
+            and not spec.requires_secret_reference
+            and not spec.requires_entitlement
+        )
+        effective_global_providers = bool(
+            capabilities.providers or (capabilities.immersive_map and is_free_configured)
+        )
+
         state: ProviderHealthState = evaluate_provider_health(
             provider_id=provider_id,
-            global_providers_enabled=capabilities.providers,
+            global_providers_enabled=effective_global_providers,
             row_enabled=row_enabled,
             secret_reference=row.secret_reference if row is not None else None,
             entitlement_status=row.entitlement_status if row is not None else "unconfigured",
@@ -269,9 +284,11 @@ def build_map_config_payload(
         _FlagsShim(scope=scope, tenant_id=tenant_id, rows=rows, tenant_flags=tenant_flags),
     )
     revision = max((provider.config_revision for provider in providers), default=0)
+    precedence_list = effective_precedence(providers)
+    has_ready_sources = bool(precedence_list)
     if not capabilities.immersive_map:
         reason = "global_kill" if not settings.IMMERSIVE_MAP_ENABLED else "tenant_disabled"
-    elif not capabilities.providers:
+    elif not capabilities.providers and not has_ready_sources:
         reason = "providers_kill"
     else:
         reason = None
@@ -292,11 +309,14 @@ def build_map_config_payload(
 
     return {
         "revision": f"map-config-v1-{revision}",
-        "immersiveEnabled": capabilities.immersive_map and capabilities.providers,
-        "capabilities": capabilities.as_dict(),
+        "immersiveEnabled": bool(capabilities.immersive_map and (capabilities.providers or has_ready_sources)),
+        "capabilities": {
+            **capabilities.as_dict(),
+            "providers": bool(capabilities.providers or (capabilities.immersive_map and has_ready_sources)),
+        },
         "unavailableReason": reason,
         "sources": sources,
-        "precedence": effective_precedence(providers),
+        "precedence": precedence_list,
     }
 
 

@@ -396,6 +396,44 @@ def _state_delta_for_case(
             "status": case.payment.status,
         }
 
+    from app.folio import compute_safari_folio  # noqa: PLC0415
+
+    folio_raw = compute_safari_folio(case, deposit_pct=get_settings().DEPOSIT_PCT)
+    folio_summary = {
+        "status": folio_raw.get("status"),
+        "currency": folio_raw.get("currency", "USD"),
+        "package_total_usd": round(float(folio_raw.get("package_total_cents", 0)) / 100.0, 2),
+        "deposit_expected_usd": round(float(folio_raw.get("deposit_expected_cents", 0)) / 100.0, 2),
+        "paid_total_usd": round(float(folio_raw.get("paid_total_cents", 0)) / 100.0, 2),
+        "balance_due_usd": round(float(folio_raw.get("balance_due_cents", 0)) / 100.0, 2),
+        "balance_due_date": folio_raw.get("balance_due_date"),
+        "payment_count": len(folio_raw.get("payments") or []),
+        "open_extras_usd": round(float(folio_raw.get("extras_open_cents", 0)) / 100.0, 2),
+        "open_extras": [
+            {
+                "title": ec.get("title"),
+                "amount_usd": round(float(ec.get("amount_cents", 0)) / 100.0, 2),
+            }
+            for ec in (folio_raw.get("extra_charges") or [])
+            if ec.get("status") == "open"
+        ],
+    }
+
+    documents_summary = [
+        {
+            "doc_type": d.doc_type,
+            "title": d.title,
+            "filename": d.filename,
+            "status": "verified" if d.extracted_summary else "uploaded",
+        }
+        for d in (case.travel_documents or [])
+    ]
+    travel_date_str = (
+        case.preferences.travel_date.isoformat()
+        if case.preferences and case.preferences.travel_date
+        else None
+    )
+
     booking_summary: dict[str, Any] | None = None
     if case.booking is not None:
         booked_pkg = get_package(case.booking.package_id)
@@ -455,6 +493,9 @@ def _state_delta_for_case(
         "latest_proposal": latest_proposal_summary,
         "escalations_summary": escalations_summary,
         "payment_summary": payment_summary,
+        "folio_summary": folio_summary,
+        "documents_summary": documents_summary,
+        "travel_date": travel_date_str,
         "booking_summary": booking_summary,
         "checklist_summary": checklist_summary,
         "trip_brief_ready": bool(case.trip_brief is not None),

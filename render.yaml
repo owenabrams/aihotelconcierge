@@ -39,7 +39,9 @@ services:
       - key: DISABLE_CLOUD_LOGGING
         value: "true"
       - key: AGENT_MODEL_FAST
-        value: gemini-2.5-flash
+        value: gemini-3.8-flash
+      - key: AGENT_MODEL_REASONING
+        value: gemini-3.8-pro
       - key: EMAIL_PROVIDER
         value: resend
       - key: RESEND_FROM_EMAIL
@@ -57,6 +59,10 @@ services:
       - key: MEMOIR_JOBS_ENABLED
         value: "true"
       - key: IMMERSIVE_MAP_ENABLED
+        value: "true"
+      - key: IMMERSIVE_MAP_PROVIDERS_ENABLED
+        value: "true"
+      - key: IMMERSIVE_MAP_TERRAIN_ENABLED
         value: "true"
       - key: DATABASE_URL
         sync: false

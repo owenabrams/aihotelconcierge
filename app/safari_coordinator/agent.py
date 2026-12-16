@@ -143,9 +143,33 @@ def _build_case_summary(state: dict) -> str:
             f"total_usd=${booking.get('price_usd')}, days={booking.get('duration_days')}"
         )
 
-    payment = state.get("payment_summary")
-    if isinstance(payment, dict) and payment:
-        parts.append(f"Payment: ${payment.get('amount')} {payment.get('currency', 'USD')}")
+    if state.get("travel_date"):
+        parts.append(f"Travel date: {state['travel_date']}")
+
+    folio = state.get("folio_summary")
+    if isinstance(folio, dict) and (folio.get("package_total_usd") or folio.get("paid_total_usd") or folio.get("balance_due_usd")):
+        f_bit = (
+            f"Folio: status={folio.get('status')}, "
+            f"paid=${folio.get('paid_total_usd', 0):.2f}/${folio.get('package_total_usd', 0):.2f} USD, "
+            f"balance_due=${folio.get('balance_due_usd', 0):.2f}"
+        )
+        if folio.get("balance_due_date"):
+            f_bit += f" (due {folio['balance_due_date']})"
+        open_extras = folio.get("open_extras") or []
+        if open_extras:
+            extras_str = ", ".join(f"{e.get('title')} (${e.get('amount_usd', 0):.2f})" for e in open_extras[:3])
+            f_bit += f", open_extras=[{extras_str}]"
+        parts.append(f_bit)
+    else:
+        payment = state.get("payment_summary")
+        if isinstance(payment, dict) and payment:
+            parts.append(f"Payment: ${payment.get('amount')} {payment.get('currency', 'USD')}")
+
+    docs = state.get("documents_summary") or []
+    if isinstance(docs, list) and docs:
+        doc_strs = [f"{d.get('doc_type')}:{d.get('status', 'uploaded')}" for d in docs[:6] if isinstance(d, dict)]
+        if doc_strs:
+            parts.append("Travel documents: " + ", ".join(doc_strs))
 
     checklist = state.get("checklist_summary") or []
     if isinstance(checklist, list) and checklist:

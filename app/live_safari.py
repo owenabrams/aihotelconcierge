@@ -418,6 +418,28 @@ class LiveSafariManager:
                 company_logo_urls = set()
 
         from app.tools.safari_media import curated_package_photo_url
+        from app.settings import resolve_public_asset_url
+
+        def _norm_booking_dict(b_dict: dict[str, Any] | None) -> dict[str, Any] | None:
+            if not isinstance(b_dict, dict):
+                return b_dict
+            if b_dict.get("hero_image_url"):
+                b_dict["hero_image_url"] = resolve_public_asset_url(
+                    b_dict["hero_image_url"], self._settings
+                )
+            for lodge in b_dict.get("lodges") or []:
+                if isinstance(lodge, dict) and lodge.get("hero_image_url"):
+                    lodge["hero_image_url"] = resolve_public_asset_url(
+                        lodge["hero_image_url"], self._settings
+                    )
+            for day in b_dict.get("itinerary") or []:
+                if isinstance(day, dict) and isinstance(day.get("lodge"), dict):
+                    dl = day["lodge"]
+                    if dl.get("hero_image_url"):
+                        dl["hero_image_url"] = resolve_public_asset_url(
+                            dl["hero_image_url"], self._settings
+                        )
+            return b_dict
 
         serialized_proposals: list[dict[str, Any]] = []
         for p in case.proposals:
@@ -432,6 +454,10 @@ class LiveSafariManager:
                     package_id=p.package_id,
                     name=snap_name,
                 )
+            p_dict["hero_image_url"] = resolve_public_asset_url(
+                p_dict.get("hero_image_url"), self._settings
+            )
+            p_dict["booking_snapshot"] = _norm_booking_dict(p_dict.get("booking_snapshot"))
             serialized_proposals.append(p_dict)
 
         serialized_matches: list[dict[str, Any]] = []
@@ -441,9 +467,16 @@ class LiveSafariManager:
                 raw_m_hero = m_dict.get("hero_image_url")
                 if not raw_m_hero or str(raw_m_hero) in company_logo_urls:
                     m_dict["hero_image_url"] = curated_package_photo_url(m_dict)
+                m_dict["hero_image_url"] = resolve_public_asset_url(
+                    m_dict.get("hero_image_url"), self._settings
+                )
                 serialized_matches.append(m_dict)
             else:
                 serialized_matches.append(m)
+
+        serialized_booking = _norm_booking_dict(
+            case.booking.model_dump(mode="json") if case.booking else None
+        )
 
         latest_proposal_url: str | None = None
         latest_proposal: dict[str, Any] | None = None
@@ -550,7 +583,7 @@ class LiveSafariManager:
             "payments": folio["payments"],
             "extra_charges": folio["extra_charges"],
             "folio": folio,
-            "booking": case.booking.model_dump(mode="json") if case.booking else None,
+            "booking": serialized_booking,
             "checklist": [item.model_dump(mode="json") for item in case.checklist],
             "trip_brief": trip_brief,
             "travel_date": travel_date,

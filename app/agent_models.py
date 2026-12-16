@@ -104,6 +104,7 @@ SUNSET_WARNING_MODELS: dict[str, dict[str, str]] = {
 _REGISTRY_LOCK = threading.Lock()
 _runtime_retired: dict[str, dict[str, Any]] = {}
 _runtime_promoted: list[str] = []
+_runtime_model_overrides: dict[str, str | None] = {}
 _discovery_cache: dict[str, Any] = {"models": [], "fetched_at": 0.0}
 _DISCOVERY_TTL_SECONDS = 3600.0
 _MODELS_LIST_URL = "https://generativelanguage.googleapis.com/v1beta/models"
@@ -140,8 +141,18 @@ def clear_runtime_retirements() -> None:
     with _REGISTRY_LOCK:
         _runtime_retired.clear()
         _runtime_promoted.clear()
+        _runtime_model_overrides.clear()
         _discovery_cache["models"] = []
         _discovery_cache["fetched_at"] = 0.0
+
+
+def set_runtime_model_overrides(*, fast: str | None = None, reasoning: str | None = None) -> None:
+    """Cache runtime settings overrides for running async event loops."""
+    with _REGISTRY_LOCK:
+        if fast is not None:
+            _runtime_model_overrides["agent_model_fast"] = _normalize_model_id(fast) or None
+        if reasoning is not None:
+            _runtime_model_overrides["agent_model_reasoning"] = _normalize_model_id(reasoning) or None
 
 
 def is_model_retired(model_id: str | None) -> bool:
@@ -320,6 +331,9 @@ def get_effective_fast_model_id() -> str:
     settings = get_settings()
     model_id = settings.AGENT_MODEL_FAST
     runtime_override = _read_runtime_model_override("agent_model_fast")
+    if runtime_override is None:
+        with _REGISTRY_LOCK:
+            runtime_override = _runtime_model_overrides.get("agent_model_fast")
     if runtime_override is not None:
         model_id = runtime_override
     return resolve_model_id(model_id, tier="fast")
@@ -330,6 +344,9 @@ def get_effective_reasoning_model_id() -> str:
     settings = get_settings()
     model_id = settings.AGENT_MODEL_REASONING or settings.AGENT_MODEL_FAST
     runtime_override = _read_runtime_model_override("agent_model_reasoning")
+    if runtime_override is None:
+        with _REGISTRY_LOCK:
+            runtime_override = _runtime_model_overrides.get("agent_model_reasoning")
     if runtime_override is not None:
         model_id = runtime_override
     return resolve_model_id(model_id, tier="reasoning")
@@ -392,4 +409,5 @@ __all__ = [
     "mark_model_retired",
     "reasoning_model",
     "resolve_model_id",
+    "set_runtime_model_overrides",
 ]
