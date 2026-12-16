@@ -85,6 +85,9 @@ def resolve_gemini_decision_api_key(
     env_gemini = (os.getenv("GEMINI_API_KEY") or "").strip()
     if env_gemini:
         return env_gemini
+    env_google_ai = (os.getenv("GOOGLE_AI_API_KEY") or "").strip()
+    if env_google_ai:
+        return env_google_ai
     settings_key = (get_settings().GOOGLE_API_KEY or "").strip()
     if settings_key:
         return settings_key
