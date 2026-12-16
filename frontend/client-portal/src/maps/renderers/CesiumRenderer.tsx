@@ -687,15 +687,18 @@ export default function CesiumRenderer({
 
           viewer.scene.screenSpaceCameraController.enableCollisionDetection = true;
           viewer.scene.globe.depthTestAgainstTerrain = false;
-          viewer.scene.globe.baseColor = Cesium.Color.fromCssColorString("#243020");
+          viewer.scene.globe.baseColor = Cesium.Color.fromCssColorString("#1c242b");
+          viewer.scene.globe.maximumScreenSpaceError = 1.5;
+          viewer.scene.globe.loadingDescendantLimit = 20;
+          viewer.scene.globe.enableLighting = false;
           viewer.scene.globe.preloadAncestors = true;
           viewer.scene.globe.preloadSiblings = true;
-          viewer.scene.globe.tileCacheSize = 250;
+          viewer.scene.globe.tileCacheSize = 350;
           viewer.scene.backgroundColor = Cesium.Color.fromCssColorString("#1a2b42");
           if (viewer.scene.skyBox) viewer.scene.skyBox.show = false;
           if (viewer.scene.skyAtmosphere) viewer.scene.skyAtmosphere.show = true;
 
-          // 1. Mount instant bundled Earth base imagery (<50ms, zero green screen) + high-res satellite overlay
+          // 1. Mount instant bundled Earth base imagery (<50ms) + high-res Esri/OSM satellite overlay
           try {
             const naturalEarth = await Cesium.TileMapServiceImageryProvider.fromUrl(
               resolveClientPortalUrl("/client/cesium/Assets/Textures/NaturalEarthII"),
@@ -707,21 +710,7 @@ export default function CesiumRenderer({
             // Non-fatal: continue directly to tile server layer
           }
 
-          if (provider.sourceId === "osm-standard") {
-            viewer.imageryLayers.addImageryProvider(
-              new Cesium.UrlTemplateImageryProvider({
-                url: "https://services.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}",
-                maximumLevel: 18,
-              }),
-            );
-          } else {
-            viewer.imageryLayers.addImageryProvider(
-              new Cesium.UrlTemplateImageryProvider({
-                url: "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-                maximumLevel: 18,
-              }),
-            );
-          }
+          await applyKeylessBaseImagery(viewer, Cesium, provider.sourceId);
 
           if (provider.browserCredential && provider.sourceId !== "google-photoreal-direct") {
             Cesium.Ion.defaultAccessToken = provider.browserCredential;
@@ -984,10 +973,11 @@ export default function CesiumRenderer({
 
           // 3. Upgrade 3D Quantized-Mesh Terrain & optional 3D Tileset asynchronously without blocking UI/camera
           void (async () => {
+            const isIonProvider =
+              provider.sourceId.startsWith("ion-") || provider.sourceId === "google-photoreal-ion";
             await applyTerrainWithFallback(viewer!, Cesium, {
-              preferIonTerrain:
-                provider.sourceId.startsWith("ion-") || provider.sourceId === "google-photoreal-ion",
-              hasIonToken: Boolean(provider.browserCredential),
+              preferIonTerrain: isIonProvider,
+              hasIonToken: isIonProvider && Boolean(provider.browserCredential),
             });
             if (disposed || !viewer || viewer.isDestroyed()) return;
             drawOverlays();
@@ -1000,17 +990,13 @@ export default function CesiumRenderer({
                   )}`,
                 });
                 const tileset = await Cesium.Cesium3DTileset.fromUrl(resource, {
-                  skipLevelOfDetail: true,
-                  baseScreenSpaceError: 1024,
-                  skipScreenSpaceErrorFactor: 16,
-                  skipLevels: 1,
-                  immediatelyLoadDesiredLevelOfDetail: false,
+                  skipLevelOfDetail: false,
                   loadSiblings: true,
                   foveatedScreenSpaceError: true,
-                  foveatedConeSize: 0.2,
+                  foveatedConeSize: 0.25,
                   dynamicScreenSpaceError: true,
-                  cullRequestsWhileMoving: true,
-                  maximumScreenSpaceError: 20,
+                  cullRequestsWhileMoving: false,
+                  maximumScreenSpaceError: 8,
                 });
                 if (!disposed && !viewer.isDestroyed()) {
                   viewer.scene.primitives.add(tileset);

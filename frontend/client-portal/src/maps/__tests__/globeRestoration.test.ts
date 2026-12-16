@@ -9,6 +9,7 @@ import {
 import { iconForEntityType, SAFARI_ASSET_BASE } from "../entities/modelRegistry";
 import { TacticalHud } from "../hud/TacticalHud";
 import { MapExperience } from "../MapExperience";
+import { DEFAULT_PROVIDER_PRECEDENCE } from "../providers/catalog";
 import type { ImmersiveMapConfig } from "../providers/config";
 import { findNearbyOpenGeoWorldScene } from "../streetLevel/openGeoWorldRegistry";
 import { resolveInitialStreetTab, StreetLevelPanel } from "../streetLevel/StreetLevelPanel";
@@ -205,5 +206,10 @@ describe("3D Globe subpath asset resolution & overlay restoration", () => {
       }),
     );
     expect(panelAutoNearbyHtml).toContain("Loading OpenGeoWorld 3D lodge viewer");
+  });
+
+  it("ranks esri-satellite ahead of google-photoreal-direct so rural parks show crisp 3D satellite instead of coarse green tiles", () => {
+    expect(DEFAULT_PROVIDER_PRECEDENCE[0]).toBe("esri-satellite");
+    expect(DEFAULT_PROVIDER_PRECEDENCE).toContain("google-photoreal-direct");
   });
 });

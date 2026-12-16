@@ -24,5 +24,5 @@ export const PROVIDER_CATALOG: Record<MapSourceId, ProviderSource> = {
 };
 
 export const DEFAULT_PROVIDER_PRECEDENCE: readonly MapSourceId[] = [
-  "google-photoreal-direct", "google-photoreal-ion", "esri-satellite", "mapbox-globe", "mapbox-satellite", "osm-standard", "offline-raster", "offline-story",
+  "esri-satellite", "google-photoreal-direct", "google-photoreal-ion", "mapbox-globe", "mapbox-satellite", "osm-standard", "offline-raster", "offline-story",
 ];

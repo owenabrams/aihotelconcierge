@@ -96,8 +96,8 @@ export async function applyTerrainWithFallback(
 
   installKeylessTerrainRetryPolicy(Cesium);
 
-  // 1. Try Cesium World Terrain when Ion is requested OR when an Ion token is present
-  if ((options.preferIonTerrain || options.hasIonToken) && options.hasIonToken) {
+  // 1. Try Cesium World Terrain only when Ion is explicitly requested AND an Ion token is present
+  if (options.preferIonTerrain && options.hasIonToken) {
     try {
       const terrain = await withTimeout(
         Cesium.createWorldTerrainAsync({
@@ -123,7 +123,7 @@ export async function applyTerrainWithFallback(
       Cesium.CesiumTerrainProvider.fromUrl(KEYLESS_TERRAIN_URL, {
         requestVertexNormals: true,
       }),
-      3500,
+      5500,
     );
     if (!viewer.isDestroyed()) {
       viewer.terrainProvider = keylessTerrain;
@@ -165,9 +165,11 @@ export async function applyKeylessBaseImagery(
   }
 
   try {
-    const arcgisProvider = await Cesium.ArcGisMapServerImageryProvider.fromUrl(
-      ARCGIS_WORLD_IMAGERY_URL,
-      { enablePickFeatures: false },
+    const arcgisProvider = await withTimeout(
+      Cesium.ArcGisMapServerImageryProvider.fromUrl(ARCGIS_WORLD_IMAGERY_URL, {
+        enablePickFeatures: false,
+      }),
+      2500,
     );
     if (!viewer.isDestroyed()) {
       viewer.imageryLayers.addImageryProvider(arcgisProvider);
