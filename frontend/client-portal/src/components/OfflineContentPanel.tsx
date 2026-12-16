@@ -35,6 +35,12 @@ import {
   type AiCapabilities,
   type LocalVisionState,
 } from "../offline/localVision";
+import { getEdgeAIProvider, type EdgeAiSelfTestReport } from "../offline/edgeAiProvider";
+import {
+  computeSafariEvidenceSummary,
+  flushSafariEvidenceQueue,
+  type SafariEvidenceSummary,
+} from "../offline/edgeAiEvidence";
 
 import {
   getOfflineGuideWithFallback,
@@ -348,6 +354,7 @@ export function OfflineContentPanel({ caseId, proposalToken, onClose }: OfflineC
         )}
       </section>
       <OfflineVisionControls />
+      <OfflineEdgeEvidenceControls />
     </div>
   );
 }
@@ -551,6 +558,170 @@ function OfflineVisionControls(): ReactElement {
           On-device vision prompts are currently paused in Platform Settings.
         </p>
       )}
+    </section>
+  );
+}
+
+function OfflineEdgeEvidenceControls(): ReactElement {
+  const provider = getEdgeAIProvider();
+  const [caps, setCaps] = useState(() => provider.getCapabilities());
+  const [lanUrl, setLanUrl] = useState(caps.qvacLanEndpoint || "");
+  const [summary, setSummary] = useState<SafariEvidenceSummary>(() => computeSafariEvidenceSummary());
+  const [report, setReport] = useState<EdgeAiSelfTestReport | null>(null);
+  const [running, setRunning] = useState(false);
+  const [syncMsg, setSyncMsg] = useState<string | null>(null);
+
+  const handleSaveLan = (): void => {
+    setCaps(provider.configureLanEndpoint(lanUrl || null));
+  };
+
+  const handleRunTest = async (): Promise<void> => {
+    setRunning(true);
+    setSyncMsg(null);
+    try {
+      const out = await provider.runOfflineSelfTest();
+      setReport(out);
+      setSummary(out.summary);
+      setCaps(provider.getCapabilities());
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const handleFlushEvidence = async (): Promise<void> => {
+    const out = await flushSafariEvidenceQueue();
+    setSyncMsg(
+      out.flushed > 0
+        ? `Synced ${out.flushed} anonymized evidence event(s).`
+        : out.remaining > 0
+          ? `${out.remaining} event(s) safely queued for next online sync.`
+          : "All local evidence events are already synced.",
+    );
+  };
+
+  return (
+    <section
+      className="offline-section"
+      data-component-id="section-offline-gsma-edge-evidence"
+      style={{
+        marginTop: 14,
+        padding: 16,
+        borderRadius: 12,
+        border: "1px solid #cbd5e1",
+        backgroundColor: "#f8fafc",
+      }}
+    >
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>
+          GSMA Edge AI Readiness &amp; Evidence
+        </h3>
+        <span
+          style={{
+            fontSize: 11,
+            fontWeight: 600,
+            padding: "2px 8px",
+            borderRadius: 999,
+            backgroundColor: "#e0f2fe",
+            color: "#0369a1",
+          }}
+        >
+          Tier: {caps.activeTier}
+        </span>
+      </div>
+      <p style={{ margin: "6px 0 10px", fontSize: 12.5, color: "#475569", lineHeight: 1.45 }}>
+        Measures offline concierge and wildlife vision performance across zero-signal, lodge LAN,
+        and on-device QVAC conditions without sending private photos.
+      </p>
+
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
+        <input
+          type="url"
+          value={lanUrl}
+          onChange={(e) => setLanUrl(e.target.value)}
+          placeholder="Optional Lodge LAN QVAC URL (http://192.168.1.50:8080)"
+          aria-label="Optional Lodge LAN QVAC URL"
+          style={{
+            flex: "1 1 200px",
+            padding: "7px 10px",
+            borderRadius: 8,
+            border: "1px solid #cbd5e1",
+            fontSize: 12,
+          }}
+        />
+        <button
+          type="button"
+          onClick={handleSaveLan}
+          style={{
+            padding: "7px 12px",
+            borderRadius: 8,
+            border: "1px solid #cbd5e1",
+            backgroundColor: "#ffffff",
+            color: "#1e293b",
+            fontSize: 12,
+            fontWeight: 600,
+            cursor: "pointer",
+          }}
+        >
+          Save LAN
+        </button>
+      </div>
+
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+        <button
+          type="button"
+          data-component-id="btn-run-offline-edge-test"
+          disabled={running}
+          onClick={() => {
+            void handleRunTest();
+          }}
+          style={{
+            padding: "8px 12px",
+            borderRadius: 8,
+            border: "1px solid #0f766e",
+            backgroundColor: "#0f766e",
+            color: "#ffffff",
+            fontSize: 12.5,
+            fontWeight: 600,
+            cursor: running ? "wait" : "pointer",
+          }}
+        >
+          {running ? "Testing Offline Stack..." : "Run Offline Edge AI Test"}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            void handleFlushEvidence();
+          }}
+          style={{
+            padding: "8px 12px",
+            borderRadius: 8,
+            border: "1px solid #cbd5e1",
+            backgroundColor: "#ffffff",
+            color: "#334155",
+            fontSize: 12.5,
+            fontWeight: 600,
+            cursor: "pointer",
+          }}
+        >
+          Sync Evidence Queue
+        </button>
+      </div>
+
+      {report && (
+        <p style={{ margin: "0 0 8px", fontSize: 12, fontWeight: 600, color: report.allPassed ? "#047857" : "#b45309" }}>
+          Offline Check: {report.allPassed ? "PASSED" : "PARTIAL"} · Chat: {report.chatPassed ? "OK" : "Fail"} · Vision: {report.visionPassed ? "OK" : "Fail"} · Evidence: {report.evidenceLogged ? "OK" : "Fail"}
+        </p>
+      )}
+      {syncMsg && (
+        <p style={{ margin: "0 0 8px", fontSize: 12, color: "#0369a1" }}>{syncMsg}</p>
+      )}
+
+      <div style={{ fontSize: 12, color: "#334155", display: "flex", flexWrap: "wrap", gap: 12 }}>
+        <span>Events: <strong>{summary.totalEvents}</strong></span>
+        <span>Offline Share: <strong>{summary.offlineSharePct}%</strong></span>
+        <span>Action / Helpful: <strong>{summary.helpfulActionRatePct}%</strong></span>
+        <span>Median Latency: <strong>{summary.medianLatencyMs} ms</strong></span>
+      </div>
     </section>
   );
 }

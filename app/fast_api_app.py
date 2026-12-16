@@ -543,6 +543,7 @@ async def _lifespan(app: FastAPI):
     await create_all_tables()
     async with session_scope() as session:
         default_company = await ensure_default_company(session)
+        default_company_id = str(default_company.id)
         count = await seed_catalogue_from_json(session)
         if count:
             logger.info("Seeded %d packages from tour_catalogue.json", count)
@@ -555,7 +556,7 @@ async def _lifespan(app: FastAPI):
         # of an empty table. Always includes the default company even if
         # `list_companies` hasn't picked it up yet on a brand-new database.
         admin_repo = AdminRepository(session)
-        seeded_company_ids = {default_company.id}
+        seeded_company_ids = {default_company_id}
         for company in await admin_repo.list_companies(active_only=False):
             seeded_company_ids.add(company.id)
         for company_id in seeded_company_ids:
@@ -566,21 +567,22 @@ async def _lifespan(app: FastAPI):
             await seed_website_landing_for_company(session, company_id)
             from app.hotel_seed import ensure_hotel_seed_data
             await ensure_hotel_seed_data(session, company_id)
-        if os.getenv("ENVIRONMENT") != "test" and not os.getenv("PYTEST_CURRENT_TEST"):
-            try:
-                from app.showcase_seed import ensure_showcase_safari_cases
-
-                seeded_showcase = await ensure_showcase_safari_cases(
-                    session,
-                    company_id=default_company.id,
-                )
-                if seeded_showcase:
-                    logger.info("Seeded showcase Safari cases: %s", ", ".join(seeded_showcase))
-            except Exception as exc:
-                logger.warning("Showcase Safari seed skipped: %s", exc)
         # Load the active DB-backed discovery projection after curated media
         # is ensured so package and lodge hero URLs populate immediately.
-        await refresh_db_catalogue(default_company.id, session)
+        await refresh_db_catalogue(default_company_id, session)
+    if os.getenv("ENVIRONMENT") != "test" and not os.getenv("PYTEST_CURRENT_TEST"):
+        try:
+            from app.showcase_seed import ensure_showcase_safari_cases
+
+            async with session_scope() as showcase_session:
+                seeded_showcase = await ensure_showcase_safari_cases(
+                    showcase_session,
+                    company_id=default_company_id,
+                )
+            if seeded_showcase:
+                logger.info("Seeded showcase Safari cases: %s", ", ".join(seeded_showcase))
+        except Exception as exc:
+            logger.warning("Showcase Safari seed skipped: %s", exc)
     app.state.services = AppServices()
     # Durable memoir worker delivery: use Cloud Tasks when configured, otherwise
     # the fail-closed DB-claim polling fallback (unchanged local/test behavior).
@@ -1143,6 +1145,84 @@ async def get_public_showcase_links() -> dict[str, Any]:
     from app.showcase_seed import build_showcase_links_payload
 
     return {"cases": build_showcase_links_payload()}
+
+
+# ---------------------------------------------------------------------------
+# GSMA Edge AI Comparative Evidence & Hotel Offline Runtime
+# ---------------------------------------------------------------------------
+
+
+@app.post("/api/edge-ai/evidence")
+async def record_edge_ai_evidence(request: Request) -> dict[str, Any]:
+    """Persist one or more zero-PII Edge AI evaluation events (Savings/Hotel/Safari)."""
+    from app.edge_ai_evidence import (
+        EdgeAiEvidenceBatchIn,
+        EdgeAiEvidenceEventIn,
+        EdgeAiEvidenceEventORM,
+        _new_event_id,
+    )
+
+    body = await request.json()
+    if isinstance(body, dict) and "events" in body:
+        batch = EdgeAiEvidenceBatchIn.model_validate(body)
+        events = batch.events
+    else:
+        events = [EdgeAiEvidenceEventIn.model_validate(body)]
+
+    if not events:
+        return {"recorded": 0}
+
+    async with session_scope() as session:
+        for evt in events:
+            session.add(
+                EdgeAiEvidenceEventORM(
+                    id=evt.id or _new_event_id(),
+                    domain=evt.domain,
+                    property_or_group_id=evt.property_or_group_id,
+                    approach_arm=evt.approach_arm,
+                    modality=evt.modality,
+                    connectivity_condition=evt.connectivity_condition,
+                    stress_context=evt.stress_context,
+                    language=evt.language,
+                    gender_segment=evt.gender_segment,
+                    income_segment=evt.income_segment,
+                    device_class=evt.device_class,
+                    outcome_signal=evt.outcome_signal,
+                    action_completed=evt.action_completed,
+                    grounded_math=evt.grounded_math,
+                    latency_ms=evt.latency_ms,
+                )
+            )
+        await session.commit()
+    return {"recorded": len(events)}
+
+
+@app.get("/api/edge-ai/evidence/summary")
+async def get_edge_ai_evidence_summary(
+    domain: str | None = Query(default=None),
+) -> dict[str, Any]:
+    """Return disaggregated GSMA evidence summary (what works, for whom, under what conditions)."""
+    from sqlalchemy import select
+    from app.edge_ai_evidence import EdgeAiEvidenceEventORM, compute_evidence_matrix
+
+    async with session_scope() as session:
+        stmt = select(EdgeAiEvidenceEventORM).order_by(EdgeAiEvidenceEventORM.created_at.desc()).limit(2000)
+        if domain in {"savings", "hotel", "safari"}:
+            stmt = stmt.where(EdgeAiEvidenceEventORM.domain == domain)
+        rows = list((await session.execute(stmt)).scalars().all())
+    return compute_evidence_matrix(rows)
+
+
+@app.get("/api/edge-ai/hotel-runtime.js")
+async def get_hotel_edge_ai_runtime_js() -> Response:
+    """Serve the zero-dependency Hotel Edge AI + Offline Outbox browser runtime."""
+    from app.edge_ai_evidence import HOTEL_EDGE_AI_RUNTIME_JS
+
+    return Response(
+        content=HOTEL_EDGE_AI_RUNTIME_JS,
+        media_type="application/javascript",
+        headers={"Cache-Control": "public, max-age=300"},
+    )
 
 
 # ---------------------------------------------------------------------------

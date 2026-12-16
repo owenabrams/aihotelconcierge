@@ -16,9 +16,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { getChatHistory, streamChatTurn } from "../api";
 import { parseMapCommand, type MapCommand } from "../lib/mapCommands";
+import { getEdgeAIProvider } from "../offline/edgeAiProvider";
 import type { CaseEnvelope, ChatContext, ChatFrame, SafariCase, Sage2ExtractionFrame } from "../types";
 
 export type GroundingSource = { title: string; link: string };
+
+export type EdgeChatMeta = {
+  tier: string;
+  approachArm: string;
+  evidenceEventId?: string;
+  onDevice: boolean;
+  feedback?: "helpful" | "needs_guide";
+};
 
 export type ChatMessage = {
   id: string;
@@ -26,6 +35,7 @@ export type ChatMessage = {
   text: string;
   /** Exact MCP attributions, rendered below the answer rather than in a map. */
   sources?: GroundingSource[];
+  edgeMeta?: EdgeChatMeta;
   pending?: boolean;
 };
 
@@ -77,11 +87,14 @@ export type UseChatStreamOptions = {
   initialGreeting?: string;
   /** Optional proposal token when a link visitor views the case without Firebase auth. */
   proposalToken?: string | null;
+  /** Cached dossier summary used for grounded zero-signal Edge AI fallback. */
+  offlineFactSummary?: string;
 };
 
 export type UseChatStreamResult = {
   messages: ChatMessage[];
   sendMessage: (text: string, context?: ChatContext | null) => Promise<void>;
+  submitEdgeFeedback: (messageId: string, helpful: boolean) => void;
   streaming: boolean;
   /** Tool name from the most recent `tool_call` frame, cleared ~2s after it arrives. */
   lastToolCall: string | null;
@@ -105,6 +118,7 @@ export function useChatStream({
   onCaseUpdate,
   initialGreeting,
   proposalToken,
+  offlineFactSummary,
 }: UseChatStreamOptions): UseChatStreamResult {
   const [messages, setMessages] = useState<ChatMessage[]>(() =>
     initialGreeting ? [{ id: nextId(), from: "agent", text: initialGreeting }] : [],
@@ -259,24 +273,69 @@ export function useChatStream({
       }
 
       try {
+        if (typeof navigator !== "undefined" && navigator.onLine === false) {
+          throw new Error("Device is offline");
+        }
         await streamChatTurn(caseId, trimmed, handleFrame, context ?? undefined);
         setMessages((prev) => prev.map((m) => (m.id === clientMsgId ? { ...m, pending: false } : m)));
       } catch (err) {
-        setMessages((prev) => prev.map((m) => (m.id === clientMsgId ? { ...m, pending: false } : m)));
-        setLastError(
-          err instanceof Error ? `Chat is temporarily unavailable — ${err.message}` : "Chat is temporarily unavailable.",
-        );
+        try {
+          const edgeRes = await getEdgeAIProvider().chat({
+            prompt: trimmed,
+            caseId,
+            offlineFactSummary,
+            context: context?.view ? `Current view: ${context.view}` : undefined,
+          });
+          setMessages((prev) => [
+            ...prev.map((m) => (m.id === clientMsgId ? { ...m, pending: false } : m)),
+            {
+              id: agentMsgId,
+              from: "agent",
+              text: edgeRes.text,
+              edgeMeta: {
+                tier: edgeRes.tier,
+                approachArm: edgeRes.approachArm,
+                evidenceEventId: edgeRes.evidenceEventId,
+                onDevice: edgeRes.onDevice,
+              },
+            },
+          ]);
+        } catch {
+          setMessages((prev) => prev.map((m) => (m.id === clientMsgId ? { ...m, pending: false } : m)));
+          setLastError(
+            err instanceof Error ? `Chat is temporarily unavailable — ${err.message}` : "Chat is temporarily unavailable.",
+          );
+        }
       } finally {
         setStreaming(false);
         setActiveToolLabel(null);
       }
     },
-    [caseId, onCaseUpdate, streaming],
+    [caseId, offlineFactSummary, onCaseUpdate, streaming],
   );
+
+  const submitEdgeFeedback = useCallback((messageId: string, helpful: boolean): void => {
+    setMessages((prev) =>
+      prev.map((m) => {
+        if (m.id !== messageId || !m.edgeMeta) return m;
+        if (m.edgeMeta.evidenceEventId) {
+          getEdgeAIProvider().recordOutcomeFeedback(m.edgeMeta.evidenceEventId, helpful);
+        }
+        return {
+          ...m,
+          edgeMeta: {
+            ...m.edgeMeta,
+            feedback: helpful ? "helpful" : "needs_guide",
+          },
+        };
+      }),
+    );
+  }, []);
 
   return {
     messages,
     sendMessage,
+    submitEdgeFeedback,
     streaming,
     lastToolCall,
     activeToolLabel,

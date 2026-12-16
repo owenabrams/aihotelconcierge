@@ -355,9 +355,25 @@ export default function App(): ReactElement {
                 ? `Your deposit is confirmed! I'm preparing your pre-departure checklist${safariCase.booking?.package_name ? ` for ${safariCase.booking.package_name}` : ""}.`
                 : `Welcome${safariCase.client.name ? `, ${safariCase.client.name}` : ""}! I'm Zuri, your safari concierge. Tell me your travel month, group size, and wishlist so I can match the best safari options for you.`
     : undefined;
+  const offlineFactSummary = safariCase
+    ? [
+        safariCase.booking?.package_name || safariCase.latest_proposal?.package_id || "Safari Itinerary",
+        `Step: ${safariCase.current_step}`,
+        safariCase.checklist.length
+          ? `Checklist: ${safariCase.checklist.filter((c) => c.status === "done").length}/${safariCase.checklist.length} done`
+          : null,
+        safariCase.sightings.length
+          ? `Sightings logged: ${safariCase.sightings.length}`
+          : null,
+        safariCase.trip_brief?.summary ? `Brief: ${safariCase.trip_brief.summary}` : null,
+      ]
+        .filter(Boolean)
+        .join(" | ")
+    : undefined;
   const {
     messages,
     sendMessage,
+    submitEdgeFeedback,
     streaming,
     lastToolCall,
     activeToolLabel,
@@ -371,6 +387,7 @@ export default function App(): ReactElement {
     onCaseUpdate: applyCase,
     initialGreeting,
     proposalToken,
+    offlineFactSummary,
   });
 
   useEffect(() => {
@@ -1092,6 +1109,7 @@ export default function App(): ReactElement {
         sage2Extraction={sage2Extraction}
         activeToolLabel={activeToolLabel}
         turnSteps={turnSteps}
+        onEdgeFeedback={submitEdgeFeedback}
         onNavigateAction={(action) => {
           setDrawerOpen(false);
           if (action === "proposal") {

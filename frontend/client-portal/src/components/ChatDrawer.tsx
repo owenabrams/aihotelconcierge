@@ -63,6 +63,7 @@ type ChatDrawerProps = {
   activeToolLabel?: string | null;
   turnSteps?: string[];
   onNavigateAction?: (action: "proposal" | "map" | "memoir") => void;
+  onEdgeFeedback?: (messageId: string, helpful: boolean) => void;
 };
 
 type StageBannerInfo = {
@@ -147,6 +148,7 @@ export function ChatDrawer({
   activeToolLabel,
   turnSteps = [],
   onNavigateAction,
+  onEdgeFeedback,
 }: ChatDrawerProps): ReactElement | null {
   // Anchors the bottom of the actual message thread (Zuri's latest text
   // reply), NOT the bottom of the whole drawer. The drawer also renders a
@@ -576,6 +578,74 @@ export function ChatDrawer({
               <div>
                 <div className={`bubble${msg.from === "agent" && streaming && msg === messages[messages.length - 1] ? " streaming" : ""}`}>
                   <p>{msg.text}</p>
+                  {msg.edgeMeta?.onDevice && (
+                    <div
+                      data-component-id="edge-ai-offline-reply-footer"
+                      style={{
+                        marginTop: 8,
+                        paddingTop: 6,
+                        borderTop: "1px solid rgba(15, 23, 42, 0.1)",
+                        display: "flex",
+                        flexWrap: "wrap",
+                        alignItems: "center",
+                        gap: 6,
+                        fontSize: 11,
+                      }}
+                    >
+                      <span
+                        style={{
+                          padding: "2px 7px",
+                          borderRadius: 999,
+                          backgroundColor: "#ecfdf5",
+                          color: "#065f46",
+                          fontWeight: 600,
+                        }}
+                      >
+                        Offline Edge AI · {msg.edgeMeta.tier}
+                      </span>
+                      {onEdgeFeedback && !msg.edgeMeta.feedback && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => onEdgeFeedback(msg.id, true)}
+                            style={{
+                              padding: "3px 8px",
+                              borderRadius: 999,
+                              border: "1px solid #059669",
+                              backgroundColor: "#ffffff",
+                              color: "#065f46",
+                              fontWeight: 600,
+                              fontSize: 11,
+                              cursor: "pointer",
+                            }}
+                          >
+                            Helpful
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onEdgeFeedback(msg.id, false)}
+                            style={{
+                              padding: "3px 8px",
+                              borderRadius: 999,
+                              border: "1px solid #cbd5e1",
+                              backgroundColor: "#ffffff",
+                              color: "#334155",
+                              fontWeight: 600,
+                              fontSize: 11,
+                              cursor: "pointer",
+                            }}
+                          >
+                            Ask Guide Later
+                          </button>
+                        </>
+                      )}
+                      {msg.edgeMeta.feedback && (
+                        <span style={{ color: "#0f766e", fontWeight: 600 }}>
+                          {msg.edgeMeta.feedback === "helpful" ? "Confirmed helpful" : "Flagged for guide"}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
                 {msg.sources && msg.sources.length > 0 && (
                   <div className="grounding-sources" aria-label="Sources for this answer">

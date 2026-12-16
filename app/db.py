@@ -223,6 +223,7 @@ async def create_all_tables(database_url: str | None = None) -> None:
     # Avoid importing models during app package initialization: the coordinator
     # imports this module while it is being constructed.
     import app.hotel_models  # noqa: F401
+    import app.edge_ai_evidence  # noqa: F401
     import app.map_models  # noqa: F401
     import app.presence.models  # noqa: F401
     import app.story_models  # noqa: F401

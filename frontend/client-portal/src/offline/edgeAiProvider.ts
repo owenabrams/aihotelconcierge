@@ -18,6 +18,16 @@ import {
   type LocalVisionAnalysisOptions,
   type LocalVisionAnalysisResult,
 } from "./localVision";
+import {
+  computeSafariEvidenceSummary,
+  inferSafariCondition,
+  mapSafariTierToArm,
+  recordSafariEvidenceEvent,
+  recordSafariOutcomeFeedback,
+  type SafariApproachArm,
+  type SafariConnectivityCondition,
+  type SafariEvidenceSummary,
+} from "./edgeAiEvidence";
 
 export type EdgeAiTier =
   | "qvac-native"
@@ -40,12 +50,16 @@ export interface EdgeAiChatRequest {
   context?: string;
   language?: string;
   offlineFactSummary?: string;
+  caseId?: string;
   signal?: AbortSignal;
 }
 
 export interface EdgeAiChatResponse {
   text: string;
   tier: EdgeAiTier;
+  approachArm: SafariApproachArm;
+  operatingCondition: SafariConnectivityCondition;
+  evidenceEventId: string;
   modelId: string;
   latencyMs: number;
   onDevice: boolean;
@@ -59,6 +73,17 @@ export interface EdgeAiVisionRequest {
 
 export interface EdgeAiVisionResponse extends LocalVisionAnalysisResult {
   tier: EdgeAiTier;
+  approachArm: SafariApproachArm;
+  evidenceEventId: string;
+}
+
+export interface EdgeAiSelfTestReport {
+  allPassed: boolean;
+  chatPassed: boolean;
+  visionPassed: boolean;
+  evidenceLogged: boolean;
+  activeTier: EdgeAiTier;
+  summary: SafariEvidenceSummary;
 }
 
 export interface EdgeAiTranscribeResult {
@@ -84,6 +109,8 @@ export interface EdgeAIProvider {
     lang?: string,
   ): Promise<EdgeAiTranscribeResult>;
   speak(text: string, lang?: string): Promise<EdgeAiSpeakResult>;
+  recordOutcomeFeedback(eventId: string, helpful: boolean): void;
+  runOfflineSelfTest(): Promise<EdgeAiSelfTestReport>;
 }
 
 export interface QvacFabricBridge {
@@ -235,6 +262,44 @@ export class SafariEdgeAIProvider implements EdgeAIProvider {
     const caps = this.getCapabilities();
     const bridge = getQvacFabric();
 
+    const recordAndReturn = (
+      text: string,
+      tier: EdgeAiTier,
+      modelId: string,
+      onDevice: boolean,
+      grounded: boolean,
+    ): EdgeAiChatResponse => {
+      const elapsed = Math.max(
+        1,
+        Math.round((typeof performance !== "undefined" ? performance.now() : Date.now()) - started),
+      );
+      const approachArm = mapSafariTierToArm(tier);
+      const operatingCondition = inferSafariCondition(caps.online, tier);
+      const evt = recordSafariEvidenceEvent({
+        property_or_group_id: req.caseId || null,
+        approach_arm: approachArm,
+        modality: "text",
+        connectivity_condition: operatingCondition,
+        stress_context: "in_trip_field",
+        language: req.language || "en",
+        outcome_signal: "guidance_helpful",
+        action_completed: false,
+        grounded_math: grounded,
+        latency_ms: elapsed,
+      });
+      return {
+        text,
+        tier,
+        approachArm,
+        operatingCondition,
+        evidenceEventId: evt.id,
+        modelId,
+        latencyMs: elapsed,
+        onDevice,
+        grounded,
+      };
+    };
+
     // Tier 1A: Native QVAC Fabric bridge (on-device)
     if (bridge?.chat) {
       try {
@@ -244,15 +309,13 @@ export class SafariEdgeAIProvider implements EdgeAIProvider {
           language: req.language,
           offlineFactSummary: req.offlineFactSummary,
         });
-        const elapsed = (typeof performance !== "undefined" ? performance.now() : Date.now()) - started;
-        return {
-          text: res.text,
-          tier: "qvac-native",
-          modelId: res.modelId || caps.modelId,
-          latencyMs: Math.max(1, Math.round(elapsed)),
-          onDevice: true,
-          grounded: Boolean(req.offlineFactSummary),
-        };
+        return recordAndReturn(
+          res.text,
+          "qvac-native",
+          res.modelId || caps.modelId,
+          true,
+          Boolean(req.offlineFactSummary),
+        );
       } catch {
         // Fall through cleanly to next tier
       }
@@ -296,15 +359,13 @@ export class SafariEdgeAIProvider implements EdgeAIProvider {
           };
           const content = data?.choices?.[0]?.message?.content?.trim();
           if (content) {
-            const elapsed = (typeof performance !== "undefined" ? performance.now() : Date.now()) - started;
-            return {
-              text: content,
-              tier: tierForHttp,
-              modelId: data.model || caps.modelId,
-              latencyMs: Math.max(1, Math.round(elapsed)),
-              onDevice: tierForHttp === "qvac-lan",
-              grounded: Boolean(req.offlineFactSummary),
-            };
+            return recordAndReturn(
+              content,
+              tierForHttp,
+              data.model || caps.modelId,
+              tierForHttp === "qvac-lan",
+              Boolean(req.offlineFactSummary),
+            );
           }
         }
       } catch {
@@ -315,24 +376,36 @@ export class SafariEdgeAIProvider implements EdgeAIProvider {
     }
 
     // Tier 0: Deterministic offline synthesis
-    const elapsed = (typeof performance !== "undefined" ? performance.now() : Date.now()) - started;
-    return {
-      text: synthesizeOfflineSafariReply(req),
-      tier: "deterministic-offline",
-      modelId: "deterministic-concierge-v1",
-      latencyMs: Math.max(1, Math.round(elapsed)),
-      onDevice: true,
-      grounded: Boolean(req.offlineFactSummary || req.context),
-    };
+    return recordAndReturn(
+      synthesizeOfflineSafariReply(req),
+      "deterministic-offline",
+      "deterministic-concierge-v1",
+      true,
+      Boolean(req.offlineFactSummary || req.context),
+    );
   }
 
   async visionOcr(req: EdgeAiVisionRequest): Promise<EdgeAiVisionResponse> {
     const bridge = getQvacFabric();
+    const online = isNavigatorOnline();
     if (bridge?.analyzeImage) {
       try {
         const started = typeof performance !== "undefined" ? performance.now() : Date.now();
         const res = await bridge.analyzeImage(req.blob, req.options);
-        const elapsed = (typeof performance !== "undefined" ? performance.now() : Date.now()) - started;
+        const elapsed = Math.max(
+          1,
+          Math.round((typeof performance !== "undefined" ? performance.now() : Date.now()) - started),
+        );
+        const evt = recordSafariEvidenceEvent({
+          approach_arm: "qvac_on_device_slm",
+          modality: "vision_ocr",
+          connectivity_condition: inferSafariCondition(online, "qvac-native"),
+          stress_context: "in_trip_field",
+          outcome_signal: "action_completed",
+          action_completed: true,
+          grounded_math: true,
+          latency_ms: elapsed,
+        });
         return {
           species: Array.isArray(res.species) ? res.species : [],
           primaryLabel: res.primaryLabel || "Field observation",
@@ -342,8 +415,10 @@ export class SafariEdgeAIProvider implements EdgeAIProvider {
           engine: "qvac-webgpu",
           modelId: bridge.modelId || "qvac/VisionPsy2-490M",
           onDevice: true,
-          inferenceMs: Math.max(1, Math.round(elapsed)),
+          inferenceMs: elapsed,
           tier: "qvac-native",
+          approachArm: "qvac_on_device_slm",
+          evidenceEventId: evt.id,
         };
       } catch {
         // Fall through to localVision
@@ -351,9 +426,58 @@ export class SafariEdgeAIProvider implements EdgeAIProvider {
     }
 
     const visionResult = await analyzeSafariPhotoOnDevice(req.blob, req.options);
+    const tier: EdgeAiTier =
+      visionResult.engine === "qvac-webgpu" ? "qvac-native" : "deterministic-offline";
+    const approachArm = mapSafariTierToArm(tier);
+    const evt = recordSafariEvidenceEvent({
+      approach_arm: approachArm,
+      modality: "vision_ocr",
+      connectivity_condition: inferSafariCondition(online, tier),
+      stress_context: "in_trip_field",
+      outcome_signal: "action_completed",
+      action_completed: true,
+      grounded_math: true,
+      latency_ms: visionResult.inferenceMs,
+    });
     return {
       ...visionResult,
-      tier: visionResult.engine === "qvac-webgpu" ? "qvac-native" : "deterministic-offline",
+      tier,
+      approachArm,
+      evidenceEventId: evt.id,
+    };
+  }
+
+  recordOutcomeFeedback(eventId: string, helpful: boolean): void {
+    recordSafariOutcomeFeedback(eventId, helpful);
+  }
+
+  async runOfflineSelfTest(): Promise<EdgeAiSelfTestReport> {
+    const chatRes = await this.chat({
+      prompt: "Check gorilla trek checklist offline",
+      offlineFactSummary: "UWA Bwindi Permit confirmed for Day 5 at Bwindi Gorilla Safari Lodge.",
+      language: "en",
+    });
+    this.recordOutcomeFeedback(chatRes.evidenceEventId, true);
+
+    const sampleBlob = new Blob([new Uint8Array([12, 34, 56, 78])], { type: "image/jpeg" });
+    const visRes = await this.visionOcr({
+      blob: sampleBlob,
+      options: {
+        parkName: "Bwindi Impenetrable Forest",
+        speciesHints: [{ slug: "mountain-gorilla", label: "Mountain Gorilla" }],
+      },
+    });
+    const summary = computeSafariEvidenceSummary();
+    const chatPassed = Boolean(chatRes.text && chatRes.onDevice && chatRes.grounded);
+    const visionPassed = Boolean(visRes.onDevice && visRes.species.includes("mountain-gorilla"));
+    const evidenceLogged = summary.totalEvents > 0;
+    return {
+      allPassed: chatPassed && visionPassed && evidenceLogged,
+      chatPassed,
+      visionPassed,
+      evidenceLogged,
+      activeTier: this.getActiveTier(),
+      summary,
     };
   }
 

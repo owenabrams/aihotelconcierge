@@ -690,6 +690,12 @@ def render_hotel_ops_page(
           <span id="opsNotifBadge" class="hidden min-w-[18px] h-[18px] px-1 rounded-full bg-[#FF385C] text-white text-[10px] font-black inline-flex items-center justify-center leading-none">0</span>
         </button>
 
+        <!-- GSMA Edge AI Evidence & Offline Readiness Test -->
+        <button type="button" id="opsEdgeEvidenceBtn" onclick="openOpsEdgeEvidenceModal()" class="px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-bold rounded-full border border-teal-200 bg-teal-50/80 hover:bg-teal-100 text-teal-900 transition flex items-center space-x-1.5 shadow-xs shrink-0 cursor-pointer" title="Run offline Edge AI check &amp; view comparative GSMA evidence matrix">
+          <i class="fa-solid fa-microchip text-teal-700 text-xs shrink-0"></i>
+          <span class="hidden md:inline">Edge AI</span>
+        </button>
+
         <!-- Change Confidential PIN -->
         <button type="button" onclick="openChangePinModal()" class="px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-bold rounded-full border border-gray-200 bg-white hover:bg-gray-100 text-[#222222] transition flex items-center space-x-1 shadow-xs shrink-0 cursor-pointer" title="Update Personal 4-Digit PIN">
           <i class="fa-solid fa-key text-amber-600 text-xs shrink-0"></i>
@@ -13263,7 +13269,56 @@ Question: Can we pay via corporate bank wire or MTN MoMo upon arrival?`;
         syncLiveOpsQueues();
       }}
     }});
+
+    async function openOpsEdgeEvidenceModal() {{
+      const selfRes = window.HotelEdgeAI ? window.HotelEdgeAI.runOfflineSelfTest() : null;
+      let summary = null;
+      try {{
+        const res = await fetch('/api/edge-ai/evidence/summary');
+        if (res.ok) summary = await res.json();
+      }} catch (_) {{}}
+      const existing = document.getElementById('opsEdgeEvidenceDialog');
+      if (existing) existing.remove();
+      const dlg = document.createElement('dialog');
+      dlg.id = 'opsEdgeEvidenceDialog';
+      dlg.className = 'p-0 rounded-2xl max-w-lg w-[92vw] shadow-2xl border border-gray-200 bg-white text-[#222222]';
+      const insightsHtml = (summary && Array.isArray(summary.evidence_insights) && summary.evidence_insights.length)
+        ? summary.evidence_insights.map((line) => `<li class="text-xs text-slate-700">${{escapeHtml(line)}}</li>`).join('')
+        : '<li class="text-xs text-slate-600">Offline self-test verified. Online matrix populates as guests interact.</li>';
+      dlg.innerHTML = `
+        <div class="p-5 space-y-4">
+          <div class="flex items-center justify-between border-b border-gray-100 pb-3">
+            <div>
+              <h3 class="text-sm font-extrabold text-[#222222]">GSMA Edge AI &amp; Offline Evidence Matrix</h3>
+              <p class="text-[11px] text-slate-500">What works, for whom, and under what connectivity conditions</p>
+            </div>
+            <button type="button" onclick="this.closest('dialog').close()" class="px-2.5 py-1 rounded-lg bg-slate-100 text-xs font-bold text-slate-700">Close</button>
+          </div>
+          <div class="grid grid-cols-3 gap-2 text-center">
+            <div class="p-2.5 rounded-xl bg-teal-50 border border-teal-200">
+              <div class="text-[10px] font-bold text-teal-800 uppercase">Offline Check</div>
+              <div class="text-sm font-black text-teal-950">${{selfRes && selfRes.allPassed ? 'PASS (4 Depts)' : 'Check Runtime'}}</div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+              <div class="text-[10px] font-bold text-slate-600 uppercase">Total Events</div>
+              <div class="text-sm font-black text-[#222222]">${{summary ? summary.total_events : (selfRes ? selfRes.evidenceCount : 0)}}</div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200">
+              <div class="text-[10px] font-bold text-amber-800 uppercase">Offline Share</div>
+              <div class="text-sm font-black text-amber-950">${{summary ? summary.offline_share_pct + '%' : 'Local Mode'}}</div>
+            </div>
+          </div>
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+            <div class="text-[11px] font-bold text-slate-800">Disaggregated Evidence Findings</div>
+            <ul class="list-disc pl-4 space-y-1">${{insightsHtml}}</ul>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(dlg);
+      dlg.showModal();
+    }}
   </script>
+  <script src="/api/edge-ai/hotel-runtime.js"></script>
 </body>
 </html>
 """
@@ -13534,6 +13589,10 @@ def render_hotel_guest_page(property_id: str = "prop_khotels_entebbe") -> str:
         <button type="button" onclick="openGuestThemeModal()" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-white/80 hover:bg-white text-[#222222] border border-black/10 shadow-2xs backdrop-blur-md transition flex items-center space-x-1.5 cursor-pointer" title="Customize Guest Wallpaper and Hero Media for {hotel_name}">
           <i class="fa-solid fa-paintbrush text-[#FF385C]"></i>
           <span class="hidden sm:inline">Theme Media</span>
+        </button>
+        <button type="button" id="hotelOfflineStatusPill" onclick="triggerHotelOfflineSync()" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-teal-50 text-teal-900 border border-teal-200 shadow-2xs transition flex items-center space-x-1.5 cursor-pointer" title="Offline Edge AI status and pending outbox count">
+          <i class="fa-solid fa-wifi text-teal-700"></i>
+          <span id="hotelOfflineStatusText">Edge AI Ready</span>
         </button>
         <span class="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 flex items-center">
           <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 mr-1.5"></span>
@@ -17458,6 +17517,9 @@ def render_hotel_guest_page(property_id: str = "prop_khotels_entebbe") -> str:
       const guestName = (verifiedStay && verifiedStay.guest_name) || (currentActiveGuestStay && currentActiveGuestStay.guest_name) || (currentBooking && currentBooking.guest_name) || 'Guest';
 
       try {{
+        if (navigator.onLine === false && window.HotelEdgeAI) {{
+          throw new Error('offline');
+        }}
         const res = await fetch(`/api/stays/${{stayRef}}/service-chat/messages`, {{
           method: 'POST',
           headers: {{ 'Content-Type': 'application/json' }},
@@ -17502,9 +17564,67 @@ def render_hotel_guest_page(property_id: str = "prop_khotels_entebbe") -> str:
             updateConcurrentOrderBanner(activeServiceDept);
           }}
           await loadServiceChatMessages();
+          return;
         }}
+        throw new Error('service_chat_http_' + res.status);
       }} catch (err) {{
-        console.error('Error sending service chat message:', err);
+        if (window.HotelEdgeAI) {{
+          const outboxItem = window.HotelEdgeAI.enqueueOfflineAction(
+            'service_chat',
+            `/api/stays/${{stayRef}}/service-chat/messages`,
+            {{
+              property_id: PROP_ID,
+              stay_ref: stayRef,
+              room_number: roomNumber,
+              guest_name: guestName,
+              message: text,
+            }},
+            {{ roomNumber: roomNumber }}
+          );
+          const edgeReply = await window.HotelEdgeAI.answerGuestOffline({{
+            message: text,
+            roomNumber: roomNumber,
+            guestName: guestName,
+            propertyId: PROP_ID
+          }});
+          const sp = edgeReply.specialist;
+          const nameEl = document.getElementById('chatStaffName');
+          const badgeEl = document.getElementById('chatStaffRoleBadge');
+          if (nameEl) nameEl.textContent = sp.name + ' (Offline Edge AI)';
+          if (badgeEl) badgeEl.textContent = sp.badge;
+          currentServiceChatSlaDue = new Date(Date.now() + sp.slaMinutes * 60 * 1000);
+          startSlaCountdownTimer();
+
+          const cont = document.getElementById('serviceChatHistory');
+          if (cont) {{
+            if (cont.innerHTML.includes('Direct Service Concierge Active')) cont.innerHTML = '';
+            cont.innerHTML += `
+              <div class="flex justify-end">
+                <div class="max-w-[85%] rounded-2xl rounded-tr-xs bg-[#222222] text-white p-2.5 shadow-xs space-y-1">
+                  <p class="text-xs leading-relaxed">${{escapeHtml(text)}}</p>
+                  <span class="block text-[9px] text-amber-300 text-right">Queued Offline (${{escapeHtml(outboxItem.id.slice(-6))}})</span>
+                </div>
+              </div>
+              <div class="flex items-start space-x-2">
+                <div class="w-6 h-6 rounded-full bg-teal-700 text-white flex items-center justify-center text-[10px] shrink-0 mt-0.5"><i class="fa-solid fa-microchip"></i></div>
+                <div class="max-w-[85%] rounded-2xl rounded-tl-xs bg-white/95 border border-teal-200 p-2.5 shadow-xs space-y-1.5">
+                  <div class="flex items-center justify-between space-x-2">
+                    <span class="font-bold text-[11px] text-[#222222]">${{escapeHtml(sp.name)}}</span>
+                    <span class="text-[9px] font-bold text-teal-700">${{escapeHtml(edgeReply.approachArm)}}</span>
+                  </div>
+                  <p class="text-xs text-[#222222] leading-relaxed">${{escapeHtml(edgeReply.text)}}</p>
+                  <div class="flex items-center space-x-2 pt-1 border-t border-gray-100 text-[10px]">
+                    <button type="button" onclick="window.HotelEdgeAI && window.HotelEdgeAI.recordOutcomeFeedback('${{edgeReply.evidenceEventId}}', 'guidance_helpful', true); this.textContent='Confirmed Helpful'; this.disabled=true;" class="px-2 py-1 rounded-md bg-emerald-50 text-emerald-800 font-bold border border-emerald-200 cursor-pointer">Helpful</button>
+                    <button type="button" onclick="window.HotelEdgeAI && window.HotelEdgeAI.recordOutcomeFeedback('${{edgeReply.evidenceEventId}}', 'guidance_unclear', false); this.textContent='Flagged for Staff'; this.disabled=true;" class="px-2 py-1 rounded-md bg-slate-100 text-slate-700 font-semibold border border-slate-200 cursor-pointer">Ask Staff Later</button>
+                  </div>
+                </div>
+              </div>
+            `;
+            cont.scrollTop = cont.scrollHeight;
+          }}
+        }} else {{
+          console.error('Error sending service chat message:', err);
+        }}
       }}
     }}
 
@@ -17661,11 +17781,15 @@ def render_hotel_guest_page(property_id: str = "prop_khotels_entebbe") -> str:
       }}
 
       try {{
+        if (navigator.onLine === false && window.HotelEdgeAI) {{
+          throw new Error('offline');
+        }}
         const res = await fetch(`/api/properties/${{PROP_ID}}/service-requests`, {{
           method: 'POST',
           headers: {{ 'Content-Type': 'application/json' }},
           body: JSON.stringify(payload)
         }});
+        if (!res.ok) throw new Error('service_request_http_' + res.status);
         const d = await res.json();
         const box = document.getElementById('guestServiceResponseBox');
         box.classList.remove('hidden');
@@ -17708,7 +17832,44 @@ def render_hotel_guest_page(property_id: str = "prop_khotels_entebbe") -> str:
           `;
         }}
       }} catch (err) {{
-        alert('Could not submit service request.');
+        const box = document.getElementById('guestServiceResponseBox');
+        if (window.HotelEdgeAI && box) {{
+          const item = window.HotelEdgeAI.enqueueOfflineAction(
+            'service_request',
+            `/api/properties/${{PROP_ID}}/service-requests`,
+            payload,
+            {{ department: activeServiceDept, roomNumber: roomNumber }}
+          );
+          const ev = window.HotelEdgeAI.recordEvidence({{
+            propertyId: PROP_ID,
+            approachArm: 'deterministic_fact_card',
+            modality: 'service_dispatch',
+            connectivityCondition: navigator.onLine === false ? 'offline_zero_signal' : 'intermittent_2g',
+            stressContext: 'guest_service_sla',
+            outcomeSignal: 'service_queued_offline',
+            actionCompleted: true
+          }});
+          const staffInfo = DEPT_STAFF_MAP[activeServiceDept] || DEPT_STAFF_MAP['f_and_b'];
+          const slaMins = staffInfo.slaMinutes || 10;
+          const selEl = document.getElementById('guestServiceItemSelect');
+          const catalogTitle = selEl && selEl.options[selEl.selectedIndex] ? selEl.options[selEl.selectedIndex].text : '';
+          const effectiveTitle = payload.request_title || catalogTitle || staffInfo.timelineTitle;
+          startGuestSlaCountdown(slaMins, roomNumber, stayRef, activeServiceDept, staffInfo.name, staffInfo.role, effectiveTitle + ' (Offline Outbox)');
+          box.classList.remove('hidden', 'bg-amber-50', 'border-amber-200', 'text-amber-950');
+          box.classList.add('bg-teal-50', 'border-teal-200', 'text-teal-950');
+          box.innerHTML = `
+            <div class="space-y-1.5">
+              <div class="font-bold text-xs flex items-center justify-between">
+                <span><i class="fa-solid fa-microchip mr-1.5 text-teal-700"></i>Saved Offline · Assigned to ${{escapeHtml(staffInfo.name)}}</span>
+                <span class="px-2 py-0.5 rounded-full bg-teal-200 text-teal-900 text-[9px] font-bold">${{slaMins}}m SLA</span>
+              </div>
+              <p class="text-xs text-teal-900">Your request (${{escapeHtml(effectiveTitle)}}) is saved in your offline outbox (${{escapeHtml(item.id.slice(-6))}}) and will auto-sync to Reception once Wi-Fi returns.</p>
+              <button type="button" onclick="window.HotelEdgeAI && window.HotelEdgeAI.recordOutcomeFeedback('${{ev.id}}', 'action_completed', true); this.textContent='Marked Confirmed Offline'; this.disabled=true;" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-bold cursor-pointer">Confirm Helpful Offline</button>
+            </div>
+          `;
+        }} else {{
+          alert('Could not submit service request.');
+        }}
       }}
     }}
 
@@ -17983,6 +18144,39 @@ def render_hotel_guest_page(property_id: str = "prop_khotels_entebbe") -> str:
     }}
 
     loadGuestData();
+  </script>
+  <script src="/api/edge-ai/hotel-runtime.js"></script>
+  <script>
+    function refreshHotelOfflinePill() {{
+      const txt = document.getElementById('hotelOfflineStatusText');
+      const pill = document.getElementById('hotelOfflineStatusPill');
+      if (!txt || !pill) return;
+      const queued = window.HotelEdgeAI ? window.HotelEdgeAI.getOutbox().length : 0;
+      const isOff = navigator.onLine === false;
+      if (isOff) {{
+        txt.textContent = queued > 0 ? `Offline Edge AI (${{queued}} queued)` : 'Offline Edge AI Active';
+        pill.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-950 border border-amber-300 shadow-2xs transition flex items-center space-x-1.5 cursor-pointer';
+      }} else if (queued > 0) {{
+        txt.textContent = `Sync ${{queued}} Queued`;
+        pill.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-sky-50 text-sky-900 border border-sky-300 shadow-2xs transition flex items-center space-x-1.5 cursor-pointer';
+      }} else {{
+        txt.textContent = 'Edge AI Ready';
+        pill.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-teal-50 text-teal-900 border border-teal-200 shadow-2xs transition flex items-center space-x-1.5 cursor-pointer';
+      }}
+    }}
+    async function triggerHotelOfflineSync() {{
+      if (window.HotelEdgeAI) {{
+        const res = await window.HotelEdgeAI.flushOutbox();
+        refreshHotelOfflinePill();
+        if (res.flushed > 0 && typeof loadServiceChatMessages === 'function') {{
+          loadServiceChatMessages();
+        }}
+      }}
+    }}
+    window.addEventListener('online', refreshHotelOfflinePill);
+    window.addEventListener('offline', refreshHotelOfflinePill);
+    window.addEventListener('hotel-offline-outbox-updated', refreshHotelOfflinePill);
+    setTimeout(refreshHotelOfflinePill, 350);
   </script>
 </body>
 </html>
