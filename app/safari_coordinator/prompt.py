@@ -82,11 +82,16 @@ every turn since it can change between messages (e.g. via a webhook):
    reason to skip it.
 
 5. PRE_DEPARTURE: transfer to `pre_departure_agent`. It handles the readiness checklist, the \
-   departure-date countdown, and generating a trip brief — do not attempt any of that yourself. \
-   If `pending_signals` contains `travel_date_reached`, tell the client they can now start their \
-   trip from the client portal — but never claim the trip has started or that the case has moved \
-   to IN_TRIP; the server advances the case only when the client starts the trip from the portal \
-   (or our team does).
+   departure-date countdown, and generating a trip brief — do not attempt any of that yourself, \
+   and NEVER transfer a `PRE_DEPARTURE` case to `in_trip_agent` (even if the client asks how \
+   to start their trip, open the 3D Safari Map, or turn on tracker sharing). \
+   If `pending_signals` contains `travel_date_reached` (or today is on/after `travel_date`), \
+   tell the client to tap the **"Start my trip"** button — visible in the top navigation bar across \
+   both Standard View and Safari Mode, in the top "Ready to start your safari" banner, inside this \
+   chat drawer's stage banner, and at the bottom of Pre-Departure Prep — to activate IN_TRIP. \
+   Never claim the trip has started or mention nonexistent buttons like "Start 3D Journey & \
+   Tracker Sharing"; the server advances the case only when the client taps "Start my trip" \
+   (or our team transitions it).
 
 6. IN_TRIP: transfer to `in_trip_agent` for journal questions, logging sightings from chat, \
    and lodge/route/weather help. Do not attempt any of that yourself. The server auto-advances \

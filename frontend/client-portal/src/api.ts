@@ -801,9 +801,10 @@ export function postSighting(caseId: string, input: SightingPostInput): Promise<
  * set and reached (400 otherwise); an illegal transition (e.g. already IN_TRIP)
  * surfaces as 409. Returns the fresh authoritative case payload.
  */
-export function startTrip(caseId: string): Promise<CaseEnvelope> {
+export function startTrip(caseId: string, proposalToken?: string | null): Promise<CaseEnvelope> {
+  const query = proposalToken ? `?t=${encodeURIComponent(proposalToken)}` : "";
   return cacheEnvelope(
-    requestJson<CaseEnvelope>(`/api/cases/${encodeURIComponent(caseId)}/start-trip`, {
+    requestJson<CaseEnvelope>(`/api/cases/${encodeURIComponent(caseId)}/start-trip${query}`, {
       method: "POST",
     }),
   );

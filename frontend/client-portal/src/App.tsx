@@ -45,6 +45,7 @@ import { decideMainRoute } from "./landing/landingGate";
 import { useLandingContent } from "./landing/useLandingContent";
 import { readAndConsumeCaseLink } from "./lib/caseLink";
 import { enqueueMapCommand, type MapCommand } from "./lib/mapCommands";
+import { canStartSafariTrip } from "./lib/tripReadiness";
 import { discardFailed, flush, pending } from "./offline/outbox";
 import type { OutboxEntry } from "./offline/outbox";
 import { ACTIVE_STEPS, FUTURE_STEPS } from "./types";
@@ -290,6 +291,7 @@ export default function App(): ReactElement {
   const [showCapture, setShowCapture] = useState(false);
   const [capturePrefill, setCapturePrefill] = useState<Partial<import("./types").SightingDraft> | null>(null);
   const [captureBanner, setCaptureBanner] = useState<string | null>(null);
+  const [startingTrip, setStartingTrip] = useState(false);
   const [mapCommands, setMapCommands] = useState<MapCommand[]>([]);
   const pollRef = useRef<number | null>(null);
   const sentInitialRef = useRef(false);
@@ -847,13 +849,27 @@ export default function App(): ReactElement {
     if (safariCase) void refreshPending(safariCase.id);
   }
 
-  // PRE_DEPARTURE → IN_TRIP via the client "Start my trip" CTA. The server
+  // PRE_DEPARTURE -> IN_TRIP via the client "Start my trip" CTA. The server
   // re-verifies the travel date; on success the returned IN_TRIP payload is
   // applied (applyCase) and App re-routes to InTripView. Never optimistic.
   async function handleStartTrip(): Promise<void> {
-    if (!safariCase) return;
-    const envelope = await startTrip(safariCase.id);
-    applyCase(envelope);
+    if (!safariCase || startingTrip) return;
+    setStartingTrip(true);
+    try {
+      const envelope = await startTrip(safariCase.id, proposalToken);
+      applyCase(envelope);
+      setUniversalView("standard");
+      setMainView("journey");
+      setCaptureBanner("Your live 3D Safari Map & Sighting Journal is now active.");
+      window.setTimeout(() => setCaptureBanner(null), 5000);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not start your trip right now.";
+      setCaptureBanner(msg);
+      window.setTimeout(() => setCaptureBanner(null), 6000);
+      throw err;
+    } finally {
+      setStartingTrip(false);
+    }
   }
 
   // Company picker gate (plan §Task 18): with no case context, show the
@@ -962,6 +978,8 @@ export default function App(): ReactElement {
         onCaseUpdated={applyCase}
         onOpenGlobe={() => setUniversalView("globe")}
         onExitSafariMode={() => setUniversalView("standard")}
+        onStartTrip={handleStartTrip}
+        startingTrip={startingTrip}
         onOpenProposal={
           safariCase.proposals && safariCase.proposals.length > 0
             ? () => {
@@ -1094,11 +1112,24 @@ export default function App(): ReactElement {
     );
   }
 
+  const canStartTrip = canStartSafariTrip(safariCase);
+
   return (
     <>
       {universalView !== "globe" && (
         <aside className="universal-globe-banner" aria-label="Quick journey navigation">
           <div className="universal-globe-banner-inner">
+            {canStartTrip && (
+              <button
+                type="button"
+                className="universal-banner-btn universal-banner-start-trip"
+                onClick={() => void handleStartTrip().catch(() => {})}
+                disabled={startingTrip}
+                data-component-id="btn-universal-start-trip"
+              >
+                <span>{startingTrip ? "Starting safari..." : "Start my trip"}</span>
+              </button>
+            )}
             {safariCase.proposals && safariCase.proposals.length > 0 && (
               <button
                 type="button"
@@ -1186,6 +1217,8 @@ export default function App(): ReactElement {
           } else if (action === "memoir") {
             setUniversalView("standard");
             setMainView("journey");
+          } else if (action === "start_trip") {
+            void handleStartTrip().catch(() => {});
           }
         }}
       />

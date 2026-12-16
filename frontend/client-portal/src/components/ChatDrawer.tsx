@@ -15,6 +15,7 @@ import { ThinkingOrb } from "thinking-orbs";
 
 import { createVideoCall, type VideoCallResponse } from "../api";
 import { speechReducer } from "../lib/speech";
+import { canStartSafariTrip } from "../lib/tripReadiness";
 import type { ChatMessage } from "../hooks/useChatStream";
 import type { PackageMatchSummary, SafariCase, Sage2ExtractionFrame, WhatToExpect } from "../types";
 import type { OrbMode } from "./Orb";
@@ -62,7 +63,7 @@ type ChatDrawerProps = {
   sage2Extraction?: Sage2ExtractionFrame | null;
   activeToolLabel?: string | null;
   turnSteps?: string[];
-  onNavigateAction?: (action: "proposal" | "map" | "memoir") => void;
+  onNavigateAction?: (action: "proposal" | "map" | "memoir" | "start_trip") => void;
   onEdgeFeedback?: (messageId: string, helpful: boolean) => void;
 };
 
@@ -70,7 +71,7 @@ type StageBannerInfo = {
   stageLabel: string;
   guidance: string;
   ctaLabel?: string;
-  ctaAction?: "proposal" | "map" | "memoir";
+  ctaAction?: "proposal" | "map" | "memoir" | "start_trip";
 };
 
 function describeDrawerStage(safariCase: SafariCase): StageBannerInfo {
@@ -105,6 +106,14 @@ function describeDrawerStage(safariCase: SafariCase): StageBannerInfo {
         guidance: "Deposit received — Zuri is preparing your pre-departure readiness brief.",
       };
     case "PRE_DEPARTURE":
+      if (canStartSafariTrip(safariCase)) {
+        return {
+          stageLabel: "Stage 6 of 8 · Travel Day Reached",
+          guidance: "Tap Start my trip to activate your live 3D Safari Map and field journal.",
+          ctaLabel: "Start my trip",
+          ctaAction: "start_trip",
+        };
+      }
       return {
         stageLabel: "Stage 6 of 8 · Pre-Departure Prep",
         guidance: "Tick off checklist items or ask Zuri about packing, weather, and flights.",
@@ -405,7 +414,13 @@ export function ChatDrawer({
             {stageBanner.ctaLabel && stageBanner.ctaAction && onNavigateAction && (
               <button
                 type="button"
-                className={`btn-drawer-stage-cta${stageBanner.ctaAction === "proposal" ? " btn-proposal-ready-glow" : ""}`}
+                className={`btn-drawer-stage-cta${
+                  stageBanner.ctaAction === "proposal"
+                    ? " btn-proposal-ready-glow"
+                    : stageBanner.ctaAction === "start_trip"
+                      ? " is-start-trip"
+                      : ""
+                }`}
                 onClick={() => onNavigateAction(stageBanner.ctaAction!)}
                 data-component-id={`btn-drawer-stage-${stageBanner.ctaAction}`}
               >

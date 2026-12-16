@@ -151,6 +151,24 @@ button {
   color: #f5e6c8;
 }
 
+.universal-banner-btn.universal-banner-start-trip {
+  background: var(--brand-gold);
+  border-color: var(--brand-gold);
+  color: #ffffff;
+  font-weight: 700;
+  box-shadow: 0 2px 10px rgba(192, 138, 45, 0.35);
+}
+
+.universal-banner-btn.universal-banner-start-trip:hover:not(:disabled) {
+  background: #ab7822;
+  border-color: #ab7822;
+}
+
+.universal-banner-btn:disabled {
+  opacity: 0.65;
+  cursor: progress;
+}
+
 /* ------------------------------------------------------------------ */
 /* App bar                                                             */
 /* ------------------------------------------------------------------ */
@@ -3592,6 +3610,7 @@ body:has(.ctabar) .orbwrap {
   color: #3a2a0c;
   padding: 14px 16px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   position: relative;
@@ -3627,6 +3646,32 @@ body:has(.ctabar) .orbwrap {
   color: #5a4218;
   margin: 2px 0 0;
   font-weight: 600;
+}
+.celebrate .celebrate-error {
+  color: #7c1f14;
+  margin-top: 4px;
+}
+.celebrate-cta {
+  flex: none;
+  min-height: 44px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  border: none;
+  background: #2f230a;
+  color: #fff6de;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(47, 35, 10, 0.25);
+  transition: transform 0.14s ease, background-color 0.14s ease;
+}
+.celebrate-cta:hover:not(:disabled) {
+  background: #1f1706;
+  transform: translateY(-1px);
+}
+.celebrate-cta:disabled {
+  opacity: 0.68;
+  cursor: progress;
 }
 .btn-start {
   background: var(--brand-gold);
@@ -9139,6 +9184,13 @@ dialog.safari-doc-viewer-dialog::backdrop {
   line-height: 1.35;
 }
 
+.sm-best-cta-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .sm-best-cta {
   min-height: 40px;
   padding: 8px 14px;
@@ -9149,6 +9201,21 @@ dialog.safari-doc-viewer-dialog::backdrop {
   font-size: 12.5px;
   font-weight: 700;
   cursor: pointer;
+}
+
+.sm-best-cta.sm-best-cta-start {
+  background: var(--brand-gold);
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(192, 138, 45, 0.3);
+}
+
+.sm-best-cta.sm-best-cta-start:hover:not(:disabled) {
+  background: #ab7822;
+}
+
+.sm-best-cta:disabled {
+  opacity: 0.68;
+  cursor: progress;
 }
 
 .sm-right-column {
@@ -10726,6 +10793,13 @@ a.predep-doc-pill:hover {
   color: #1f1b13;
 }
 
+.sm-req-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .sm-req-count {
   font-size: 12.5px;
   font-weight: 700;
@@ -10733,6 +10807,13 @@ a.predep-doc-pill:hover {
   background: #eef4eb;
   padding: 5px 11px;
   border-radius: 999px;
+}
+
+.btn-drawer-stage-cta.is-start-trip {
+  background: var(--brand-gold);
+  border-color: var(--brand-gold);
+  color: #ffffff;
+  font-weight: 700;
 }
 
 .sm-req-pills {

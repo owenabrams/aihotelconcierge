@@ -22,6 +22,7 @@ import {
 } from "../api";
 import type { LodgePOI } from "../api";
 import { resolveCardImageUrl } from "../lib/safariGraphics";
+import { canStartSafariTrip, daysUntilTravelDate } from "../lib/tripReadiness";
 import { ExpandableItineraryTimeline } from "./ExpandableItineraryTimeline";
 import { OfflineContentPanel } from "./OfflineContentPanel";
 import { SafariFolioCard } from "./SafariFolioCard";
@@ -102,14 +103,6 @@ function formatDate(ts: string): string {
   } catch {
     return ts;
   }
-}
-
-function daysUntil(travelDateIso: string): number {
-  const [year, month, day] = travelDateIso.split("-").map(Number);
-  const travelUtc = Date.UTC(year, month - 1, day);
-  const now = new Date();
-  const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-  return Math.round((travelUtc - todayUtc) / 86_400_000);
 }
 
 function todayIsoDate(): string {
@@ -521,9 +514,25 @@ export function PreDepartureView({
   const totalItems = checklist.length;
   const ringDeg = totalItems > 0 ? (done / totalItems) * 360 : 0;
 
-  const days = safariCase.travel_date != null ? daysUntil(safariCase.travel_date) : null;
-  const canStartTrip =
-    safariCase.pending_signals.includes("travel_date_reached") || (days != null && days <= 0);
+  const [startingBannerTrip, setStartingBannerTrip] = useState(false);
+  const [bannerStartError, setBannerStartError] = useState<string | null>(null);
+
+  const days = safariCase.travel_date != null ? daysUntilTravelDate(safariCase.travel_date) : null;
+  const canStartTrip = canStartSafariTrip(safariCase);
+
+  async function handleBannerStartTrip(): Promise<void> {
+    if (startingBannerTrip) return;
+    setStartingBannerTrip(true);
+    setBannerStartError(null);
+    try {
+      await onStartTrip();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not start your trip right now.";
+      setBannerStartError(msg);
+    } finally {
+      setStartingBannerTrip(false);
+    }
+  }
 
   const [predepResolvedHeroUrl, setPredepResolvedHeroUrl] = useState<string | null>(null);
   useEffect(() => {
@@ -642,10 +651,21 @@ export function PreDepartureView({
           <div className="txt">
             <h2 className="serif">Ready to start your safari</h2>
             <p>
-              All set{safariCase.client.name ? `, ${safariCase.client.name}` : ""} — when you’re
-              ready, start your trip to open your field journal.
+              All set{safariCase.client.name ? `, ${safariCase.client.name}` : ""} — tap{" "}
+              <strong>Start my trip</strong> below to activate your live 3D Safari Map and field
+              journal.
             </p>
+            {bannerStartError && <p className="celebrate-error">{bannerStartError}</p>}
           </div>
+          <button
+            type="button"
+            className="celebrate-cta"
+            onClick={() => void handleBannerStartTrip()}
+            disabled={startingBannerTrip}
+            data-component-id="btn-predep-banner-start-trip"
+          >
+            {startingBannerTrip ? "Starting safari..." : "Start my trip"}
+          </button>
         </div>
       )}
 

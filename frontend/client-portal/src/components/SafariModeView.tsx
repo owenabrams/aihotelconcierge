@@ -16,6 +16,7 @@ import type { OrbState } from "thinking-orbs";
 
 import { getDestinationWeather } from "../api";
 import { CURATED_SAFARI_IMAGES, resolveCardImageUrl } from "../lib/safariGraphics";
+import { canStartSafariTrip } from "../lib/tripReadiness";
 import type {
   CaseEnvelope,
   ChecklistItem,
@@ -37,6 +38,8 @@ type SafariModeViewProps = {
   onCaseUpdated: (envelope: CaseEnvelope) => void;
   onOpenGlobe: () => void;
   onExitSafariMode: () => void;
+  onStartTrip?: () => Promise<void> | void;
+  startingTrip?: boolean;
   onOpenProposal?: () => void;
 };
 
@@ -242,8 +245,11 @@ export function SafariModeView({
   onCaseUpdated,
   onOpenGlobe,
   onExitSafariMode,
+  onStartTrip,
+  startingTrip = false,
   onOpenProposal,
 }: SafariModeViewProps): ReactElement {
+  const canStartTrip = canStartSafariTrip(safariCase);
   const [weather, setWeather] = useState<DestinationWeather>(() => defaultWeatherFromCase(safariCase));
   const [promptQuery, setPromptQuery] = useState("");
   const [activeNav, setActiveNav] = useState<RailSection>("home");
@@ -569,20 +575,39 @@ export function SafariModeView({
 
             <div className="sm-best-time-pill" data-component-id="card-sm-best-time">
               <div className="sm-best-time-copy">
-                <span className="sm-best-eyebrow">Best Time to Visit</span>
-                <strong>{weather.best_season}</strong>
-                <p>{weather.best_season_note}</p>
+                <span className="sm-best-eyebrow">
+                  {canStartTrip ? "Travel Day Reached" : "Best Time to Visit"}
+                </span>
+                <strong>{canStartTrip ? "Ready to start your safari" : weather.best_season}</strong>
+                <p>
+                  {canStartTrip
+                    ? "Activate your live 3D Safari Map and wildlife sighting journal now."
+                    : weather.best_season_note}
+                </p>
               </div>
-              {safariCase.proposals && safariCase.proposals.length > 0 && onOpenProposal && (
-                <button
-                  type="button"
-                  className="sm-best-cta btn-proposal-ready-glow"
-                  onClick={onOpenProposal}
-                  data-component-id="btn-sm-view-proposal"
-                >
-                  View Proposal
-                </button>
-              )}
+              <div className="sm-best-cta-group">
+                {canStartTrip && onStartTrip && (
+                  <button
+                    type="button"
+                    className="sm-best-cta sm-best-cta-start"
+                    onClick={() => void Promise.resolve(onStartTrip()).catch(() => {})}
+                    disabled={startingTrip}
+                    data-component-id="btn-sm-start-trip"
+                  >
+                    {startingTrip ? "Starting safari..." : "Start my trip"}
+                  </button>
+                )}
+                {safariCase.proposals && safariCase.proposals.length > 0 && onOpenProposal && (
+                  <button
+                    type="button"
+                    className="sm-best-cta btn-proposal-ready-glow"
+                    onClick={onOpenProposal}
+                    data-component-id="btn-sm-view-proposal"
+                  >
+                    View Proposal
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 
@@ -681,9 +706,22 @@ export function SafariModeView({
                   <span className="sm-req-kicker">Pre-Departure Readiness</span>
                   <h3>Trip Requirements &amp; Packing</h3>
                 </div>
-                <span className="sm-req-count">
-                  {doneCount}/{checklistItems.length} confirmed
-                </span>
+                <div className="sm-req-actions">
+                  {canStartTrip && onStartTrip && (
+                    <button
+                      type="button"
+                      className="sm-best-cta sm-best-cta-start"
+                      onClick={() => void Promise.resolve(onStartTrip()).catch(() => {})}
+                      disabled={startingTrip}
+                      data-component-id="btn-sm-req-start-trip"
+                    >
+                      {startingTrip ? "Starting safari..." : "Start my trip"}
+                    </button>
+                  )}
+                  <span className="sm-req-count">
+                    {doneCount}/{checklistItems.length} confirmed
+                  </span>
+                </div>
               </div>
               <div className="sm-req-grid">
                 {checklistItems.slice(0, 6).map((item) => {
