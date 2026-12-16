@@ -797,7 +797,7 @@ def _build_elena_in_trip_case(company_id: str, now: datetime) -> SafariCase:
         sightings=sightings,
         location_trail=trail,
         location_sharing_enabled=True,
-        location_sharing_scope="guide",
+        location_sharing_scope="trackers",
         step_entered_at=trip_start,
         created_at=now - timedelta(days=45),
         updated_at=now,

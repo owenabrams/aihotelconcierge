@@ -584,7 +584,7 @@ async def _reconcile_hotel_chronology_and_folios(
 async def _ensure_map_providers_and_models(
     session: AsyncSession, company_id: str, now: datetime
 ) -> dict[str, Any]:
-    # 1. Tenant flags for immersive map & memoir features
+    # 1. Tenant flags for immersive map, scenes, live contacts & memoir features
     tc = await session.get(TenantControlsORM, company_id)
     if tc is None:
         tc = TenantControlsORM(
@@ -593,6 +593,8 @@ async def _ensure_map_providers_and_models(
             map_3d_enabled=True,
             memoir_jobs_enabled=True,
             zaabu_post_trip_enabled=True,
+            live_community_enabled=True,
+            scene_publishing_enabled=True,
             updated_by="system_hygiene",
             updated_at=now,
         )
@@ -602,15 +604,25 @@ async def _ensure_map_providers_and_models(
         tc.map_3d_enabled = True
         tc.memoir_jobs_enabled = True
         tc.zaabu_post_trip_enabled = True
+        tc.live_community_enabled = True
+        tc.scene_publishing_enabled = True
 
-    # 2. Seed zero-secret open-tile map providers so live maps render without providers_kill
-    free_providers = [
-        ("map_prov_global_osm", "osm-standard", 1, ["https://tile.openstreetmap.org"], ["ellipsoid"]),
-        ("map_prov_global_esri", "esri-satellite", 2, ["https://services.arcgisonline.com"], ["ellipsoid"]),
-        ("map_prov_global_offline_story", "offline-story", 3, [], ["ellipsoid"]),
+    # 2. Seed global map providers with 3D Cesium sources ordered ahead of 2D Leaflet fallback
+    env_settings = get_settings()
+    has_gmaps = bool(getattr(env_settings, "GOOGLE_MAPS_API_KEY", None))
+    has_cesium_ion = bool(getattr(env_settings, "CESIUM_ION_ACCESS_TOKEN", None))
+    has_mapbox = bool(getattr(env_settings, "MAPBOX_ACCESS_TOKEN", None))
+    provider_specs = [
+        ("map_prov_global_gmaps", "google-photoreal-direct", 1, has_gmaps, ["https://tile.googleapis.com/", "https://maps.googleapis.com/"]),
+        ("map_prov_global_ion_gmaps", "google-photoreal-ion", 2, has_cesium_ion, ["https://api.cesium.com/"]),
+        ("map_prov_global_ion_bing", "ion-bing-aerial", 3, has_cesium_ion, ["https://api.cesium.com/"]),
+        ("map_prov_global_esri", "esri-satellite", 4, True, ["https://services.arcgisonline.com/", "https://server.arcgisonline.com/"]),
+        ("map_prov_global_mapbox", "mapbox-globe", 5, has_mapbox, ["https://api.mapbox.com/"]),
+        ("map_prov_global_osm", "osm-standard", 8, True, ["https://tile.openstreetmap.org/"]),
+        ("map_prov_global_offline_story", "offline-story", 9, True, []),
     ]
     providers_upserted = 0
-    for pid, provider_id, prec, endpoints, _terrain in free_providers:
+    for pid, provider_id, prec, is_enabled, endpoints in provider_specs:
         existing = (
             await session.execute(
                 select(MapProviderConfigORM).where(
@@ -628,9 +640,9 @@ async def _ensure_map_providers_and_models(
                     tenant_id=None,
                     provider_id=provider_id,
                     precedence=prec,
-                    enabled=True,
+                    enabled=is_enabled,
                     approved_endpoints=endpoints,
-                    entitlement_status="active",
+                    entitlement_status="approved",
                     budget_config={},
                     config_revision=1,
                     updated_by="system_hygiene",
@@ -638,17 +650,22 @@ async def _ensure_map_providers_and_models(
                 )
             )
             providers_upserted += 1
-        elif not existing.enabled or existing.entitlement_status != "active":
-            existing.enabled = True
-            existing.entitlement_status = "active"
+        elif (
+            existing.enabled != is_enabled
+            or existing.entitlement_status != "approved"
+            or existing.precedence != prec
+            or existing.approved_endpoints != endpoints
+        ):
+            existing.enabled = is_enabled
+            existing.entitlement_status = "approved"
             existing.precedence = prec
+            existing.approved_endpoints = endpoints
             existing.config_revision = (existing.config_revision or 1) + 1
             providers_upserted += 1
 
     # 3. Ensure active, working Gemini model defaults in RuntimeSettings + in-memory cache.
     # On regional Vertex AI (e.g. projects/.../locations/us-central1), gemini-3.8/3.6/3.5
     # publisher models return 404 NOT_FOUND while gemini-2.5-flash and gemini-2.5-pro are live.
-    env_settings = get_settings()
     vertex_regional = bool(
         env_settings.GOOGLE_GENAI_USE_VERTEXAI
         and (env_settings.GOOGLE_CLOUD_LOCATION or "us-central1").lower() != "global"
@@ -720,6 +737,14 @@ async def run_production_data_hygiene(
         company_id=company_id,
         repair_existing=True,
     )
+    from app.expedition_seed import ensure_signature_3d_expeditions
+
+    signature_expeditions = await ensure_signature_3d_expeditions(
+        session,
+        company_id=company_id,
+        media_storage=media_storage,
+        artifact_storage=artifact_storage,
+    )
 
     summary = {
         "status": "ok",
@@ -731,6 +756,7 @@ async def run_production_data_hygiene(
         "hotel_reconciled": hotel_reconciled,
         "map_and_models": map_and_models,
         "safari_pipeline": safari_pipeline,
+        "signature_expeditions": signature_expeditions,
     }
     logger.info("Production data hygiene completed: %s", summary)
     return summary

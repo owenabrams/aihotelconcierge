@@ -64,6 +64,14 @@ services:
         value: "true"
       - key: IMMERSIVE_MAP_TERRAIN_ENABLED
         value: "true"
+      - key: SCENES_ENABLED
+        value: "true"
+      - key: SCENE_PUBLISHING_ENABLED
+        value: "true"
+      - key: LIVE_COMMUNITY_ENABLED
+        value: "true"
+      - key: PRESENCE_ENABLED
+        value: "true"
       - key: DATABASE_URL
         sync: false
       - key: INTERNAL_API_TOKEN
