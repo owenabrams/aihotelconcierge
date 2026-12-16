@@ -33,6 +33,7 @@ from google.adk.tools import FunctionTool
 from google.adk.tools.google_search_tool import google_search
 from google.genai import types
 
+from app.adapters.apify_server_actor_client import get_apify_mcp_toolset
 from app.agent_models import reasoning_model
 from app.sub_agents.inspiration import prompt
 from app.tools.catalogue_tools import (
@@ -68,6 +69,14 @@ except Exception:  # noqa: BLE001 - grounding is optional; agent must still star
         "(GOOGLE_MAPS_API_KEY not set); falling back to catalogue-only answers."
     )
 
+_apify_tools: list = []
+try:
+    _apify_ts = get_apify_mcp_toolset()
+    if _apify_ts is not None:
+        _apify_tools = [_apify_ts]
+except Exception:  # noqa: BLE001 - Apify web-fetch enhancement is optional
+    logger.warning("Apify MCP toolset could not be mounted for inspiration_agent.")
+
 inspiration_agent = Agent(
     model=reasoning_model(),
     name="inspiration_agent",
@@ -88,6 +97,7 @@ inspiration_agent = Agent(
         FunctionTool(get_outfitter_faq),
         ResilientResearchTool(agent=research_agent),
         *_maps_tools,
+        *_apify_tools,
     ],
     generate_content_config=types.GenerateContentConfig(temperature=0.4),
     before_tool_callback=maps_tool_budget_callback,

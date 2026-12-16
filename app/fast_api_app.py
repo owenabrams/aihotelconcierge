@@ -25034,6 +25034,90 @@ async def refresh_central_model_registry() -> dict[str, Any]:
     return get_model_registry_status(include_live=True)
 
 
+@app.get("/api/apify/status")
+async def get_apify_actor_status() -> dict[str, Any]:
+    """Return Apify Server Actors integration configuration, budget usage, and cache telemetry."""
+    from app.adapters.apify_server_actor_client import get_apify_status
+
+    return get_apify_status()
+
+
+@app.post("/api/properties/{property_id}/reputation/sync")
+async def sync_property_reputation_reviews(
+    property_id: str,
+    request: Request,
+) -> dict[str, Any]:
+    """Fetch public venue reviews via Apify Server Actors and score departments with Gemini Decision 2."""
+    from app.adapters.apify_server_actor_client import fetch_venue_reviews, get_apify_status
+    from app.adapters.gemini_decision_client import evaluate_hotel_guest_triage
+
+    body = await request.json() if request.headers.get("content-type", "").startswith("application/json") else {}
+    place_url = (body.get("place_url") or "").strip()
+    source = (body.get("source") or "google_maps").strip().lower()
+    if source not in ("google_maps", "tripadvisor"):
+        source = "google_maps"
+    max_reviews = max(1, min(20, int(body.get("max_reviews") or 5)))
+
+    async with session_scope() as session:
+        resolved_prop = await _resolve_property_id(session, property_id, allow_unknown=True)
+
+    reviews: list[dict[str, Any]] = []
+    if place_url:
+        reviews = await fetch_venue_reviews(place_url, source=source, max_reviews=max_reviews)
+    # Allow tests / preloaded digests to pass sample_reviews when APIFY_TOKEN is unset
+    if not reviews and isinstance(body.get("sample_reviews"), list):
+        reviews = [r for r in body["sample_reviews"] if isinstance(r, dict)][:max_reviews]
+
+    department_counts: dict[str, int] = {}
+    escalation_flags = 0
+    scored_reviews: list[dict[str, Any]] = []
+    for rev in reviews:
+        text = str(rev.get("text") or rev.get("snippet") or rev.get("comment") or "").strip()
+        if not text:
+            continue
+        triage = await evaluate_hotel_guest_triage(
+            text,
+            context={"property_id": resolved_prop, "channel": f"reputation_{source}"},
+        )
+        dept = "front_desk"
+        flagged = False
+        evaluator = "deterministic_fallback"
+        if isinstance(triage, dict):
+            dept = triage.get("primary_department") or "front_desk"
+            flagged = bool(triage.get("urgency_score", 0) >= 2 or triage.get("concession_escalation_required"))
+            evaluator = triage.get("evaluator") or evaluator
+        else:
+            low = text.lower()
+            if any(w in low for w in ("breakfast", "dinner", "restaurant", "food", "coffee")):
+                dept = "f_and_b"
+            elif any(w in low for w in ("clean", "towel", "housekeeping", "room")):
+                dept = "housekeeping"
+            elif any(w in low for w in ("shuttle", "airport", "driver", "pickup")):
+                dept = "transport"
+            if any(w in low for w in ("broken", "slow", "cold", "refund", "wait", "dirty")):
+                flagged = True
+        department_counts[dept] = department_counts.get(dept, 0) + 1
+        if flagged:
+            escalation_flags += 1
+        scored_reviews.append({
+            "rating": rev.get("rating") or rev.get("stars"),
+            "text_preview": text[:160],
+            "department": dept,
+            "escalation_flagged": flagged,
+            "evaluator": evaluator,
+        })
+
+    return {
+        "property_id": resolved_prop,
+        "source": source,
+        "apify": get_apify_status(),
+        "reviews_analyzed": len(scored_reviews),
+        "department_breakdown": department_counts,
+        "escalation_flags": escalation_flags,
+        "reviews": scored_reviews,
+    }
+
+
 if __name__ == "__main__":
     import uvicorn
 

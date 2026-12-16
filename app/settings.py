@@ -730,6 +730,16 @@ class Settings(BaseSettings):
         description="Contact URI (mailto: or https:) sent in the VAPID JWT 'sub' claim.",
     )
 
+    # -- Apify Server Actors (Optional Online Enhancement) -------------------
+    APIFY_TOKEN: str | None = Field(
+        default=None,
+        description="Optional Apify API token for Standby Server Actors & MCP tools.",
+    )
+    APIFY_MONTHLY_CALL_CAP: int = Field(
+        default=500,
+        description="Maximum monthly Apify Server Actor calls permitted before local fallback.",
+    )
+
     @model_validator(mode="before")
     @classmethod
     def _auto_activate_resend_in_production(cls, data: Any) -> Any:

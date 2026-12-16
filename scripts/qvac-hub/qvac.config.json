@@ -1,0 +1,15 @@
+{
+  "loggerConsoleOutput": true,
+  "loggerLevel": "info",
+  "serve": {
+    "models": {
+      "concierge-local": {
+        "model": "QWEN3_600M_INST_Q4",
+        "default": true,
+        "config": {
+          "ctxSize": 8192
+        }
+      }
+    }
+  }
+}

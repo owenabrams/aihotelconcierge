@@ -28,6 +28,7 @@ import logging
 from google.adk.agents import Agent
 from google.adk.tools import FunctionTool
 
+from app.adapters.apify_server_actor_client import get_apify_mcp_toolset
 from app.agent_models import fast_model
 from app.sub_agents.pre_departure import prompt
 from app.tools.faq_tools import get_outfitter_faq
@@ -52,6 +53,14 @@ except Exception:  # noqa: BLE001 - grounding is optional; agent must still star
         "(GOOGLE_MAPS_API_KEY not set); falling back to catalogue-only trip briefs."
     )
 
+_apify_tools: list = []
+try:
+    _apify_ts = get_apify_mcp_toolset()
+    if _apify_ts is not None:
+        _apify_tools = [_apify_ts]
+except Exception:  # noqa: BLE001 - Apify web-fetch enhancement is optional
+    logger.warning("Apify MCP toolset could not be mounted for pre_departure_agent.")
+
 pre_departure_agent = Agent(
     model=fast_model(),
     name="pre_departure_agent",
@@ -69,6 +78,7 @@ pre_departure_agent = Agent(
         FunctionTool(get_case_status),
         FunctionTool(get_outfitter_faq),
         *_maps_tools,
+        *_apify_tools,
     ],
 )
 

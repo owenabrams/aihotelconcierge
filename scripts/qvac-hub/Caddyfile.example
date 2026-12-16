@@ -1,0 +1,17 @@
+# Local HTTPS reverse proxy so HTTPS PWAs can reach the QVAC OpenAI server
+# on lodge/hotel reception Wi-Fi without browser Mixed Content blocks.
+lodge-ai.local {
+    tls internal
+
+    @cors_preflight method OPTIONS
+    handle @cors_preflight {
+        header Access-Control-Allow-Origin "https://microsavings.vercel.app"
+        header Access-Control-Allow-Methods "GET, POST, OPTIONS"
+        header Access-Control-Allow-Headers "Content-Type, Authorization"
+        respond "" 204
+    }
+
+    header Access-Control-Allow-Origin "https://microsavings.vercel.app"
+    header Access-Control-Allow-Headers "Content-Type, Authorization"
+    reverse_proxy 127.0.0.1:11435
+}
