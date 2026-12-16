@@ -39,7 +39,7 @@ from app.db import CaseRepository
 from app.live_safari import LiveSafariManager
 from app.map_repository import MapRepository
 from app.map_schema import SceneDraftCreate, SceneShotSpec
-from app.map_models import JourneySceneORM
+from app.map_models import JourneySceneORM, LocationSampleORM
 from app.memoir import generate_memoir
 from app.road_network import JINJA_NILE_CORRIDORS, snap_to_road_network
 from app.scenes.service import SceneDirectorService
@@ -194,6 +194,12 @@ def _distribute_trail_timestamps(
     return result
 
 
+def _parse_utc(ts_val: Any) -> datetime:
+    """Parse an ISO timestamp into a timezone-aware UTC `datetime` for Postgres/asyncpg."""
+    dt = datetime.fromisoformat(str(ts_val).replace("Z", "+00:00"))
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+
+
 async def _ensure_location_samples_and_events(
     session: AsyncSession,
     repo: CaseRepository,
@@ -210,8 +216,8 @@ async def _ensure_location_samples_and_events(
 
     if sample_count == 0 and case.location_trail:
         now = datetime.now(timezone.utc)
-        expires_at = (now + timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S")
-        first_ts = datetime.fromisoformat(case.location_trail[0]["ts"])
+        expires_at = now + timedelta(days=30)
+        first_ts = _parse_utc(case.location_trail[0]["ts"])
         if not any(ev.kind == "location_sharing_toggled" for ev in existing_events):
             ev_toggle = CaseEvent(
                 case_id=case.id,
@@ -226,33 +232,24 @@ async def _ensure_location_samples_and_events(
         has_loc_events = any(ev.kind == "location_update" for ev in existing_events)
         event_step = max(1, len(case.location_trail) // 28)
         for idx, pt in enumerate(case.location_trail):
-            ts_str = str(pt["ts"])
-            sql_ts = ts_str.replace("T", " ")[:19]
-            await session.execute(
-                text(
-                    "INSERT INTO location_samples ("
-                    "id, case_id, sample_id, participant_ref, source, lat, lng, accuracy_m, "
-                    "captured_at, received_at, expires_at, created_at"
-                    ") VALUES ("
-                    ":id, :case_id, :sample_id, 'client-device', 'own_gps', :lat, :lng, :acc, "
-                    ":captured_at, :received_at, :expires_at, :created_at"
-                    ")"
-                ),
-                {
-                    "id": str(uuid.uuid4()),
-                    "case_id": case.id,
-                    "sample_id": f"{prefix}-{idx:04d}-{uuid.uuid4().hex[:6]}",
-                    "lat": float(pt["lat"]),
-                    "lng": float(pt["lng"]),
-                    "acc": float(pt.get("accuracy_m") or 4.0),
-                    "captured_at": sql_ts,
-                    "received_at": sql_ts,
-                    "expires_at": expires_at,
-                    "created_at": sql_ts,
-                },
+            t_ev = _parse_utc(pt["ts"])
+            session.add(
+                LocationSampleORM(
+                    id=str(uuid.uuid4()),
+                    case_id=case.id,
+                    sample_id=f"{prefix}-{idx:04d}-{uuid.uuid4().hex[:6]}",
+                    participant_ref="client-device",
+                    source="own_gps",
+                    lat=float(pt["lat"]),
+                    lng=float(pt["lng"]),
+                    accuracy_m=float(pt.get("accuracy_m") or 4.0),
+                    captured_at=t_ev,
+                    received_at=t_ev,
+                    expires_at=expires_at,
+                    created_at=t_ev,
+                )
             )
             if not has_loc_events and (idx % event_step == 0 or idx == len(case.location_trail) - 1):
-                t_ev = datetime.fromisoformat(ts_str)
                 ev_pt = CaseEvent(
                     case_id=case.id,
                     kind="location_update",
@@ -267,6 +264,7 @@ async def _ensure_location_samples_and_events(
                 )
                 await repo.append_event(case.id, ev_pt)
                 existing_events.append(ev_pt)
+        await session.flush()
     return existing_events
 
 

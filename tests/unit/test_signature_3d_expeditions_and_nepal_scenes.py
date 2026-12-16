@@ -57,9 +57,15 @@ async def test_signature_3d_expeditions_nepal_scenes_and_cesium_map_config(monke
             assert cfg["capabilities"]["terrain"] is True
             assert cfg["capabilities"]["live_community"] is True
             assert cfg["capabilities"]["scene_publishing"] is True
-            # Cesium 3D source (e.g. esri-satellite or google-photoreal-direct) must outrank 2D osm-standard
+            # Cesium 3D source (e.g. google-photoreal-direct or esri-satellite) must lead precedence
             prec = cfg["precedence"]
             assert prec, "expected at least one ready provider"
+            assert prec[0] in (
+                "google-photoreal-direct",
+                "google-photoreal-ion",
+                "ion-bing-aerial",
+                "esri-satellite",
+            )
             assert "esri-satellite" in prec or "google-photoreal-direct" in prec
             if "esri-satellite" in prec and "osm-standard" in prec:
                 assert prec.index("esri-satellite") < prec.index("osm-standard")

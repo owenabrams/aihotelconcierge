@@ -616,10 +616,13 @@ async def _ensure_map_providers_and_models(
         ("map_prov_global_gmaps", "google-photoreal-direct", 1, has_gmaps, ["https://tile.googleapis.com/", "https://maps.googleapis.com/"]),
         ("map_prov_global_ion_gmaps", "google-photoreal-ion", 2, has_cesium_ion, ["https://api.cesium.com/"]),
         ("map_prov_global_ion_bing", "ion-bing-aerial", 3, has_cesium_ion, ["https://api.cesium.com/"]),
-        ("map_prov_global_esri", "esri-satellite", 4, True, ["https://services.arcgisonline.com/", "https://server.arcgisonline.com/"]),
-        ("map_prov_global_mapbox", "mapbox-globe", 5, has_mapbox, ["https://api.mapbox.com/"]),
+        ("map_prov_global_ion_labels", "ion-bing-labels", 4, has_cesium_ion, ["https://api.cesium.com/"]),
+        ("map_prov_global_esri", "esri-satellite", 5, True, ["https://services.arcgisonline.com/", "https://server.arcgisonline.com/"]),
+        ("map_prov_global_mapbox", "mapbox-globe", 6, has_mapbox, ["https://api.mapbox.com/"]),
+        ("map_prov_global_mapbox_sat", "mapbox-satellite", 7, has_mapbox, ["https://api.mapbox.com/"]),
         ("map_prov_global_osm", "osm-standard", 8, True, ["https://tile.openstreetmap.org/"]),
-        ("map_prov_global_offline_story", "offline-story", 9, True, []),
+        ("map_prov_global_offline_raster", "offline-raster", 9, True, []),
+        ("map_prov_global_offline_story", "offline-story", 10, True, []),
     ]
     providers_upserted = 0
     for pid, provider_id, prec, is_enabled, endpoints in provider_specs:
