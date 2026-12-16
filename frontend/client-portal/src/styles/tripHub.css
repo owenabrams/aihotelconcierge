@@ -22,6 +22,7 @@
 .predep-hero,
 .intrip-hero {
   position: relative;
+  padding-bottom: 42px;
 }
 
 .trip-hero-actions {
