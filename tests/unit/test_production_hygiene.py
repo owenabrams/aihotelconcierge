@@ -204,3 +204,17 @@ async def test_run_production_data_hygiene_full_end_to_end(tmp_path: Path):
     finally:
         agent_models.clear_runtime_retirements()
         await engine.dispose()
+
+
+def test_hotel_landing_endpoint_returns_200_with_resolved_assets():
+    from fastapi.testclient import TestClient
+    from app.fast_api_app import app
+
+    with TestClient(app) as client:
+        resp = client.get("/api/properties/prop_khotels_entebbe/landing")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["property"]["id"] == "prop_khotels_entebbe"
+        assert body["branding"]["hero_image_url"]
+        assert len(body["rooms"]) >= 1
+

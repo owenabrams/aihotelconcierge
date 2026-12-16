@@ -328,6 +328,7 @@ from app.settings import (
     get_settings,
     production_configuration_errors,
     public_base_url_misconfigured,
+    resolve_public_asset_url,
 )
 from app.state_schema import (
     ALLOWED_TRANSITIONS,
