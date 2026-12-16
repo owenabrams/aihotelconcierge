@@ -12,14 +12,31 @@ import { Suspense, lazy, useState, useEffect } from "react";
 import type { ReactElement } from "react";
 import type { TrailImageNode } from "./registry";
 import { fetchTrailNodes } from "./registry";
+import { findNearbyOpenGeoWorldScene } from "./openGeoWorldRegistry";
 import "./openGeoWorld.css";
 
 const OpenGeoWorldLodgeViewer = lazy(() => import("./OpenGeoWorldLodgeViewer"));
+
+export type StreetLevelInitialTab = "auto" | "photos" | "lodge3d";
+
+export function resolveInitialStreetTab(
+  initialTab: StreetLevelInitialTab = "auto",
+  latitude: number,
+  longitude: number,
+  activeBeatTitle?: string | null,
+): "photos" | "lodge3d" {
+  if (initialTab === "lodge3d") return "lodge3d";
+  if (initialTab === "photos") return "photos";
+  return findNearbyOpenGeoWorldScene(latitude, longitude, 35, activeBeatTitle)
+    ? "lodge3d"
+    : "photos";
+}
 
 type Props = {
   currentLat: number;
   currentLng: number;
   isOpen: boolean;
+  initialTab?: StreetLevelInitialTab;
   onClose: () => void;
   onSyncBearing?: (compassAngle: number) => void;
   onJumpCockpitAtLocation?: (lat: number, lng: number, heading: number) => void;
@@ -32,6 +49,7 @@ export function StreetLevelPanel({
   currentLat,
   currentLng,
   isOpen,
+  initialTab = "auto",
   onClose,
   onSyncBearing,
   onJumpCockpitAtLocation,
@@ -43,7 +61,14 @@ export function StreetLevelPanel({
   const [currentIndex, setCurrentIndex] = useState(0);
   const [syncBearingEnabled, setSyncBearingEnabled] = useState(true);
   const [loading, setLoading] = useState(false);
-  const [panelTab, setPanelTab] = useState<"photos" | "lodge3d">("photos");
+  const [panelTab, setPanelTab] = useState<"photos" | "lodge3d">(() =>
+    resolveInitialStreetTab(initialTab, currentLat, currentLng, activeBeatTitle),
+  );
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setPanelTab(resolveInitialStreetTab(initialTab, currentLat, currentLng, activeBeatTitle));
+  }, [isOpen, initialTab, currentLat, currentLng, activeBeatTitle]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -63,10 +88,10 @@ export function StreetLevelPanel({
   const activeNode = nodes[currentIndex] ?? null;
 
   useEffect(() => {
-    if (activeNode && syncBearingEnabled && onSyncBearing) {
+    if (panelTab === "photos" && activeNode && syncBearingEnabled && onSyncBearing) {
       onSyncBearing(activeNode.compassAngle);
     }
-  }, [activeNode, syncBearingEnabled, onSyncBearing]);
+  }, [panelTab, activeNode, syncBearingEnabled, onSyncBearing]);
 
   if (!isOpen) return null;
 

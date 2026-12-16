@@ -208,6 +208,14 @@ export function parseVoiceIntent(spoken: string): { toolName: string; args: Reco
     };
   }
 
+  if (s.includes("3d lodge") || s.includes("lodge walk") || s.includes("opengeoworld")) {
+    return {
+      toolName: "open_lodge_walk",
+      args: {},
+      feedback: "Opening OpenGeoWorld 3D Lodge Walk",
+    };
+  }
+
   if (s.includes("street level") || s.includes("panorama") || s.includes("ground inspection")) {
     return {
       toolName: "open_street_level",

@@ -7,8 +7,11 @@ import {
   resolveClientPortalUrl,
 } from "../../lib/assetUrl";
 import { iconForEntityType, SAFARI_ASSET_BASE } from "../entities/modelRegistry";
+import { TacticalHud } from "../hud/TacticalHud";
 import { MapExperience } from "../MapExperience";
 import type { ImmersiveMapConfig } from "../providers/config";
+import { findNearbyOpenGeoWorldScene } from "../streetLevel/openGeoWorldRegistry";
+import { resolveInitialStreetTab, StreetLevelPanel } from "../streetLevel/StreetLevelPanel";
 import { parseVoiceIntent } from "../voice/VoiceMicButton";
 
 describe("3D Globe subpath asset resolution & overlay restoration", () => {
@@ -147,5 +150,60 @@ describe("3D Globe subpath asset resolution & overlay restoration", () => {
     expect(parseVoiceIntent("fly to elgon")?.args.location_name).toBe("elgon");
     expect(parseVoiceIntent("next beat")?.toolName).toBe("next_beat");
     expect(parseVoiceIntent("play story")?.toolName).toBe("play_replay");
+    expect(parseVoiceIntent("open 3d lodge walk")?.toolName).toBe("open_lodge_walk");
+  });
+
+  it("detects nearby OpenGeoWorld lodge scenes within 35km and defaults StreetLevelPanel to 3D Lodge Walk", () => {
+    const bwindi = findNearbyOpenGeoWorldScene(-1.033, 29.68);
+    expect(bwindi?.id).toBe("bwindi-gorilla-safari-lodge");
+    const khotels = findNearbyOpenGeoWorldScene(0.056, 32.463);
+    expect(khotels?.id).toBe("khotels-entebbe");
+    const byHint = findNearbyOpenGeoWorldScene(-2.33, 34.83, 35, "Mihingo Lodge Sunrise");
+    expect(byHint?.id).toBe("mihingo-lodge");
+    expect(findNearbyOpenGeoWorldScene(-2.33, 34.83)).toBeNull();
+
+    expect(resolveInitialStreetTab("lodge3d", -2.33, 34.83)).toBe("lodge3d");
+    expect(resolveInitialStreetTab("auto", -1.033, 29.68)).toBe("lodge3d");
+    expect(resolveInitialStreetTab("auto", -2.33, 34.83)).toBe("photos");
+  });
+
+  it("promotes 3D Lodge Walk as a 1-click HUD pill and opens directly on the 3D Lodge Walk tab", () => {
+    const hudHtml = renderToStaticMarkup(
+      createElement(TacticalHud, {
+        camera: { longitude: 29.68, latitude: -1.033, height: 2200, heading: 180, pitch: -30 },
+        preset: "natural",
+        isCockpitMode: false,
+        onOpenMissions: vi.fn(),
+        onOpenStreetLevel: vi.fn(),
+        onOpenLodgeWalk: vi.fn(),
+      }),
+    );
+    expect(hudHtml).toContain("hud-open-3d-lodge-walk");
+    expect(hudHtml).toContain("3D Lodge Walk");
+    expect(hudHtml).toContain("is-nearby");
+    expect(hudHtml).toContain("Walk Bwindi Gorilla Safari Lodge in 3D");
+
+    const panelDirectHtml = renderToStaticMarkup(
+      createElement(StreetLevelPanel, {
+        currentLat: -2.33,
+        currentLng: 34.83,
+        isOpen: true,
+        initialTab: "lodge3d",
+        onClose: vi.fn(),
+      }),
+    );
+    expect(panelDirectHtml).toContain("3D Lodge Walk");
+    expect(panelDirectHtml).toContain('aria-selected="true"');
+
+    const panelAutoNearbyHtml = renderToStaticMarkup(
+      createElement(StreetLevelPanel, {
+        currentLat: -1.033,
+        currentLng: 29.68,
+        isOpen: true,
+        initialTab: "auto",
+        onClose: vi.fn(),
+      }),
+    );
+    expect(panelAutoNearbyHtml).toContain("Loading OpenGeoWorld 3D lodge viewer");
   });
 });

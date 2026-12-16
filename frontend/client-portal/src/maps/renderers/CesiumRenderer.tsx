@@ -143,6 +143,7 @@ export default function CesiumRenderer({
   const [isCameraSettled, setIsCameraSettled] = useState(true);
   const [activeBeatTitle, setActiveBeatTitle] = useState<string | null>(null);
   const [isStreetLevelOpen, setIsStreetLevelOpen] = useState(false);
+  const [streetPanelInitialTab, setStreetPanelInitialTab] = useState<"auto" | "photos" | "lodge3d">("auto");
   const [isMissionsOpen, setIsMissionsOpen] = useState(false);
   const [activeMission, setActiveMission] = useState<FieldMission | null>(null);
   const [isTrailCruising, setIsTrailCruising] = useState(false);
@@ -2259,6 +2260,10 @@ export default function CesiumRenderer({
     } else if (toolName === "open_missions") {
       setIsMissionsOpen(true);
     } else if (toolName === "open_street_level") {
+      setStreetPanelInitialTab("auto");
+      setIsStreetLevelOpen(true);
+    } else if (toolName === "open_lodge_walk") {
+      setStreetPanelInitialTab("lodge3d");
       setIsStreetLevelOpen(true);
     }
   }
@@ -2370,7 +2375,14 @@ export default function CesiumRenderer({
             activeEntityLabel={activeCockpitEntity?.context.label ?? activeCockpitEntity?.id ?? null}
             onExecuteVoiceTool={handleExecuteVoiceTool}
             onOpenMissions={() => setIsMissionsOpen(true)}
-            onOpenStreetLevel={() => setIsStreetLevelOpen(true)}
+            onOpenStreetLevel={() => {
+              setStreetPanelInitialTab("auto");
+              setIsStreetLevelOpen(true);
+            }}
+            onOpenLodgeWalk={() => {
+              setStreetPanelInitialTab("lodge3d");
+              setIsStreetLevelOpen(true);
+            }}
             onResetNorth={() => {
               const pose = readCurrentCameraPoseRad();
               if (!pose) return;
@@ -2447,6 +2459,7 @@ export default function CesiumRenderer({
             currentLat={(liveHudCamera ?? camera)?.latitude ?? -1.58}
             currentLng={(liveHudCamera ?? camera)?.longitude ?? 35.03}
             isOpen={isStreetLevelOpen}
+            initialTab={streetPanelInitialTab}
             onClose={() => setIsStreetLevelOpen(false)}
             onSyncBearing={handleSyncBearing}
             onJumpCockpitAtLocation={handleJumpCockpitAtLocation}

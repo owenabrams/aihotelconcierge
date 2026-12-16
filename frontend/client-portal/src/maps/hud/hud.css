@@ -98,6 +98,7 @@
 
 .hud-quick-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   margin-top: 6px;
   pointer-events: auto;
@@ -124,6 +125,17 @@
   color: #ffffff !important;
   border-color: #d4a373 !important;
   box-shadow: 0 4px 12px rgba(212, 163, 115, 0.3);
+}
+
+.hud-action-pill--lodge3d {
+  border-color: rgba(212, 163, 115, 0.65) !important;
+  color: #fff7e6 !important;
+}
+
+.hud-action-pill--lodge3d.is-nearby {
+  background: rgba(212, 163, 115, 0.24) !important;
+  border-color: #d4a373 !important;
+  box-shadow: 0 0 12px rgba(212, 163, 115, 0.28);
 }
 
 .hud-sensor-tag {

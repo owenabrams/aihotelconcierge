@@ -215,6 +215,37 @@ function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): nu
   return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+export function findNearbyOpenGeoWorldScene(
+  latitude: number,
+  longitude: number,
+  maxDistanceKm = 35,
+  nameHint?: string | null,
+): OpenGeoWorldLodgeScene | null {
+  const hint = (nameHint || "").trim().toLowerCase();
+  if (hint) {
+    const byHint = OPENGEOWORLD_LODGE_SCENES.find(
+      (s) =>
+        s.id.toLowerCase().includes(hint) ||
+        s.lodgeName.toLowerCase().includes(hint) ||
+        s.parkName.toLowerCase().includes(hint) ||
+        hint.includes(s.lodgeName.toLowerCase()) ||
+        hint.includes(s.parkName.toLowerCase()),
+    );
+    if (byHint) return byHint;
+  }
+
+  let best: OpenGeoWorldLodgeScene | null = null;
+  let bestDist = Number.POSITIVE_INFINITY;
+  for (const candidate of OPENGEOWORLD_LODGE_SCENES) {
+    const d = haversineKm(latitude, longitude, candidate.latitude, candidate.longitude);
+    if (d <= maxDistanceKm && d < bestDist) {
+      bestDist = d;
+      best = candidate;
+    }
+  }
+  return best;
+}
+
 export function findNearestOpenGeoWorldScene(
   latitude: number,
   longitude: number,

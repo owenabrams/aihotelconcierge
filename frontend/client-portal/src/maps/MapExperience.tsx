@@ -837,6 +837,7 @@ export function MapExperience({ caseId, config, selectedStop, onClose, entities 
               currentLat={camera?.latitude ?? selectedStop?.location?.lat ?? -1.033}
               currentLng={camera?.longitude ?? selectedStop?.location?.lng ?? 29.68}
               isOpen={isFallbackStreetOpen}
+              initialTab="auto"
               onClose={() => setIsFallbackStreetOpen(false)}
               onJumpCockpitAtLocation={(lat, lng, heading) =>
                 setCamera({ longitude: lng, latitude: lat, height: 450, heading, pitch: -25 })

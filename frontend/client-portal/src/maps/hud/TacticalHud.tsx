@@ -13,6 +13,7 @@ import { useEffect, useState } from "react";
 import type { ReactElement } from "react";
 import type { MapCamera, MapPresetId } from "../mapTypes";
 import { getCompassDirection } from "./spatialDistance";
+import { findNearbyOpenGeoWorldScene } from "../streetLevel/openGeoWorldRegistry";
 import { VoiceMicButton } from "../voice/VoiceMicButton";
 
 type Props = {
@@ -23,6 +24,7 @@ type Props = {
   onExecuteVoiceTool?: (toolName: string, args: Record<string, unknown>) => void;
   onOpenMissions?: () => void;
   onOpenStreetLevel?: () => void;
+  onOpenLodgeWalk?: () => void;
   onResetNorth?: () => void;
 };
 
@@ -68,11 +70,13 @@ export function TacticalHud({
   onExecuteVoiceTool,
   onOpenMissions,
   onOpenStreetLevel,
+  onOpenLodgeWalk,
   onResetNorth,
 }: Props): ReactElement {
   const lat = camera?.latitude ?? -1.48;
   const lng = camera?.longitude ?? 35.12;
   const { region, tzOffsetMinutes, tzLabel } = resolveRegionInfo(lat, lng);
+  const nearbyLodge = findNearbyOpenGeoWorldScene(lat, lng, 35);
 
   const [localClock, setLocalClock] = useState("");
 
@@ -158,6 +162,21 @@ export function TacticalHud({
               title="Open Ground-Level Trail View"
             >
               Scenic Trail
+            </button>
+          )}
+          {onOpenLodgeWalk && (
+            <button
+              type="button"
+              className={`hud-action-pill hud-action-pill--lodge3d${nearbyLodge ? " is-nearby" : ""}`}
+              onClick={onOpenLodgeWalk}
+              data-component-id="hud-open-3d-lodge-walk"
+              title={
+                nearbyLodge
+                  ? `Walk ${nearbyLodge.lodgeName} in 3D (OpenGeoWorld)`
+                  : "Explore Safari Lodges in 3D (OpenGeoWorld)"
+              }
+            >
+              3D Lodge Walk
             </button>
           )}
         </div>
