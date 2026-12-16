@@ -637,10 +637,12 @@ export function WitnessMediaCard({
             ) : photoUrl ? (
               <div className="witness-photo-frame">
                 <img
+                  key={photoUrl}
                   src={photoUrl}
                   alt={stop.title || "Safari memory photo"}
                   className="witness-img"
-                  loading="lazy"
+                  loading="eager"
+                  decoding="async"
                 />
                 <span className="witness-verified-pill">Verified GPS &amp; EXIF</span>
               </div>

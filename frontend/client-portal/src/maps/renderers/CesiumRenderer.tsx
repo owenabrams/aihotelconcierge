@@ -600,7 +600,10 @@ export default function CesiumRenderer({
 
     const locatedSightings = currentStory.filter((s) => s.kind === "sighting" && s.location != null);
     const locatedAny = currentStory.filter((s) => s.location != null);
-    const segmentPoints = currentSegments.flatMap((s) => s.points);
+    const recordedSegment = currentSegments.find((s) => s.kind === "recorded" && s.points.length >= 2);
+    const segmentPoints = recordedSegment
+      ? recordedSegment.points
+      : currentSegments.flatMap((s) => s.points);
 
     const routeCoords: LngLat[] =
       segmentPoints.length >= 2
@@ -1074,13 +1077,13 @@ export default function CesiumRenderer({
     };
   }, [onCameraChange, onError, provider]);
 
-  function cancelActiveFlights(options?: { keepCruise?: boolean }) {
+  function cancelActiveFlights(options?: { keepCruise?: boolean; keepReplay?: boolean }) {
     activeFlightControllerRef.current = null;
     activeFlightOwnerRef.current = null;
     cockpitUnbindRef.current?.();
     cockpitUnbindRef.current = null;
     setActiveCockpitEntityId(null);
-    if (isPlayingReplayRef.current) {
+    if (!options?.keepReplay && isPlayingReplayRef.current) {
       setIsPlayingReplay(false);
     }
     if (!options?.keepCruise && isTrailCruisingRef.current) {
@@ -1262,7 +1265,9 @@ export default function CesiumRenderer({
   useEffect(() => {
     if (selectedStop) {
       setActiveWitnessStop(selectedStop);
-      setIsCameraSettled(true);
+      if (activeFlightControllerRef.current === null) {
+        setIsCameraSettled(true);
+      }
       setActiveBeatTitle(selectedStop.title);
     } else if (replayShots.length > 0) {
       const firstShot = replayShots[0];
@@ -1457,6 +1462,7 @@ export default function CesiumRenderer({
 
   function handleSeekShot(index: number, options?: { resetTrailToStart?: boolean }) {
     if (!replayShots || replayShots.length === 0) return;
+    cancelActiveFlights({ keepReplay: true });
     setIsTrailCruising(false);
     const bounded = Math.max(0, Math.min(replayShots.length - 1, index));
     setCurrentShotIndex(bounded);
@@ -1594,8 +1600,17 @@ export default function CesiumRenderer({
           };
         } else {
           // Distance to the next located beat sets how much corridor we keep in frame.
-          const stopIdx = stop ? locatedItems.findIndex((s) => s.id === stop!.id) : -1;
-          const nextLoc = stopIdx >= 0 ? locatedItems[stopIdx + 1]?.location : null;
+          const nextShot = replayShots[bounded + 1];
+          const nextShotStop = nextShot?.stop_id
+            ? storyItems.find((s) => s.id === nextShot.stop_id && s.location != null)
+            : null;
+          const locatedSightings = locatedItems.filter((s) => s.kind === "sighting");
+          const sightingFallbackPool = locatedSightings.length > 0 ? locatedSightings : locatedItems;
+          const stopIdx = stop ? sightingFallbackPool.findIndex((s) => s.id === stop!.id) : -1;
+          const nextLoc =
+            nextShotStop?.location ??
+            (stopIdx >= 0 ? sightingFallbackPool[stopIdx + 1]?.location : null) ??
+            null;
           let nextLegDistM = Math.abs(endDistM - startDistM);
           if (path && hasPath) {
             if (nextLoc) {
@@ -1661,6 +1676,7 @@ export default function CesiumRenderer({
   }
 
   function handleSelectStoryItem(item: JourneyStoryItem, _beatIdx: number) {
+    cancelActiveFlights();
     setIsTrailCruising(false);
     setActiveWitnessStop(item);
     setActiveBeatTitle(item.title);

@@ -96,6 +96,22 @@ describe("computeCorridorAutoFraming", () => {
     expect(single.centerLat).toBeCloseTo(-1.3, 6);
     expect(single.overviewHeightM).toBeGreaterThan(0);
   });
+
+  it("aligns closed-loop or out-and-back routes along outbound corridor instead of 16 deg North", () => {
+    const outboundAndReturnLoop: LngLat[] = [
+      [30.025, 0.3486],
+      [29.965, 0.3595],
+      [29.915, 0.375],
+      [29.8719, 0.3855],
+      [29.915, 0.375],
+      [29.965, 0.3595],
+      [30.025, 0.3486],
+    ];
+    const framing = computeCorridorAutoFraming(outboundAndReturnLoop);
+    const outboundAxis = bearingDeg(outboundAndReturnLoop[0], outboundAndReturnLoop[3]);
+    expect(angleDiffDeg(framing.headingDeg, outboundAxis)).toBeLessThan(25);
+    expect(angleDiffDeg(framing.headingDeg, 16)).toBeGreaterThan(45);
+  });
 });
 
 describe("computeAutoBeatPose", () => {

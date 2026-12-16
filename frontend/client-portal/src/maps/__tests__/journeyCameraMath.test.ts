@@ -6,7 +6,9 @@
 import { describe, expect, it } from "vitest";
 import {
   buildArcLengthPath,
+  computeAutoBeatPose,
   computeBeatFlightDurationSec,
+  computeCorridorAutoFraming,
   computeCruiseFlightEnvelope,
   computeCruiseSpeedMps,
   computeFirstPersonCockpitPose,
@@ -16,7 +18,9 @@ import {
   degToRad,
   easeAltitudeLift,
   easeLookAngles,
+  findNearestArcDistanceM,
   haversineMetersLngLat,
+  radToDeg,
   sampleArcLengthPath,
   sampleLookAheadBearingRad,
   shortestAngleDeltaRad,
@@ -217,6 +221,92 @@ describe("journeyCameraMath", () => {
       legDistanceM: 40_000,
     });
     expect(atEnd).toEqual(toPose);
+  });
+
+  it("maintains zero 360-degree spins across multi-beat transitions on alpine, river-gorge, and new guest loop routes", () => {
+    const rwenzoriAscent: LngLat[] = [
+      [30.025, 0.3486],
+      [29.988, 0.354],
+      [29.965, 0.3595],
+      [29.915, 0.375],
+      [29.892, 0.38],
+      [29.878, 0.384],
+      [29.8745, 0.385],
+      [29.8719, 0.3855],
+    ];
+    // Includes 0/360 boundary crossing & tight meanders
+    const hairpinRiverGorge: LngLat[] = [
+      [33.1636, 0.4841],
+      [33.14, 0.51],
+      [33.088, 0.545],
+      [33.095, 0.562],
+      [33.0645, 0.575],
+      [33.0505, 0.617],
+    ];
+    // New guest closed-loop safari across North/West/South/East legs (0/360 wrap test)
+    const guestLoopExpedition: LngLat[] = [
+      [34.82, -2.44],
+      [34.83, -2.25],
+      [34.78, -2.18],
+      [34.74, -2.31],
+      [34.82, -2.44],
+    ];
+
+    for (const [label, coords] of [
+      ["rwenzori", rwenzoriAscent],
+      ["riverGorge", hairpinRiverGorge],
+      ["guestLoop", guestLoopExpedition],
+    ] as const) {
+      const path = buildArcLengthPath(coords);
+      const framing = computeCorridorAutoFraming(coords);
+      let prevPose: CameraPoseRad = {
+        lng: framing.centerLng,
+        lat: framing.centerLat,
+        altM: 2200 + framing.overviewHeightM,
+        headingRad: degToRad(framing.headingDeg),
+        pitchRad: degToRad(framing.pitchDeg),
+        rollRad: 0,
+      };
+
+      for (let i = 0; i < coords.length; i += 1) {
+        const stop = coords[i];
+        const stopDistM = findNearestArcDistanceM(path, stop, i === coords.length - 1 ? path.totalLengthM * 0.5 : 0);
+        const nextStop = coords[Math.min(coords.length - 1, i + 1)];
+        const nextDistM = findNearestArcDistanceM(path, nextStop, stopDistM);
+        const nextLegDistM = Math.max(400, nextDistM - stopDistM);
+        const targetPose = computeAutoBeatPose({
+          path,
+          stopDistM,
+          stopLng: stop[0],
+          stopLat: stop[1],
+          groundM: 1800,
+          nextLegDistM,
+          fallbackHeadingDeg: radToDeg(prevPose.headingRad),
+        });
+
+        let totalAbsSweepDeg = 0;
+        let maxStepDeg = 0;
+        let prevHeadingRad = prevPose.headingRad;
+        const steps = 60;
+        for (let s = 1; s <= steps; s += 1) {
+          const pose = computeStoryCorridorCameraPose({
+            fromPose: prevPose,
+            toPose: targetPose,
+            craftGroundM: 1800,
+            rawT: s / steps,
+            legDistanceM: nextLegDistM,
+          });
+          const stepDeg = Math.abs(radToDeg(shortestAngleDeltaRad(prevHeadingRad, pose.headingRad)));
+          totalAbsSweepDeg += stepDeg;
+          if (stepDeg > maxStepDeg) maxStepDeg = stepDeg;
+          prevHeadingRad = pose.headingRad;
+        }
+
+        expect(totalAbsSweepDeg, `${label} leg ${i}`).toBeLessThan(180);
+        expect(maxStepDeg, `${label} leg ${i}`).toBeLessThan(5);
+        prevPose = targetPose;
+      }
+    }
   });
 });
 

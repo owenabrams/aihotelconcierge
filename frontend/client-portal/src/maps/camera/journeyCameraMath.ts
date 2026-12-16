@@ -653,8 +653,22 @@ export function computeCorridorAutoFraming(
     const first = coords[0];
     const last = coords[coords.length - 1];
     const cosLat = Math.max(0.2, Math.cos(centerLat * DEG_TO_RAD));
-    const dLng = (last[0] - first[0]) * cosLat;
-    const dLat = last[1] - first[1];
+    let dLng = (last[0] - first[0]) * cosLat;
+    let dLat = last[1] - first[1];
+    if (Math.hypot(dLng, dLat) <= 1e-4) {
+      // Closed-loop or out-and-back route: align overview camera toward the farthest vertex
+      let bestDistSq = 0;
+      for (let i = 1; i < coords.length; i += 1) {
+        const candDLng = (coords[i][0] - first[0]) * cosLat;
+        const candDLat = coords[i][1] - first[1];
+        const distSq = candDLng * candDLng + candDLat * candDLat;
+        if (distSq > bestDistSq) {
+          bestDistSq = distSq;
+          dLng = candDLng;
+          dLat = candDLat;
+        }
+      }
+    }
     if (Math.hypot(dLng, dLat) > 1e-6) {
       axisDeg = radToDeg(normalizeRadians(Math.atan2(dLng, dLat)));
     }
@@ -713,7 +727,7 @@ export function computeAutoBeatPose(params: {
 
   let baseHeadingRad = degToRad(fallbackHeadingDeg);
   if (path && path.totalLengthM > 0) {
-    const lookAheadM = clamp(nextLegDistM * 0.35, 350, 2500);
+    const lookAheadM = clamp(nextLegDistM * 0.35, 500, 2500);
     const bearing = sampleLookAheadBearingRad(path, stopDistM, lookAheadM);
     if (bearing !== null) {
       baseHeadingRad = bearing;
