@@ -85,6 +85,46 @@ function writeLocalStorage(key: string, value: string | null): void {
   }
 }
 
+/** Append `?t=<token>` to case-scoped API media URLs so `<img>` / `<a>` elements authenticate without Authorization headers. */
+function authorizeCaseMediaUrls(c: SafariCase, token: string | null | undefined): SafariCase {
+  const withToken = <T extends string | null | undefined>(url: T): T => {
+    if (!url || !token || !url.startsWith("/api/cases/") || /[?&]t=/.test(url)) {
+      return url;
+    }
+    return `${url}${url.includes("?") ? "&" : "?"}t=${encodeURIComponent(token)}` as T;
+  };
+  return {
+    ...c,
+    client: c.client
+      ? {
+          ...c.client,
+          avatar_url: withToken(c.client.avatar_url),
+        }
+      : c.client,
+    sightings: (c.sightings || []).map((s) => ({
+      ...s,
+      photo: s.photo
+        ? {
+            ...s.photo,
+            url: withToken(s.photo.url),
+          }
+        : s.photo,
+      media: s.media
+        ? s.media.map((m) => ({
+            ...m,
+            storage_url: withToken(m.storage_url),
+          }))
+        : s.media,
+    })),
+    travel_documents: c.travel_documents
+      ? c.travel_documents.map((d) => ({
+          ...d,
+          url: withToken(d.url),
+        }))
+      : c.travel_documents,
+  };
+}
+
 /** Sub-page shown while the case is pre-DEPOSIT_PAID; DEPOSIT_PAID/PRE_DEPARTURE get their own dedicated views below. */
 type MainView = "journey" | "proposal" | "payment";
 
@@ -252,17 +292,17 @@ export default function App(): ReactElement {
   const tokenRef = useRef<string | null>(null);
 
   const applyCase = useCallback((envelope: CaseEnvelope) => {
-    setSafariCase(envelope.case);
+    const existingToken = getStoredToken();
     // Case-scoped access token (app/live_safari.py::make_case_access_token):
-    // store it as the client's bearer credential so every subsequent call
-    // (chat, checklist, etc. — anything using authHeaders()) is authorized
-    // for this case with no login required. Only set it when nothing
-    // stronger is already stored, so a real magic-link/Identity Platform
-    // session (or an existing access token for this same case) is never
-    // clobbered.
-    if (envelope.case.access_token && !getStoredToken()) {
+    // refresh whenever switching between case-scoped sessions (preserving a
+    // magic-link / Identity Platform session that does not start with
+    // `case-access:`), and do so before updating `safariCase` so child mounts
+    // immediately authorize API fetches and tokenized <img> URLs cleanly.
+    if (envelope.case.access_token && (!existingToken || existingToken.startsWith("case-access:"))) {
       setStoredToken(envelope.case.access_token);
     }
+    const mediaToken = envelope.case.access_token || existingToken;
+    setSafariCase(authorizeCaseMediaUrls(envelope.case, mediaToken));
     // Every authoritative envelope (getCase, mutation, chat case_update) is a
     // fresh sync point — record it so the sync strip / offline banner can show
     // "last synced HH:MM" / "showing data saved at HH:MM".
