@@ -1395,7 +1395,9 @@ export function PolarstepsMap({
           ? `<span class="ps-kind-pill" style="background:${kindMeta.color}">${esc(kindMeta.shortLabel)}</span>`
           : "";
       if (s.photo?.has_photo && s.photo?.url) {
-        el.style.backgroundImage = `url("${s.photo.url}")`;
+        const pfx = (window as unknown as { __prefixAppPath?: (u: string) => string }).__prefixAppPath;
+        const resolvedUrl = typeof pfx === "function" ? pfx(s.photo.url) : s.photo.url;
+        el.style.backgroundImage = `url("${resolvedUrl}")`;
         el.classList.add("has-thumb");
         el.innerHTML = `${kindBadgeHtml}<span class="ps-daytag">Day ${day}</span>`;
       } else {

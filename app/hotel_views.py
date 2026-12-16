@@ -2061,8 +2061,8 @@ def render_hotel_ops_page(
             <input type="text" id="ssotSearchInput" oninput="debounceSsotSearch()" placeholder="Search guest name, reference (BK-...), phone, email..." class="w-full bg-[#FAFAFA] border border-[#DDDDDD] rounded-xl pl-9 pr-3 py-2 text-xs font-medium text-[#222222]">
           </div>
           <select id="ssotStatusFilter" onchange="loadRoomAssignments()" class="bg-[#FAFAFA] border border-[#DDDDDD] rounded-xl px-3 py-2 text-xs font-semibold text-[#222222]">
-            <option value="all">All Statuses</option>
-            <option value="created" selected>Created / Confirmed</option>
+            <option value="all" selected>All Statuses</option>
+            <option value="created">Created / Confirmed</option>
             <option value="checked_in">Checked In</option>
             <option value="cancelled">Cancelled (Released)</option>
           </select>
@@ -13668,6 +13668,29 @@ def render_hotel_guest_page(property_id: str = "prop_khotels_entebbe") -> str:
       </div>
     </div>
 
+    <!-- Linked Safari Journey & Split-Stay Bridge Card -->
+    <div id="guestLinkedSafariCard" class="hidden dls-card p-5 border border-emerald-200 bg-gradient-to-br from-emerald-50/90 to-white space-y-3">
+      <div class="flex flex-wrap items-start justify-between gap-2.5">
+        <div class="flex items-start space-x-3 min-w-0 flex-1">
+          <div class="w-10 h-10 shrink-0 rounded-xl bg-emerald-600 text-white flex items-center justify-center text-base shadow-xs">
+            <i class="fa-solid fa-compass"></i>
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="text-xs font-extrabold text-[#222222]">Linked Safari Expedition</span>
+              <span id="guestLinkedSafariStepBadge" class="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[9px] font-extrabold uppercase whitespace-nowrap">PRE_DEPARTURE</span>
+            </div>
+            <p id="guestLinkedSafariPkg" class="text-xs font-semibold text-emerald-900 mt-0.5">Loading safari circuit...</p>
+            <p id="guestLinkedSafariLegs" class="text-[11px] text-[#555555] mt-1 leading-relaxed"></p>
+          </div>
+        </div>
+      </div>
+      <a id="guestOpenSafariHubBtn" href="/client/" class="w-full py-3 px-4 bg-[#FF385C] hover:bg-[#E00B41] text-white font-bold text-xs sm:text-sm rounded-xl shadow-sm flex items-center justify-center space-x-2 transition">
+        <i class="fa-solid fa-route"></i>
+        <span>Open My Safari Hub &amp; 3D Trail Map &rarr;</span>
+      </a>
+    </div>
+
     <!-- Active Host / Concierge Card -->
     <div class="dls-card p-4 flex items-center space-x-3.5">
       <div class="w-11 h-11 shrink-0 rounded-full bg-rose-50 border border-rose-100 flex items-center justify-center text-[#FF385C] font-bold text-base">
@@ -16359,6 +16382,34 @@ def render_hotel_guest_page(property_id: str = "prop_khotels_entebbe") -> str:
         }}
         document.getElementById('guestHeroName').textContent = `Welcome, ${{booking.guest_name}}`;
         document.getElementById('guestHeroDates').textContent = `${{booking.room_type_name}} • ${{booking.check_in_date}} to ${{booking.check_out_date}} (Ref: ${{booking.ota_confirmation_no}})`;
+
+        const safCard = document.getElementById('guestLinkedSafariCard');
+        const safBtn = document.getElementById('guestOpenSafariHubBtn');
+        const safPkgEl = document.getElementById('guestLinkedSafariPkg');
+        const safLegsEl = document.getElementById('guestLinkedSafariLegs');
+        const safBadge = document.getElementById('guestLinkedSafariStepBadge');
+        if (safCard && booking.safari_portal_url) {{
+          safCard.classList.remove('hidden');
+          if (safBtn) {{
+            safBtn.href = window.__prefixAppPath ? window.__prefixAppPath(booking.safari_portal_url) : booking.safari_portal_url;
+          }}
+          if (safPkgEl) {{
+            safPkgEl.textContent = booking.safari_package_name || 'Connected Safari Expedition & 3D Field Journal';
+          }}
+          if (safBadge && booking.safari_journey_step) {{
+            safBadge.textContent = booking.safari_journey_step;
+          }}
+          if (safLegsEl) {{
+            const legs = Array.isArray(booking.split_stay_legs) ? booking.split_stay_legs : [];
+            if (legs.length > 1) {{
+              safLegsEl.textContent = legs
+                .map((lg, idx) => `${{idx === 0 ? 'Arrival Leg' : 'Return Leg'}} (${{lg.stay_ref}}): ${{lg.check_in_date}} to ${{lg.check_out_date}}`)
+                .join(' • ');
+            }} else {{
+              safLegsEl.textContent = `Basecamp Staging (${{booking.ota_confirmation_no}}): ${{booking.check_in_date}} to ${{booking.check_out_date}}`;
+            }}
+          }}
+        }}
 
         const orderBillEl = document.getElementById('orderBillingText');
         if (orderBillEl) {{
@@ -19412,11 +19463,15 @@ def render_hotel_checkout_page(
           <div id="checkoutResumeLinkMsg" class="hidden text-[10px] font-semibold text-emerald-800"></div>
         </div>
 
-        <!-- Forward Handoff Button to Guest PWA -->
-        <div class="pt-2 max-w-md mx-auto">
+        <!-- Forward Handoff Button to Guest PWA & Linked Safari Hub -->
+        <div class="pt-2 max-w-md mx-auto space-y-2.5">
           <a id="continueToPreArrivalBtn" href="/hotel/guest?ref={display_ref}&status=confirmed" class="w-full py-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm sm:text-base rounded-xl shadow-lg flex items-center justify-center space-x-2 transition cursor-pointer">
             <i class="fa-solid fa-plane-arrival mr-1"></i>
             <span>Continue to Digital Pre-Arrival Pass &amp; Flight Pickup &rarr;</span>
+          </a>
+          <a id="continueToSafariHubBtn" href="/client/" class="hidden w-full py-3.5 bg-[#FF385C] hover:bg-[#E00B41] text-white font-bold text-sm sm:text-base rounded-xl shadow-lg flex items-center justify-center space-x-2 transition cursor-pointer">
+            <i class="fa-solid fa-compass mr-1"></i>
+            <span>Open My Safari Journey &amp; 3D Map &rarr;</span>
           </a>
           <p class="text-[10px] text-slate-500 mt-2">Takes 60 seconds • Upload flight number or passport photo for contactless express check-in.</p>
         </div>
@@ -19497,6 +19552,10 @@ def render_hotel_checkout_page(
           <a id="modalPreArrivalBtn" href="/hotel/guest?ref={display_ref}&status=confirmed" class="w-full py-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm sm:text-base rounded-xl shadow-lg flex items-center justify-center space-x-2 transition cursor-pointer">
             <i class="fa-solid fa-plane-arrival mr-1"></i>
             <span>Continue to Digital Pre-Arrival Pass &amp; Flight Pickup &rarr;</span>
+          </a>
+          <a id="modalSafariHubBtn" href="/client/" class="hidden w-full py-3.5 mt-2 bg-[#FF385C] hover:bg-[#E00B41] text-white font-bold text-sm sm:text-base rounded-xl shadow-lg flex items-center justify-center space-x-2 transition cursor-pointer">
+            <i class="fa-solid fa-compass mr-1"></i>
+            <span>Open My Safari Journey &amp; 3D Map &rarr;</span>
           </a>
         </div>
       </div>
@@ -19613,6 +19672,8 @@ def render_hotel_checkout_page(
     let safariSubtotalUsd = parseFloat(getParam('safari_subtotal', '{sel_safari_subtotal}')) || {sel_safari_subtotal};
     let safariDepositUsd = parseFloat(getParam('safari_deposit', '{sel_safari_deposit}')) || {sel_safari_deposit};
     let linkedSafariCaseId = '';
+    let linkedSafariPortalUrl = '';
+    let returnStayRef = '';
 
     const rawDeposit = urlParams.get('deposit') || urlParams.get('amount') || storedCtx.deposit;
     const rawSubtotal = urlParams.get('subtotal') || storedCtx.subtotal;
@@ -19879,6 +19940,14 @@ def render_hotel_checkout_page(
       if (preArrivalBtn) preArrivalBtn.href = passUrl;
       const modalPreArrivalBtn = document.getElementById('modalPreArrivalBtn');
       if (modalPreArrivalBtn) modalPreArrivalBtn.href = passUrl;
+      ['continueToSafariHubBtn', 'modalSafariHubBtn'].forEach(btnId => {{
+        const sBtn = document.getElementById(btnId);
+        if (!sBtn) return;
+        if (linkedSafariPortalUrl) {{
+          sBtn.href = window.__prefixAppPath ? window.__prefixAppPath(linkedSafariPortalUrl) : linkedSafariPortalUrl;
+          sBtn.classList.remove('hidden');
+        }}
+      }});
     }}
 
     // Initialize labels & hydrate from live property room catalog AND existing SSOT reservation if present
@@ -20324,9 +20393,14 @@ def render_hotel_checkout_page(
               property_id: PROP_ID,
               stay_ref: targetRef,
               guest_name: guestName,
+              guest_email: guestEmail || undefined,
+              guest_phone: guestPhone || undefined,
+              room_code: selectedRoomCode || 'HEL-SAF',
+              room_name: selectedRoomName || 'Junior Lake Suite',
               adults: selectedAdults,
-              check_in: selectedCheckIn,
+              check_in_date: selectedCheckIn || undefined,
               staging_mode: stagingMode || '1_pre',
+              staging_nights: stagingNights,
               safari_package_id: safariPackageId || 'ug-bwindi-gorilla-classic-5d',
               dining_addon_usd: diningAddonUsd,
               fasttrack_addon_usd: fasttrackAddonUsd,
@@ -20338,6 +20412,13 @@ def render_hotel_checkout_page(
             const compData = await compRes.json();
             if (compData.safari_case_id) {{
               linkedSafariCaseId = compData.safari_case_id;
+            }}
+            const resolvedSafUrl = compData.safari_portal_url || (compData.schedule_2_safari_outfitter_invoice && compData.schedule_2_safari_outfitter_invoice.client_portal_url) || '';
+            if (resolvedSafUrl) {{
+              linkedSafariPortalUrl = resolvedSafUrl;
+            }}
+            if (compData.return_stay_ref) {{
+              returnStayRef = compData.return_stay_ref;
             }}
           }}
         }}

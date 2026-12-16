@@ -44,16 +44,23 @@ import {
 } from "./offline/offlineGuideCache";
 
 const TOKEN_STORAGE_KEY = "safari_client_token";
+let memoryToken: string | null = null;
 
 export function getStoredToken(): string | null {
   try {
-    return localStorage.getItem(TOKEN_STORAGE_KEY);
+    const stored = localStorage.getItem(TOKEN_STORAGE_KEY);
+    if (stored) {
+      memoryToken = stored;
+      return stored;
+    }
   } catch {
-    return null;
+    // localStorage unavailable (private mode / in-app WebView etc.) — fallback to in-memory token.
   }
+  return memoryToken;
 }
 
 export function setStoredToken(token: string | null): void {
+  memoryToken = token;
   try {
     if (token) {
       localStorage.setItem(TOKEN_STORAGE_KEY, token);
@@ -61,7 +68,7 @@ export function setStoredToken(token: string | null): void {
       localStorage.removeItem(TOKEN_STORAGE_KEY);
     }
   } catch {
-    // localStorage unavailable (private mode etc.) — best effort only.
+    // localStorage unavailable (private mode etc.) — memoryToken still retains session auth.
   }
 }
 

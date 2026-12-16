@@ -11948,6 +11948,7 @@ class CompositeSafariStagingBookingBody(BaseModel):
     staging_nights: int = 1
     adults: int = 2
     check_in_date: str | None = None
+    check_in: str | None = None
     safari_package_id: str | None = "ug-bwindi-gorilla-classic-5d"  # Or "staging_only"
     dining_addon_usd: float = 0.0
     fasttrack_addon_usd: float = 0.0
@@ -12081,21 +12082,26 @@ async def create_composite_safari_staging_booking_endpoint(
       advances a linked SafariCase legally through SafariResumeHandler to PRE_DEPARTURE, and issues
       rate-suppressed B2B vouchers (Folio A Master vs. Folio B Personal) for every lodge on the journey."""
     from datetime import date as _dt_date, timedelta
+    from app.catalogue_db import get_package_from_db
     from app.db import CaseRepository
     from app.hotel_models import FolioChargeRecordORM, OtaBookingLogORM, PropertyORM, RoomTypeORM
+    from app.live_safari import make_case_access_token
     from app.proposal_pricing import calculate_pricing
     from app.resume_handler import SafariResumeHandler
+    from app.services.hotel_domain_service import BookingMetadataCodec
     from app.state_schema import (
         BookingLodgeSnapshot,
         BookingSnapshot,
         CaseEvent,
         ClientProfile,
+        ItineraryDaySnapshot,
         PaymentRecord,
         ProposalRecord,
         SafariCase,
         SafariJourneyStep,
         TripPreferences,
     )
+    from app.tools.catalogue_tools import calculate_package_price
 
     async with session_scope() as session:
         prop = await session.get(PropertyORM, body.property_id)
@@ -12111,20 +12117,41 @@ async def create_composite_safari_staging_booking_endpoint(
 
         staging_nights = 2 if body.staging_mode == "1_pre_1_post" else max(1, int(body.staging_nights or 1))
         adults = max(1, int(body.adults or 2))
-        check_in_str = body.check_in_date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        check_in_str = body.check_in_date or body.check_in or datetime.now(timezone.utc).strftime("%Y-%m-%d")
         try:
             ci_date = _dt_date.fromisoformat(check_in_str[:10])
         except Exception:
             ci_date = datetime.now(timezone.utc).date()
             check_in_str = ci_date.isoformat()
 
-        # Entebbe Hotel room rate for staging nights only
-        jr_room = await session.get(RoomTypeORM, "room_khotels_jr_lake")
+        # Property-scoped room & rate lookup (works for KHotels, Josire Residence, etc.)
+        prop_rooms = (
+            (
+                await session.execute(
+                    select(RoomTypeORM)
+                    .where(RoomTypeORM.property_id == prop_id, RoomTypeORM.is_active == True)
+                    .order_by(RoomTypeORM.sort_order.asc())
+                )
+            )
+            .scalars()
+            .all()
+        )
+        req_code = (body.room_code or "").strip().lower()
+        req_name = (body.room_name or "").strip().lower()
+        selected_room = next(
+            (r for r in prop_rooms if (r.code or "").strip().lower() == req_code and req_code),
+            None,
+        ) or next(
+            (r for r in prop_rooms if (r.name or "").strip().lower() == req_name and req_name),
+            None,
+        ) or (prop_rooms[0] if prop_rooms else None)
         nightly_suite_usd = (
-            (jr_room.price_single_usd if adults == 1 else jr_room.price_double_usd)
-            if jr_room
+            float(selected_room.price_single_usd if adults == 1 else selected_room.price_double_usd)
+            if selected_room
             else (200.0 if adults == 1 else 205.0)
         )
+        resolved_room_name = selected_room.name if selected_room and (not body.room_code or body.room_code == "HEL-SAF") else body.room_name
+        default_room_no = "101" if prop_id == "prop_josire_residence" else "401"
         staging_room_total_usd = round(nightly_suite_usd * staging_nights, 2)
         bush_breakfast_usd = 35.0
         apron_transfer_usd = 40.0
@@ -12155,10 +12182,12 @@ async def create_composite_safari_staging_booking_endpoint(
 
         safari_case_id: str | None = None
         safari_step: str | None = None
+        safari_portal_url: str | None = None
         safari_invoice_schedule: dict[str, Any] | None = None
         upcountry_nights = 0
 
         if selected_circuit:
+            full_pkg = await get_package_from_db(selected_circuit["id"], session) or selected_circuit
             upcountry_nights = int(selected_circuit.get("upcountry_lodge_nights") or 4)
             per_person_usd = float(selected_circuit.get("price_usd") or 5600.0)
             safari_base_total_usd = round(per_person_usd * adults, 2)
@@ -12177,36 +12206,101 @@ async def create_composite_safari_staging_booking_endpoint(
 
             # Create & advance linked SafariCase through SafariResumeHandler (never skipping a state)
             repo = CaseRepository(session)
+            raw_lodges = list(full_pkg.get("lodges") or selected_circuit.get("lodges") or [])
             lodge_snapshots = [
                 BookingLodgeSnapshot(
                     id=str(l.get("id") or f"lodge_{idx}"),
                     name=str(l.get("name") or "Safari Lodge"),
                     park=str(l.get("park") or ""),
-                    country=str(selected_circuit.get("country") or "Uganda"),
+                    country=str(selected_circuit.get("country") or full_pkg.get("country") or "Uganda"),
                     nights=int(l.get("nights") or 1),
-                    hero_image_url=l.get("hero_image_url"),
+                    lat=float(l["lat"]) if l.get("lat") is not None else None,
+                    lng=float(l["lng"]) if l.get("lng") is not None else None,
+                    hero_image_url=resolve_public_asset_url(l.get("hero_image_url")),
                 )
-                for idx, l in enumerate(selected_circuit.get("lodges") or [])
+                for idx, l in enumerate(raw_lodges)
             ]
+            lodge_by_id = {ldg.id: ldg for ldg in lodge_snapshots if ldg.id}
+            lodge_by_name = {(ldg.name or "").lower(): ldg for ldg in lodge_snapshots if ldg.name}
+
+            duration_days = int(full_pkg.get("duration_days") or selected_circuit.get("duration_days") or 5)
+            safari_start_date = ci_date + timedelta(days=1)
+            raw_itinerary = list(full_pkg.get("itinerary") or [])
+            itinerary_days: list[ItineraryDaySnapshot] = []
+            for idx, day_row in enumerate(raw_itinerary):
+                day_num = int(day_row.get("day_number") or (idx + 1))
+                day_lodge = (
+                    lodge_by_id.get(str(day_row.get("lodge_id") or ""))
+                    or lodge_by_name.get(str(day_row.get("lodge_name") or "").lower())
+                )
+                if day_lodge is None and day_row.get("lodge_name"):
+                    day_lodge = BookingLodgeSnapshot(
+                        id=str(day_row.get("lodge_id") or f"day_{day_num}_lodge"),
+                        name=str(day_row.get("lodge_name")),
+                        park=str(day_row.get("location") or ""),
+                        country=str(selected_circuit.get("country") or "Uganda"),
+                        nights=1,
+                        lat=float(day_row["lodge_lat"]) if day_row.get("lodge_lat") is not None else None,
+                        lng=float(day_row["lodge_lng"]) if day_row.get("lodge_lng") is not None else None,
+                    )
+                itinerary_days.append(
+                    ItineraryDaySnapshot(
+                        day_number=day_num,
+                        date=safari_start_date + timedelta(days=max(day_num - 1, 0)),
+                        headline=day_row.get("headline") or f"Day {day_num}: {selected_circuit['name']}",
+                        location=day_row.get("location") or (day_lodge.park if day_lodge else None),
+                        description=day_row.get("description") or "Guided safari game drives & lodge hospitality.",
+                        meals=list(day_row.get("meals") or ["Breakfast", "Lunch", "Dinner"]),
+                        lodge=day_lodge,
+                    )
+                )
+            if not itinerary_days:
+                for idx in range(max(duration_days, 1)):
+                    day_num = idx + 1
+                    day_lodge = lodge_snapshots[min(idx, len(lodge_snapshots) - 1)] if lodge_snapshots else None
+                    itinerary_days.append(
+                        ItineraryDaySnapshot(
+                            day_number=day_num,
+                            date=safari_start_date + timedelta(days=idx),
+                            headline=(
+                                f"Day {day_num}: {day_lodge.park or selected_circuit['name']}"
+                                if day_lodge
+                                else f"Day {day_num}: {selected_circuit['name']}"
+                            ),
+                            location=day_lodge.park if day_lodge else selected_circuit.get("country"),
+                            description="Guided safari circuit & lodge stay.",
+                            meals=["Breakfast", "Lunch", "Dinner"],
+                            lodge=day_lodge,
+                        )
+                    )
+
+            circuit_hero = resolve_public_asset_url(
+                full_pkg.get("hero_image_url") or selected_circuit.get("hero_image_url")
+            )
             booking_snap = BookingSnapshot(
                 proposal_version=1,
                 package_id=selected_circuit["id"],
                 package_name=selected_circuit["name"],
                 price_usd=safari_base_total_usd,
-                duration_days=int(selected_circuit.get("duration_days") or 5),
+                duration_days=duration_days,
+                itinerary=itinerary_days,
                 lodges=lodge_snapshots,
-                hero_image_url=selected_circuit.get("hero_image_url"),
+                hero_image_url=circuit_hero,
                 pre_departure_checklist_extras=list(
-                    selected_circuit.get("pre_departure_checklist_extras") or []
+                    selected_circuit.get("pre_departure_checklist_extras")
+                    or full_pkg.get("pre_departure_checklist_extras")
+                    or []
                 ),
             )
+            prop_token = uuid.uuid4().hex[:16]
+            prop_art_id = f"proposal-v1-{uuid.uuid4().hex[:10]}"
             prop_rec = ProposalRecord(
                 version=1,
                 package_id=selected_circuit["id"],
                 price_usd=safari_base_total_usd,
-                html_artifact_id=f"art_{uuid.uuid4().hex[:10]}",
-                token=uuid.uuid4().hex[:16],
-                hero_image_url=selected_circuit.get("hero_image_url"),
+                html_artifact_id=prop_art_id,
+                token=prop_token,
+                hero_image_url=circuit_hero,
                 booking_snapshot=booking_snap,
             )
             pay_rec = PaymentRecord(
@@ -12230,16 +12324,42 @@ async def create_composite_safari_staging_booking_endpoint(
                 preferences=TripPreferences(
                     party_size=adults,
                     budget_usd=int(safari_base_total_usd),
-                    duration_days=int(selected_circuit.get("duration_days") or 5),
-                    travel_date=ci_date + timedelta(days=1),
+                    duration_days=duration_days,
+                    travel_date=safari_start_date,
                     interests=list(selected_circuit.get("parks") or []),
                 ),
                 proposals=[prop_rec],
                 booking=booking_snap,
                 payment=pay_rec,
+                payments=[pay_rec],
             )
             saved_case = await repo.create(new_case)
             safari_case_id = saved_case.id
+            case_access_token = make_case_access_token(safari_case_id)
+            safari_portal_url = f"/client/?case_id={safari_case_id}&t={quote(case_access_token, safe='')}"
+
+            # Best-effort render proposal HTML artifact so proposal links work cleanly
+            try:
+                month_abbr = safari_start_date.strftime("%b").lower()
+                pkg_pricing = calculate_package_price(full_pkg, party_size=adults, month=month_abbr)
+                prop_html = render_proposal_html(
+                    saved_case,
+                    full_pkg,
+                    pkg_pricing,
+                    1,
+                    safari_portal_url,
+                    company_name="Big Ten Safaris",
+                )
+                await get_artifact_storage().put(
+                    safari_case_id,
+                    prop_art_id,
+                    prop_html.encode("utf-8"),
+                    content_type="text/html",
+                    title=f"Proposal v1 — {selected_circuit['name']}",
+                    kind="proposal",
+                )
+            except Exception as prop_err:
+                logger.debug("Composite proposal HTML render skipped for %s: %s", safari_case_id, prop_err)
 
             handler = SafariResumeHandler(repo, runner_factory=None)
             await handler.transition(
@@ -12286,7 +12406,7 @@ async def create_composite_safari_staging_booking_endpoint(
                 actor="ops:hotel_staging_bridge",
                 suppress_wake_up=True,
             )
-            safari_step = str(final_case.current_step)
+            safari_step = str(final_case.current_step.value if hasattr(final_case.current_step, "value") else final_case.current_step)
 
             safari_invoice_schedule = {
                 "invoice_id": f"INV-SAF-{safari_case_id[:8].upper()}",
@@ -12294,7 +12414,7 @@ async def create_composite_safari_staging_booking_endpoint(
                 "merchant_of_record": "Big Ten Safaris (Outfitter Escrow Account)",
                 "package_id": selected_circuit["id"],
                 "package_name": selected_circuit["name"],
-                "duration_days": selected_circuit["duration_days"],
+                "duration_days": duration_days,
                 "upcountry_lodge_nights": upcountry_nights,
                 "parks": selected_circuit["parks"],
                 "lodges": selected_circuit["lodges"],
@@ -12307,11 +12427,33 @@ async def create_composite_safari_staging_booking_endpoint(
                 "balance_due_usd": safari_balance_usd,
                 "includes": selected_circuit["includes"],
                 "pre_departure_checklist_count": len(final_case.checklist or []),
-                "client_portal_url": f"/client/{safari_case_id}",
+                "client_portal_url": safari_portal_url,
             }
 
-        # Persist Hotel Stay record strictly for the Entebbe Staging Night(s)
-        co_date = ci_date + timedelta(days=staging_nights)
+        # Persist Hotel Stay record strictly for Arrival (+ separated Post-Safari Return) Staging Nights
+        is_split_stay = body.staging_mode == "1_pre_1_post" and selected_circuit is not None
+        arrival_co_date = ci_date + timedelta(days=1 if is_split_stay else staging_nights)
+        return_stay_ref: str | None = f"{stay_ref}-RET" if is_split_stay else None
+        return_ci_date = ci_date + timedelta(days=1 + upcountry_nights)
+        return_co_date = return_ci_date + timedelta(days=1)
+        split_stay_legs: list[dict[str, str]] = [
+            {
+                "leg": "pre_safari_arrival",
+                "stay_ref": stay_ref,
+                "check_in_date": ci_date.isoformat(),
+                "check_out_date": arrival_co_date.isoformat(),
+            }
+        ]
+        if is_split_stay and return_stay_ref:
+            split_stay_legs.append(
+                {
+                    "leg": "post_safari_return",
+                    "stay_ref": return_stay_ref,
+                    "check_in_date": return_ci_date.isoformat(),
+                    "check_out_date": return_co_date.isoformat(),
+                }
+            )
+
         voucher_prefix = f"SAF-VOUCHER-{(safari_case_id or stay_ref)[:8].upper()}"
         billing_instructions = {
             "booking_origin": "hotel_platform_composite" if selected_circuit else "hotel_platform_staging_only",
@@ -12321,6 +12463,7 @@ async def create_composite_safari_staging_booking_endpoint(
             "upcountry_lodge_nights": upcountry_nights,
             "safari_package_id": selected_circuit["id"] if selected_circuit else None,
             "safari_package_name": selected_circuit["name"] if selected_circuit else None,
+            "split_stay_legs": split_stay_legs,
             "covered_by_booker": [
                 "accommodation",
                 "bush_breakfast_0500",
@@ -12350,13 +12493,17 @@ async def create_composite_safari_staging_booking_endpoint(
                 guest_email=body.guest_email,
                 guest_phone=body.guest_phone,
                 check_in_date=ci_date.isoformat(),
-                check_out_date=co_date.isoformat(),
-                room_type_name=f"{body.room_name} (VIP Safari Staging)",
+                check_out_date=arrival_co_date.isoformat(),
+                room_type_name=f"{resolved_room_name} (VIP Safari Staging)",
                 num_adults=adults,
                 num_children=0,
                 payout_total_usd=hotel_subtotal_usd,
-                raw_email_subject=f"VIP Safari Staging ({staging_nights} Nt Entebbe Basecamp)",
-                raw_email_snippet=f"Staging Mode: {body.staging_mode} | Linked Safari Case: {safari_case_id or 'None'}",
+                processing_status="confirmed",
+                raw_email_subject=f"VIP Safari Staging ({staging_nights} Nt Basecamp)",
+                raw_email_snippet=(
+                    f"Staging Mode: {body.staging_mode} | Linked Safari Case: {safari_case_id or 'None'} "
+                    f"[Room: {default_room_no}]"
+                ),
                 complimentary_airport_pickup=True,
                 billing_instructions_json=json.dumps(billing_instructions),
                 rate_suppressed=False,
@@ -12365,9 +12512,59 @@ async def create_composite_safari_staging_booking_endpoint(
             session.add(stay_row)
         else:
             stay_row.case_id = safari_case_id
+            stay_row.check_in_date = ci_date.isoformat()
+            stay_row.check_out_date = arrival_co_date.isoformat()
             stay_row.payout_total_usd = hotel_subtotal_usd
             stay_row.billing_instructions_json = json.dumps(billing_instructions)
             stay_row.tour_operator_voucher = voucher_prefix if selected_circuit else None
+
+        if is_split_stay and return_stay_ref:
+            ret_billing = {
+                **billing_instructions,
+                "leg": "post_safari_return",
+                "primary_stay_ref": stay_ref,
+            }
+            existing_ret = (
+                await session.execute(
+                    select(OtaBookingLogORM).where(OtaBookingLogORM.ota_confirmation_no == return_stay_ref).limit(1)
+                )
+            ).scalars().first()
+            if not existing_ret:
+                session.add(
+                    OtaBookingLogORM(
+                        id=f"ota_saf_{uuid.uuid4().hex[:10]}",
+                        property_id=prop_id,
+                        case_id=safari_case_id,
+                        source_channel="direct_safari_staging",
+                        ota_confirmation_no=return_stay_ref,
+                        guest_name=body.guest_name,
+                        guest_email=body.guest_email,
+                        guest_phone=body.guest_phone,
+                        check_in_date=return_ci_date.isoformat(),
+                        check_out_date=return_co_date.isoformat(),
+                        room_type_name=f"{resolved_room_name} (Post-Safari Return Staging)",
+                        num_adults=adults,
+                        num_children=0,
+                        payout_total_usd=0.0,
+                        processing_status="confirmed",
+                        raw_email_subject=f"VIP Safari Return Night (Post-Safari Staging — linked to {stay_ref})",
+                        raw_email_snippet=(
+                            f"Post-Safari Return Leg | Primary Stay: {stay_ref} | "
+                            f"Linked Safari Case: {safari_case_id or 'None'} [Room: {default_room_no}]"
+                        ),
+                        complimentary_airport_pickup=True,
+                        billing_instructions_json=json.dumps(ret_billing),
+                        rate_suppressed=False,
+                        tour_operator_voucher=voucher_prefix,
+                    )
+                )
+            else:
+                existing_ret.case_id = safari_case_id
+                existing_ret.check_in_date = return_ci_date.isoformat()
+                existing_ret.check_out_date = return_co_date.isoformat()
+                existing_ret.billing_instructions_json = json.dumps(ret_billing)
+
+        folio_room_no = BookingMetadataCodec.get_assigned_room(stay_row.raw_email_snippet) or default_room_no
 
         # Post Hotel Staging Folio A (Prepaid Package Schedule) + Open Folio B ($0.00 Personal Incidentals)
         session.add(
@@ -12376,11 +12573,11 @@ async def create_composite_safari_staging_booking_endpoint(
                 property_id=prop_id,
                 stay_ref=stay_ref,
                 guest_name=body.guest_name,
-                room_number="401",
+                room_number=folio_room_no,
                 folio_type="master",
                 department="accommodation",
                 description=(
-                    f"VIP Safari Staging ({staging_nights} Nt {body.room_name} + 05:00 Breakfast + Apron Transfer + Gear Vault)"
+                    f"VIP Safari Staging ({staging_nights} Nt {resolved_room_name} + 05:00 Breakfast + Apron Transfer + Gear Vault)"
                 ),
                 amount_usd=hotel_subtotal_usd,
                 amount_ugx=round(hotel_subtotal_usd * 3750.0, 0),
@@ -12389,7 +12586,7 @@ async def create_composite_safari_staging_booking_endpoint(
                 rate_suppressed=False,
                 itemized_breakdown_json=json.dumps(
                     [
-                        {"item": f"{body.room_name} ({staging_nights} Staging Night)", "amount_usd": staging_room_total_usd},
+                        {"item": f"{resolved_room_name} ({staging_nights} Staging Night{'s' if staging_nights > 1 else ''})", "amount_usd": staging_room_total_usd},
                         {"item": "05:00 AM Early Bush Breakfast Box", "amount_usd": bush_breakfast_usd},
                         {"item": "EBB / Kajjansi Charter Apron Transfer", "amount_usd": apron_transfer_usd},
                         {"item": "Safari Gear Vault Luggage Storage", "amount_usd": 0.0},
@@ -12403,7 +12600,7 @@ async def create_composite_safari_staging_booking_endpoint(
                 property_id=prop_id,
                 stay_ref=stay_ref,
                 guest_name=body.guest_name,
-                room_number="401",
+                room_number=folio_room_no,
                 folio_type="personal",
                 department="f_and_b",
                 description="Guest Personal Incidentals Folio (Bar, Laundry, Extra Spa)",
@@ -12419,7 +12616,7 @@ async def create_composite_safari_staging_booking_endpoint(
             voucher_prefix=voucher_prefix,
             guest_name=body.guest_name,
             staging_hotel_name=prop_name,
-            staging_room_name=body.room_name,
+            staging_room_name=resolved_room_name,
             staging_nights=staging_nights,
             staging_mode=body.staging_mode,
             safari_circuit=selected_circuit,
@@ -12441,8 +12638,10 @@ async def create_composite_safari_staging_booking_endpoint(
             "booking_origin": "hotel_platform",
             "scenario": "scenario_a_hotel_composite" if selected_circuit else "scenario_c_hotel_staging_only",
             "stay_ref": stay_ref,
+            "return_stay_ref": return_stay_ref,
             "safari_case_id": safari_case_id,
             "safari_journey_step": safari_step,
+            "safari_portal_url": safari_portal_url,
             "combined_totals": {
                 "combined_subtotal_usd": combined_subtotal,
                 "combined_deposit_due_now_usd": combined_deposit,
@@ -12451,16 +12650,18 @@ async def create_composite_safari_staging_booking_endpoint(
             "schedule_1_hotel_staging_invoice": {
                 "invoice_id": f"INV-HTL-{stay_ref}",
                 "stay_ref": stay_ref,
+                "return_stay_ref": return_stay_ref,
                 "property_id": prop_id,
                 "property_name": prop_name,
                 "merchant_of_record": f"{prop_name} (Front Office & Night Audit Ledger)",
                 "staging_mode": body.staging_mode,
                 "staging_nights": staging_nights,
                 "check_in_date": ci_date.isoformat(),
-                "check_out_date": co_date.isoformat(),
-                "room_name": body.room_name,
+                "check_out_date": arrival_co_date.isoformat(),
+                "legs": split_stay_legs,
+                "room_name": resolved_room_name,
                 "line_items": [
-                    {"label": f"{body.room_name} ({staging_nights} Entebbe Staging Night{'s' if staging_nights > 1 else ''})", "amount_usd": staging_room_total_usd},
+                    {"label": f"{resolved_room_name} ({staging_nights} Staging Night{'s' if staging_nights > 1 else ''})", "amount_usd": staging_room_total_usd},
                     {"label": "05:00 AM Early Bush Breakfast Box", "amount_usd": bush_breakfast_usd},
                     {"label": "EBB / Kajjansi Charter Apron Transfer", "amount_usd": apron_transfer_usd},
                     {"label": "Safari Gear Vault Luggage Storage (While Upcountry)", "amount_usd": 0.0},
@@ -12879,10 +13080,42 @@ async def get_stay_details_endpoint(
         rc_requests = await list_room_change_requests_for_property(
             session, stay.property_id, stay_ref=stay.ota_confirmation_no
         )
+        safari_case_id = stay.case_id
+        safari_portal_url = None
+        safari_journey_step = None
+        safari_package_name = None
+        split_stay_legs: list[dict[str, Any]] = []
+        raw_billing = getattr(stay, "billing_instructions_json", None)
+        if raw_billing:
+            try:
+                b_info = json.loads(raw_billing)
+                if isinstance(b_info, dict):
+                    safari_package_name = b_info.get("safari_package_name")
+                    if isinstance(b_info.get("split_stay_legs"), list):
+                        split_stay_legs = b_info["split_stay_legs"]
+            except Exception:
+                pass
+        if safari_case_id:
+            from app.live_safari import make_case_access_token
+            from app.state_schema import CaseORM
+
+            linked_case_row = await session.get(CaseORM, safari_case_id)
+            if linked_case_row is not None:
+                safari_journey_step = str(linked_case_row.current_step)
+                tok = make_case_access_token(safari_case_id)
+                safari_portal_url = f"/client/?case_id={safari_case_id}&t={quote(tok, safe='')}"
+                if not safari_package_name and isinstance(linked_case_row.payload, dict):
+                    bk = linked_case_row.payload.get("booking") or {}
+                    safari_package_name = bk.get("package_name")
         return {
             "id": stay.id,
             "property_id": stay.property_id,
             "case_id": stay.case_id,
+            "safari_case_id": safari_case_id if safari_portal_url else None,
+            "safari_portal_url": safari_portal_url,
+            "safari_journey_step": safari_journey_step,
+            "safari_package_name": safari_package_name,
+            "split_stay_legs": split_stay_legs,
             "source_channel": stay.source_channel,
             "ota_confirmation_no": stay.ota_confirmation_no,
             "guest_name": stay.guest_name,
@@ -17826,7 +18059,7 @@ async def hotel_stay_chat_endpoint(body: HotelChatRequest) -> dict[str, Any]:
             )
             linked_stay = (await session.execute(email_stmt)).scalars().first()
         if linked_stay and not linked_room:
-            linked_room = BookingMetadataCodec.extract_room_number(linked_stay.raw_email_snippet)
+            linked_room = BookingMetadataCodec.get_assigned_room(linked_stay.raw_email_snippet)
 
         effective_guest_name = (
             linked_stay.guest_name

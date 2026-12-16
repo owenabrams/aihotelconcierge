@@ -353,6 +353,7 @@ async def _reconcile_hotel_chronology_and_folios(
             "status": "confirmed",
             "room": "Suite 1",
             "snippet": "Pre-safari staging night before Bwindi Gorilla Trek Classic (case pipe_05_deposit_hannah). [Room: Suite 1]",
+            "case_id": "pipe_05_deposit_hannah",
         },
         "ota_jsr_direct_101": {
             "in": _d(0),
@@ -381,6 +382,8 @@ async def _reconcile_hotel_chronology_and_folios(
         st.check_out_date = patch["out"]
         st.processing_status = patch["status"]
         st.raw_email_snippet = patch["snippet"]
+        if patch.get("case_id"):
+            st.case_id = patch["case_id"]
         stays_updated += 1
 
     # Re-anchor real flights chronologically around today

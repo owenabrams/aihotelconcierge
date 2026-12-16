@@ -85,13 +85,21 @@ function writeLocalStorage(key: string, value: string | null): void {
   }
 }
 
-/** Append `?t=<token>` to case-scoped API media URLs so `<img>` / `<a>` elements authenticate without Authorization headers. */
+function prefixAppPath(url: string): string {
+  if (typeof window === "undefined") return url;
+  const pfx = (window as unknown as { __prefixAppPath?: (u: string) => string }).__prefixAppPath;
+  return typeof pfx === "function" ? pfx(url) : url;
+}
+
+/** Append `?t=<token>` (and proxy subpath prefix) to case-scoped API media URLs so `<img>` / CSS backgrounds authenticate cleanly. */
 function authorizeCaseMediaUrls(c: SafariCase, token: string | null | undefined): SafariCase {
   const withToken = <T extends string | null | undefined>(url: T): T => {
-    if (!url || !token || !url.startsWith("/api/cases/") || /[?&]t=/.test(url)) {
-      return url;
+    if (!url) return url;
+    let out: string = url;
+    if (token && (out.startsWith("/api/cases/") || out.includes("/api/cases/")) && !/[?&]t=/.test(out)) {
+      out = `${out}${out.includes("?") ? "&" : "?"}t=${encodeURIComponent(token)}`;
     }
-    return `${url}${url.includes("?") ? "&" : "?"}t=${encodeURIComponent(token)}` as T;
+    return prefixAppPath(out) as T;
   };
   return {
     ...c,
