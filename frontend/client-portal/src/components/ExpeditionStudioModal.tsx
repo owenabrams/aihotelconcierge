@@ -403,9 +403,28 @@ export function ExpeditionStudioModal({
   };
 
   const handleBuildExpedition = async () => {
+    if (!title.trim()) {
+      setErrorMsg("Please enter a journey title.");
+      return;
+    }
     if (waypoints.length < 2) {
       setErrorMsg("Please include at least 2 waypoints.");
       return;
+    }
+    for (let i = 0; i < waypoints.length; i += 1) {
+      const wp = waypoints[i];
+      if (!wp.name || !wp.name.trim()) {
+        setErrorMsg(`Waypoint #${i + 1} requires a stop name.`);
+        return;
+      }
+      if (!Number.isFinite(wp.lat) || !Number.isFinite(wp.lng) || wp.lat < -90 || wp.lat > 90 || wp.lng < -180 || wp.lng > 180) {
+        setErrorMsg(`Waypoint "${wp.name}" has invalid WGS84 coordinates (lat -90..90, lng -180..180).`);
+        return;
+      }
+      if (Math.abs(wp.lat) < 0.0001 && Math.abs(wp.lng) < 0.0001) {
+        setErrorMsg(`Waypoint "${wp.name}" cannot sit at (0, 0). Please enter real GPS coordinates.`);
+        return;
+      }
     }
     setIsSubmitting(true);
     setErrorMsg(null);

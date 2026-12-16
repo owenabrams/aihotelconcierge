@@ -96,29 +96,46 @@ export async function applyTerrainWithFallback(
 
   installKeylessTerrainRetryPolicy(Cesium);
 
-  // 1. Try Cesium World Terrain only when Ion is explicitly selected and credentialed
-  if (options.preferIonTerrain && options.hasIonToken) {
+  // 1. Try Cesium World Terrain when Ion is requested OR when an Ion token is present
+  if ((options.preferIonTerrain || options.hasIonToken) && options.hasIonToken) {
     try {
       const terrain = await withTimeout(
         Cesium.createWorldTerrainAsync({
           requestVertexNormals: true,
           requestWaterMask: true,
         }),
-        4500,
+        4000,
       );
       if (!viewer.isDestroyed()) {
         viewer.terrainProvider = terrain;
-        // Keep depthTestAgainstTerrain false so draped routes and story pins never sink under coarse terrain meshes
         viewer.scene.globe.depthTestAgainstTerrain = false;
         viewer.scene.requestRender?.();
         return "ion";
       }
     } catch (err) {
-      console.warn("Cesium World Terrain timed out or fell back to ellipsoid:", err);
+      console.warn("Cesium World Terrain timed out or fell back to keyless terrain:", err);
     }
   }
 
-  // 2. Fallback: Clean Ellipsoid terrain keeps high-res Esri/OSM globe textured immediately without space gaps
+  // 2. Try keyless Re:Earth / Mapterhorn quantized-mesh terrain with bounded timeout
+  try {
+    const keylessTerrain = await withTimeout(
+      Cesium.CesiumTerrainProvider.fromUrl(KEYLESS_TERRAIN_URL, {
+        requestVertexNormals: true,
+      }),
+      3500,
+    );
+    if (!viewer.isDestroyed()) {
+      viewer.terrainProvider = keylessTerrain;
+      viewer.scene.globe.depthTestAgainstTerrain = false;
+      viewer.scene.requestRender?.();
+      return "reearth-keyless";
+    }
+  } catch (err) {
+    console.warn("Keyless quantized-mesh terrain fell back to ellipsoid:", err);
+  }
+
+  // 3. Final fallback: Clean Ellipsoid terrain keeps imagery responsive without gaps
   if (!viewer.isDestroyed()) {
     viewer.terrainProvider = new Cesium.EllipsoidTerrainProvider();
     viewer.scene.globe.depthTestAgainstTerrain = false;

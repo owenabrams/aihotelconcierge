@@ -67,22 +67,30 @@ export function DirectedReplay({ caseId, proposalToken, reducedMotion, story, on
         </p>
       ) : (
         <ol className="journey-directed-list">
-          {cards.map((card) => (
-            <li key={card.ordinal} className="journey-directed-card">
-              <span className="journey-directed-kind">{card.label}</span>
-              {card.title ? <span className="journey-directed-title">{card.title}</span> : null}
-              {!reducedMotion ? (
-                <button
-                  type="button"
-                  onClick={() => { if (card.stopId) onSelectStop(card.stopId); }}
-                  disabled={!card.stopId}
-                  data-component-id="journey-directed-jump"
-                >
-                  Jump
-                </button>
-              ) : null}
-            </li>
-          ))}
+          {cards.map((card) => {
+            const cleanTitle =
+              card.title && card.title.trim().toLowerCase() !== card.label.trim().toLowerCase()
+                ? card.title.replace(/_/g, " ").trim()
+                : null;
+            return (
+              <li key={card.ordinal} className="journey-directed-card">
+                <span className="journey-directed-kind">{card.label}</span>
+                {cleanTitle ? (
+                  <span className="journey-directed-title"> · {cleanTitle}</span>
+                ) : null}
+                {!reducedMotion ? (
+                  <button
+                    type="button"
+                    onClick={() => { if (card.stopId) onSelectStop(card.stopId); }}
+                    disabled={!card.stopId}
+                    data-component-id="journey-directed-jump"
+                  >
+                    Jump
+                  </button>
+                ) : null}
+              </li>
+            );
+          })}
         </ol>
       )}
       {reducedMotion ? (

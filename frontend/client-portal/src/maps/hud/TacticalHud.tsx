@@ -42,11 +42,13 @@ function resolveRegionInfo(lat: number, lng: number): { region: string; tzOffset
 
   if (inBox(26.3, 30.5, 80, 88.3)) return { region: "Nepal Himalayas", tzOffsetMinutes: 345, tzLabel: "NPT" };
   if (inBox(-2.85, -1.06, 28.85, 30.9)) return { region: "Rwanda", tzOffsetMinutes: 120, tzLabel: "CAT" };
+  if (inBox(0.95, 1.55, 34.05, 34.85)) return { region: "Mount Elgon · Uganda", ...eat };
   if (inBox(-1.5, 1.3, 29.5, 31.0)) return { region: "Albertine Rift · Uganda", ...eat };
-  if (inBox(-1.5, 4.3, 31.0, 35.0)) return { region: "Uganda", ...eat };
-  if (inBox(-3.6, -1.4, 33.8, 35.4)) return { region: "Serengeti · Tanzania", ...eat };
-  if (inBox(-1.8, -1.0, 34.6, 35.9)) return { region: "Maasai Mara · Kenya", ...eat };
-  if (inBox(-4.7, 5.0, 33.9, 41.9)) return { region: "Kenya", ...eat };
+  if (inBox(-1.5, 4.3, 31.0, 34.85)) return { region: "Uganda", ...eat };
+  if (inBox(-3.6, -1.8, 33.8, 35.85)) return { region: "Serengeti & Ngorongoro · Tanzania", ...eat };
+  if (inBox(-1.8, -1.35, 34.5, 35.5)) return { region: "Northern Serengeti · Tanzania", ...eat };
+  if (inBox(-11.8, -2.5, 29.3, 40.5)) return { region: "Tanzania", ...eat };
+  if (inBox(-2.5, 5.0, 34.85, 41.9)) return { region: "Kenya", ...eat };
   if (inBox(-11.8, -1.0, 29.3, 40.5)) return { region: "Tanzania", ...eat };
 
   const solarHours = Math.max(-12, Math.min(14, Math.round(lng / 15)));

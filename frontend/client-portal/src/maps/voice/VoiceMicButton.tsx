@@ -108,14 +108,50 @@ export function parseVoiceIntent(spoken: string): { toolName: string; args: Reco
 
   if (
     s.includes("pause cruise") ||
+    s.includes("resume cruise") ||
+    s.includes("pause flight")
+  ) {
+    return {
+      toolName: "pause_trail_cruise",
+      args: {},
+      feedback: "Toggled Trail Cruise pause",
+    };
+  }
+
+  if (
     s.includes("stop cruise") ||
     s.includes("exit cruise") ||
-    s.includes("cancel cruise")
+    s.includes("cancel cruise") ||
+    s.includes("exit flight")
   ) {
     return {
       toolName: "stop_trail_cruise",
       args: {},
       feedback: "Stopping Trail Cruise flight",
+    };
+  }
+
+  if (s.includes("next beat") || s.includes("next stop")) {
+    return {
+      toolName: "next_beat",
+      args: {},
+      feedback: "Advancing to next story beat",
+    };
+  }
+
+  if (s.includes("prev beat") || s.includes("previous beat") || s.includes("previous stop")) {
+    return {
+      toolName: "prev_beat",
+      args: {},
+      feedback: "Returning to previous story beat",
+    };
+  }
+
+  if (s.includes("play story") || s.includes("play beats") || s.includes("start story")) {
+    return {
+      toolName: "play_replay",
+      args: {},
+      feedback: "Starting guided beat playback",
     };
   }
 
@@ -272,6 +308,22 @@ export function parseVoiceIntent(spoken: string): { toolName: string; args: Reco
     };
   }
 
+  if (s.includes("rwenzori") || s.includes("margherita") || s.includes("bujuku") || s.includes("stanley")) {
+    return {
+      toolName: "fly_to_location",
+      args: { location_name: "rwenzori" },
+      feedback: "Navigating to Rwenzori Mountains & Margherita Peak",
+    };
+  }
+
+  if (s.includes("elgon") || s.includes("sipi") || s.includes("wagagai")) {
+    return {
+      toolName: "fly_to_location",
+      args: { location_name: "elgon" },
+      feedback: "Navigating to Mount Elgon Caldera & Sipi Falls",
+    };
+  }
+
   return null;
 }
 
@@ -309,7 +361,7 @@ export function VoiceMicButton({
 
   function executeIntent(intent: { toolName: string; args: Record<string, unknown>; feedback: string }) {
     setStatus("processing");
-    setTranscript(`✓ ${intent.feedback}`);
+    setTranscript(intent.feedback);
 
     if (onExecuteTool) {
       onExecuteTool(intent.toolName, intent.args);
@@ -330,14 +382,18 @@ export function VoiceMicButton({
     if (intent) {
       executeIntent(intent);
     } else {
-      setTranscript(`🎙️ Heard: "${commandText}"`);
+      setStatus("processing");
+      setTranscript(`Matching route stop for "${commandText.trim()}"...`);
       if (onExecuteTool) {
         onExecuteTool("fly_to_location", { location_name: commandText.trim() });
       }
-      setTimeout(() => {
+      if (feedbackTimerRef.current != null) {
+        window.clearTimeout(feedbackTimerRef.current);
+      }
+      feedbackTimerRef.current = window.setTimeout(() => {
         setStatus("idle");
         setTranscript(null);
-      }, 3500);
+      }, 3200);
     }
     setTypedInput("");
     setIsConsoleOpen(false);
@@ -408,7 +464,7 @@ export function VoiceMicButton({
           } else {
             // General query fallback
             setStatus("processing");
-            setTranscript(`🎙️ "${final}" — Dispatching to safari concierge...`);
+            setTranscript(`"${final.trim()}" — Searching route waypoints...`);
             if (onExecuteTool) {
               onExecuteTool("fly_to_location", { location_name: final.trim() });
             }
@@ -451,19 +507,20 @@ export function VoiceMicButton({
   }
 
   const quickCommands = [
-    { label: "🐢 Slow Down (0.25× Gentle)", command: "slow down" },
-    { label: "✈️ Start Trail Cruise", command: "start cruise" },
-    { label: "⏸️ Pause Cruise", command: "pause cruise" },
-    { label: "🚀 Speed Up (1.5× Swift)", command: "speed up" },
-    { label: "🦍 Fly to Bwindi Forest", command: "fly to bwindi" },
-    { label: "🦛 Fly to Kazinga Channel", command: "fly to kazinga" },
-    { label: "🦁 Fly to Serengeti NP", command: "fly to serengeti" },
-    { label: "🐊 Fly to Mara River", command: "fly to mara river" },
-    { label: "🌊 Fly to Jinja Nile Rafting", command: "fly to jinja" },
-    { label: "🏔️ Fly to Rwenzori Mountains", command: "fly to rwenzori" },
-    { label: "🧑‍✈️ Eye-Level Cockpit", command: "cockpit" },
-    { label: "🌐 Zoom to Globe", command: "zoom to globe" },
-    { label: "🧭 Align North-Up", command: "align north" },
+    { label: "Slow Down (0.25x Gentle)", command: "slow down" },
+    { label: "Start Trail Cruise", command: "start cruise" },
+    { label: "Pause / Resume Cruise", command: "pause cruise" },
+    { label: "Speed Up (1.5x Swift)", command: "speed up" },
+    { label: "Fly to Bwindi Forest", command: "fly to bwindi" },
+    { label: "Fly to Kazinga Channel", command: "fly to kazinga" },
+    { label: "Fly to Serengeti NP", command: "fly to serengeti" },
+    { label: "Fly to Mara River", command: "fly to mara river" },
+    { label: "Fly to Jinja Nile Rafting", command: "fly to jinja" },
+    { label: "Fly to Rwenzori Mountains", command: "fly to rwenzori" },
+    { label: "Fly to Mount Elgon & Sipi", command: "fly to elgon" },
+    { label: "Eye-Level Cockpit", command: "cockpit" },
+    { label: "Reset Corridor Framing", command: "zoom to globe" },
+    { label: "Align North-Up", command: "align north" },
   ];
 
   return (
@@ -476,7 +533,11 @@ export function VoiceMicButton({
         aria-label="Toggle GEV Voice Microphone"
         title="Click GEV MIC and speak commands like 'Slow down', 'Fly to Bwindi', 'Start cruise'"
       >
-        <span className="mic-icon" aria-hidden="true">🎙️</span>
+        <svg className="mic-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
+          <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+          <line x1="12" y1="19" x2="12" y2="23" />
+        </svg>
         <span className="mic-label">
           {status === "idle" && "GEV MIC"}
           {status === "requesting" && "STARTING..."}
@@ -496,7 +557,7 @@ export function VoiceMicButton({
         title="Open GEV Voice & Quick Command Console"
         aria-label="Open Voice Commands Console"
       >
-        ⚡ Commands
+        Commands
       </button>
 
       {/* Error Toast */}
@@ -509,7 +570,6 @@ export function VoiceMicButton({
       {/* Live Transcript Bubble */}
       {transcript && (
         <div className="voice-transcript-bubble" role="status">
-          <span className="transcript-live-icon" aria-hidden="true">🎯</span>
           <span className="transcript-text">{transcript}</span>
         </div>
       )}
@@ -522,7 +582,7 @@ export function VoiceMicButton({
           aria-label="GEV Voice & Intent Command Console"
         >
           <div className="voice-modal-header">
-            <span className="voice-modal-title">🎙️ GEV VOICE & INTENT CONSOLE</span>
+            <span className="voice-modal-title">GEV VOICE &amp; INTENT CONSOLE</span>
             <button
               type="button"
               className="voice-modal-close"

@@ -9,6 +9,7 @@ import {
 import { iconForEntityType, SAFARI_ASSET_BASE } from "../entities/modelRegistry";
 import { MapExperience } from "../MapExperience";
 import type { ImmersiveMapConfig } from "../providers/config";
+import { parseVoiceIntent } from "../voice/VoiceMicButton";
 
 describe("3D Globe subpath asset resolution & overlay restoration", () => {
   afterEach(() => {
@@ -137,5 +138,14 @@ describe("3D Globe subpath asset resolution & overlay restoration", () => {
     expect(html).toContain("btn-toggle-map-chrome-3d");
     expect(html).toContain("Contacts");
     expect(html).toContain("Scenic Trail &amp; 3D Lodge");
+  });
+
+  it("parses pause cruise, rwenzori, elgon and beat voice commands accurately without emojis", () => {
+    expect(parseVoiceIntent("pause cruise")?.toolName).toBe("pause_trail_cruise");
+    expect(parseVoiceIntent("stop cruise")?.toolName).toBe("stop_trail_cruise");
+    expect(parseVoiceIntent("fly to rwenzori")?.args.location_name).toBe("rwenzori");
+    expect(parseVoiceIntent("fly to elgon")?.args.location_name).toBe("elgon");
+    expect(parseVoiceIntent("next beat")?.toolName).toBe("next_beat");
+    expect(parseVoiceIntent("play story")?.toolName).toBe("play_replay");
   });
 });

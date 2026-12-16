@@ -2,7 +2,7 @@ import type { MapCamera, MapPresetId } from "../mapTypes";
 import type { MapEntity } from "../entities/entityModel";
 import type { TrailSegment } from "../trails/trailModel";
 import type { MapProviderConfig } from "../providers/config";
-import type { AuthoredReplayShot, JourneyStoryItem } from "../../types";
+import type { AuthoredReplayShot, JourneyStoryItem, TerrainProfile } from "../../types";
 
 export type RendererProps = {
   caseId?: string;
@@ -19,6 +19,8 @@ export type RendererProps = {
   replayShots?: AuthoredReplayShot[];
   /** Full list of journey story items (days, lodges, sightings). */
   storyItems?: JourneyStoryItem[];
+  /** Calibrated terrain & flight profile derived server-side for this journey. */
+  terrainProfile?: TerrainProfile | null;
   /** Currently selected memory stop. */
   selectedStop?: JourneyStoryItem | null;
   /** Callback when user selects a stop. */

@@ -366,10 +366,12 @@ _SIGHTING_FILE_MAP: dict[str, str] = {
     "sighting-rw_s_06": "rwenzori-glacier.webp",
     "sighting-rw_s_07": "summit-clouds.webp",
     "sighting-rw_s_08": "summit-group.webp",
+    "sighting-rw_s_09_clara": "rwenzori-lake.webp",
     "sighting-clara_s_01": "sipi-falls-cascade.webp",
     "sighting-clara_s_02": "rwenzori-boardwalk.webp",
     "sighting-clara_s_03": "rwenzori-giant-lobelia.webp",
     "sighting-clara_s_04": "rwenzori-lake.webp",
+    "sighting-clara_s_05_alistair": "rwenzori-glacier.webp",
     "sighting-jn_s_01": "nile-rafting.webp",
     "sighting-jn_s_02": "nile-rafting.webp",
     "sighting-jn_s_03": "lake-bunyonyi.webp",
@@ -399,9 +401,56 @@ async def _seed_case_media(
         fname = _SIGHTING_FILE_MAP.get(aid)
         if not fname:
             continue
-        existing = await media_storage.get(case.id, aid)
-        if existing is None:
+        found = False
+        try:
+            existing_bytes, _ = await media_storage.get(case.id, aid)
+            found = bool(existing_bytes)
+        except FileNotFoundError:
+            found = False
+        except Exception:
+            found = False
+        if not found:
             await media_storage.put(case.id, aid, _load_asset_bytes(fname), "image/webp")
+
+
+async def _reconcile_showcase_sightings(
+    existing: SafariCase,
+    candidate: SafariCase,
+    media_storage: MediaStorage,
+) -> bool:
+    """Repair missing sighting photos, generic duplicate slugs & missing elevations on live showcase cases."""
+    changed = False
+    cand_by_id = {s.id: s for s in candidate.sightings}
+    for s in existing.sightings:
+        cand = cand_by_id.get(s.id)
+        if cand is None:
+            continue
+        if cand.species_slugs and (
+            not s.species_slugs
+            or s.species_slugs in (["grade_5_rapid"], ["elgon_caldera"], ["summit_push"])
+        ):
+            if s.species_slugs != cand.species_slugs:
+                s.species_slugs = list(cand.species_slugs)
+                changed = True
+        if s.elevation_m is None and cand.elevation_m is not None:
+            s.elevation_m = cand.elevation_m
+            changed = True
+        if cand.photo is not None:
+            cand_aid = cand.photo.artifact_id
+            fname = _SIGHTING_FILE_MAP.get(cand_aid)
+            if s.photo is None or s.photo.artifact_id != cand_aid:
+                s.photo = cand.photo
+                changed = True
+            if fname:
+                try:
+                    existing_bytes, _ = await media_storage.get(existing.id, cand_aid)
+                    has_file = bool(existing_bytes)
+                except Exception:
+                    has_file = False
+                if not has_file:
+                    await media_storage.put(existing.id, cand_aid, _load_asset_bytes(fname), "image/webp")
+    await _seed_case_media(existing, media_storage)
+    return changed
 
 
 async def _build_rwenzori_margherita_case(
@@ -425,9 +474,9 @@ async def _build_rwenzori_margherita_case(
         ("03 - Nyabitaba Ridge & Bamboo Clouds (2,651m)", 0.3595, 29.9650, "Day 3: Climbing above Nyabitaba into mossy heather draped with glowing Usnea lichen.", "rwenzori-boardwalk.webp", 5, "flora", "guide", 2651.0, ["usnea_lichen", "heather_moss"]),
         ("04 - Lower Bigo Bog & Giant Lobelias (3,505m)", 0.3750, 29.9150, "Day 4: Tracing timber boardwalks through prehistoric giant groundsels in Bigo Bog.", "rwenzori-giant-lobelia.webp", 4, "flora", "guide", 3505.0, ["giant_lobelia", "giant_groundsel"]),
         ("05 - Lake Bujuku Glacial Cirque (3,920m)", 0.3800, 29.8920, "Day 5: Glacial reflections of Mount Baker and Mount Speke over still alpine waters.", "rwenzori-lake.webp", 3, "milestone", "guide", 3920.0, ["glacial_tarn"]),
-        ("06 - Elena Glacier High Camp (4,541m)", 0.3840, 29.8780, "Day 6: Afternoon crampon and ice-axe briefing beside the Elena glacier.", "rwenzori-glacier.webp", 2, "milestone", "trail_pulse", 4541.0, ["crampon_point"]),
-        ("07 - Stanley Plateau Ice Field (4,850m)", 0.3850, 29.8745, "Day 7: Pre-dawn roped traverse across crisp snowfields beneath breaking pink sky.", "summit-clouds.webp", 1, "milestone", "trail_pulse", 4850.0, ["summit_push"]),
-        ("08 - Margherita Peak Summit (5,109m)", 0.3855, 29.8719, "Day 8: Standing atop Uganda's highest glacial peak overlooking Congo and the Rift Valley.", "summit-group.webp", 0, "milestone", "trail_pulse", 5109.0, ["summit_push"]),
+        ("06 - Elena Glacier High Camp (4,541m)", 0.3840, 29.8780, "Day 6: Afternoon crampon and ice-axe briefing beside the Elena glacier.", "rwenzori-glacier.webp", 2, "milestone", "trail_pulse", 4541.0, ["elena_glacier_camp"]),
+        ("07 - Stanley Plateau Ice Field (4,850m)", 0.3850, 29.8745, "Day 7: Pre-dawn roped traverse across crisp snowfields beneath breaking pink sky.", "summit-clouds.webp", 1, "milestone", "trail_pulse", 4850.0, ["stanley_plateau"]),
+        ("08 - Margherita Peak Summit (5,109m)", 0.3855, 29.8719, "Day 8: Standing atop Uganda's highest glacial peak overlooking Congo and the Rift Valley.", "summit-group.webp", 0, "milestone", "trail_pulse", 5109.0, ["margherita_summit"]),
     ]
     sightings: list[SightingRecord] = []
     for idx, (_title, lat, lng, note, fname, days_ago, m_kind, v_scope, elev_m, slugs) in enumerate(specs, start=1):
@@ -457,6 +506,8 @@ async def _build_rwenzori_margherita_case(
                 moderation_status="approved",
             )
         )
+    clara_meet_data = _load_asset_bytes("rwenzori-lake.webp")
+    await media_storage.put(case_id, "sighting-rw_s_09_clara", clara_meet_data, "image/webp")
     sightings.append(
         SightingRecord(
             id="rw_s_09_clara",
@@ -465,7 +516,7 @@ async def _build_rwenzori_margherita_case(
             lat=0.3802,
             lng=29.8920,
             accuracy_m=5.0,
-            photo=None,
+            photo=SightingPhoto(artifact_id="sighting-rw_s_09_clara", content_type="image/webp", size_bytes=len(clara_meet_data)),
             moment_kind="person_met",
             visibility_scope="private",
             person_name="Clara Lindqvist & Guide Samuel",
@@ -478,7 +529,7 @@ async def _build_rwenzori_margherita_case(
             location_source="client_gps",
             location_precision="exact",
             location_consent=True,
-            media_consent=False,
+            media_consent=True,
             moderation_status="approved",
         )
     )
@@ -655,6 +706,9 @@ async def _build_rwenzori_clara_case(
                 moderation_status="approved",
             )
         )
+    clara_aid = "sighting-clara_s_05_alistair"
+    clara_photo_bytes = _load_asset_bytes("rwenzori-glacier.webp")
+    await media_storage.put(case_id, clara_aid, clara_photo_bytes, "image/webp")
     sightings.append(
         SightingRecord(
             id="clara_s_05_alistair",
@@ -663,7 +717,7 @@ async def _build_rwenzori_clara_case(
             lat=0.3802,
             lng=29.8920,
             accuracy_m=5.0,
-            photo=None,
+            photo=SightingPhoto(artifact_id=clara_aid, content_type="image/webp", size_bytes=len(clara_photo_bytes)),
             moment_kind="person_met",
             visibility_scope="private",
             person_name="Dr. Alistair & Elena",
@@ -676,7 +730,7 @@ async def _build_rwenzori_clara_case(
             location_source="client_gps",
             location_precision="exact",
             location_consent=True,
-            media_consent=False,
+            media_consent=True,
             moderation_status="approved",
         )
     )
@@ -757,14 +811,14 @@ async def _build_jinja_rafting_case(
     day1 = datetime(travel_date.year, travel_date.month, travel_date.day, 8, 30, tzinfo=timezone.utc)
     day2 = min(datetime(now.year, now.month, now.day, 9, 0, tzinfo=timezone.utc), now - timedelta(hours=3))
     specs = [
-        (0.4841, 33.1636, "Day 1: Breakfast overlooking Bujagali rapids before helmet fitting with Africa's top river crew.", "nile-rafting.webp", day1, "milestone", "guide"),
-        (0.5450, 33.0880, "Day 1: Launching over Overtime's famous 4-meter Grade 5 stepped waterfall drop in white spray.", "nile-rafting.webp", day1 + timedelta(hours=2), "milestone", "trail_pulse"),
-        (0.5750, 33.0645, "Day 1: Navigating the roaring 5-meter hydraulic pillow of Itanda Falls (The Bad Place).", "lake-bunyonyi.webp", day1 + timedelta(hours=4), "milestone", "trail_pulse"),
-        (0.6170, 33.0505, "Day 1: Traditional riverbank celebration and sunset media review above Bujagali gorge.", "dancer.webp", day1 + timedelta(hours=7), "culture_audio", "guide"),
-        (0.4220, 33.1950, "Day 2: Source of the Nile cruise weaving around papyrus bird islands at Lake Victoria's outlet.", "lake-bunyonyi.webp", day2, "flora", "guide"),
+        (0.4841, 33.1636, "Day 1: Breakfast overlooking Bujagali rapids before helmet fitting with Africa's top river crew.", "nile-rafting.webp", day1, "milestone", "guide", ["bujagali_launch_camp"]),
+        (0.5450, 33.0880, "Day 1: Launching over Overtime's famous 4-meter Grade 5 stepped waterfall drop in white spray.", "nile-rafting.webp", day1 + timedelta(hours=2), "milestone", "trail_pulse", ["overtime_grade_5_drop"]),
+        (0.5750, 33.0645, "Day 1: Navigating the roaring 5-meter hydraulic pillow of Itanda Falls (The Bad Place).", "lake-bunyonyi.webp", day1 + timedelta(hours=4), "milestone", "trail_pulse", ["itanda_falls_bad_place"]),
+        (0.6170, 33.0505, "Day 1: Traditional riverbank celebration and sunset media review above Bujagali gorge.", "dancer.webp", day1 + timedelta(hours=7), "culture_audio", "guide", ["nile_riverbank_camp"]),
+        (0.4220, 33.1950, "Day 2: Source of the Nile cruise weaving around papyrus bird islands at Lake Victoria's outlet.", "lake-bunyonyi.webp", day2, "flora", "guide", ["source_of_the_nile"]),
     ]
     sightings: list[SightingRecord] = []
-    for idx, (lat, lng, note, fname, cap_dt, m_kind, v_scope) in enumerate(specs, start=1):
+    for idx, (lat, lng, note, fname, cap_dt, m_kind, v_scope, slugs) in enumerate(specs, start=1):
         sid = f"jn_s_{idx:02d}"
         aid = f"sighting-{sid}"
         data = _load_asset_bytes(fname)
@@ -777,10 +831,11 @@ async def _build_jinja_rafting_case(
                 lat=lat,
                 lng=lng,
                 accuracy_m=3.0,
+                elevation_m=1135.0,
                 photo=SightingPhoto(artifact_id=aid, content_type="image/webp", size_bytes=len(data)),
                 moment_kind=m_kind,
                 visibility_scope=v_scope,
-                species_slugs=["grade_5_rapid"],
+                species_slugs=slugs,
                 tags=["tracker_shared"] if v_scope == "trail_pulse" else [],
                 provenance="Upper Victoria Nile Corridor",
                 location_source="client_gps",
@@ -975,14 +1030,14 @@ async def _build_elgon_caldera_case(
     trail = _distribute_trail_timestamps(MOUNT_ELGON_TRAIL, travel_date, 5, now, accuracy_m=3.5, coord_format="latlng")
     lodge = BookingLodgeSnapshot(id="elgon-sipi-falls-lodge", name="Sipi Falls Rim Sanctuary", park="Mount Elgon National Park", country="Uganda", nights=5, lat=1.3412, lng=34.3644, hero_image_url=_url("/client/landing/sipi-falls-cascade-800.webp"))
     specs = [
-        (1.0784, 34.1755, "Day 1: Expedition briefing in Mbale foothills beneath Wanale Ridge.", "mbale-wanale-ridge.webp", 5),
-        (1.3412, 34.3644, "Day 2: Misty 100-meter Sipi waterfall gorge framed by Arabica coffee slopes.", "sipi-falls-cascade.webp", 4),
-        (1.3050, 34.4120, "Day 3: Ascending through giant bamboo and Podocarpus rainforest canopy.", "rwenzori-boardwalk.webp", 3),
-        (1.1820, 34.5120, "Day 4: Starlit moorland camp surrounded by Afro-alpine lobelias at Mude Cave.", "rwenzori-giant-lobelia.webp", 2),
-        (1.1210, 34.5420, "Day 5: Dawn summit overlooking the 40-sq-km Mount Elgon volcanic caldera from Wagagai (4,321m).", "summit-group.webp", 1),
+        (1.0784, 34.1755, "Day 1: Expedition briefing in Mbale foothills beneath Wanale Ridge.", "mbale-wanale-ridge.webp", 5, 1140.0, ["mbale_wanale_base"]),
+        (1.3412, 34.3644, "Day 2: Misty 100-meter Sipi waterfall gorge framed by Arabica coffee slopes.", "sipi-falls-cascade.webp", 4, 1775.0, ["sipi_falls_cascade"]),
+        (1.3050, 34.4120, "Day 3: Ascending through giant bamboo and Podocarpus rainforest canopy.", "rwenzori-boardwalk.webp", 3, 2050.0, ["kapkwai_bamboo_ridge"]),
+        (1.1820, 34.5120, "Day 4: Starlit moorland camp surrounded by Afro-alpine lobelias at Mude Cave.", "rwenzori-giant-lobelia.webp", 2, 3500.0, ["mude_cave_camp"]),
+        (1.1210, 34.5420, "Day 5: Dawn summit overlooking the 40-sq-km Mount Elgon volcanic caldera from Wagagai (4,321m).", "summit-group.webp", 1, 4321.0, ["wagagai_caldera_summit"]),
     ]
     sightings: list[SightingRecord] = []
-    for idx, (lat, lng, note, fname, days_ago) in enumerate(specs, start=1):
+    for idx, (lat, lng, note, fname, days_ago, elev_m, slugs) in enumerate(specs, start=1):
         sid = f"el_s_{idx:02d}"
         aid = f"sighting-{sid}"
         data = _load_asset_bytes(fname)
@@ -995,10 +1050,11 @@ async def _build_elgon_caldera_case(
                 lat=lat,
                 lng=lng,
                 accuracy_m=3.5,
+                elevation_m=elev_m,
                 photo=SightingPhoto(artifact_id=aid, content_type="image/webp", size_bytes=len(data)),
                 moment_kind="milestone",
                 visibility_scope="trail_pulse",
-                species_slugs=["elgon_caldera"],
+                species_slugs=slugs,
                 tags=["tracker_shared"],
                 provenance="Mount Elgon National Park",
                 location_source="client_gps",
@@ -1120,11 +1176,13 @@ async def ensure_signature_3d_expeditions(
             active_case = candidate
         else:
             active_case = existing
+            changed = await _reconcile_showcase_sightings(active_case, candidate, resolved_media)
             if not active_case.location_sharing_enabled or active_case.location_sharing_scope != "trackers":
                 active_case.location_sharing_enabled = True
                 active_case.location_sharing_scope = "trackers"
+                changed = True
+            if changed:
                 await repo.save(active_case)
-            await _seed_case_media(active_case, resolved_media)
 
         events = await _ensure_location_samples_and_events(session, repo, active_case, prefix)
         if await _ensure_published_scene_and_replay(

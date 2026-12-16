@@ -80,6 +80,7 @@ export default function CesiumRenderer({
   trailSegments = [],
   replayShots = [],
   storyItems = [],
+  terrainProfile = null,
   selectedStop = null,
   onSelectStop,
   onSelectPreset,
@@ -99,8 +100,9 @@ export default function CesiumRenderer({
     entities: NonNullable<RendererProps["entities"]>;
     trailSegments: NonNullable<RendererProps["trailSegments"]>;
     storyItems: NonNullable<RendererProps["storyItems"]>;
-  }>({ entities, trailSegments, storyItems });
-  dataRef.current = { entities, trailSegments, storyItems };
+    terrainProfile: NonNullable<RendererProps["terrainProfile"]> | null;
+  }>({ entities, trailSegments, storyItems, terrainProfile });
+  dataRef.current = { entities, trailSegments, storyItems, terrainProfile };
 
   const isEditModeRef = useRef(isEditMode);
   isEditModeRef.current = isEditMode;
@@ -120,13 +122,6 @@ export default function CesiumRenderer({
   const surgeCoordRef = useRef<[number, number] | null>(null);
   const arcLengthPathRef = useRef<ArcLengthPath | null>(null);
   const trailRevealDistMRef = useRef<number>(0);
-  const lastBuiltRevealDistMRef = useRef<number>(-1);
-  const transitPolylinesRef = useRef<{
-    collection: import("cesium").PolylineCollection;
-    backing: import("cesium").Polyline;
-    core: import("cesium").Polyline;
-    comet: import("cesium").Polyline;
-  } | null>(null);
   const craftPositionRef = useRef<{
     lng: number;
     lat: number;
@@ -192,38 +187,48 @@ export default function CesiumRenderer({
       provider.sourceId === "google-photoreal-ion",
   };
 
+  function resolveDemProfileHeight(lng: number, lat: number): number | null {
+    const samples = dataRef.current.terrainProfile?.sample_points;
+    if (!samples || samples.length === 0) return null;
+    let bestSq = Infinity;
+    let bestElev: number | null = null;
+    for (const pt of samples) {
+      const dLat = pt.lat - lat;
+      const dLng = pt.lng - lng;
+      const dSq = dLat * dLat + dLng * dLng;
+      if (dSq < bestSq) {
+        bestSq = dSq;
+        bestElev = pt.elev_m;
+      }
+    }
+    // Use DEM sample height if within ~3.5 km of the point
+    return bestSq <= 0.0012 ? bestElev : null;
+  }
+
   function resolveGroundHeightFast(lng: number, lat: number): number {
     const baseline = getTopographicBaseline(lat, lng);
+    const demSample = resolveDemProfileHeight(lng, lat);
+    const floorM = demSample != null ? Math.max(baseline, demSample * 0.85) : baseline;
     const viewer = viewerRef.current;
     const Cesium = cesiumRef.current;
-    if (!viewer || !Cesium || viewer.isDestroyed()) return baseline;
+    if (!viewer || !Cesium || viewer.isDestroyed()) return demSample ?? baseline;
     const carto = Cesium.Cartographic.fromDegrees(lng, lat);
     const rawGround = viewer.scene.globe?.getHeight(carto);
-    if (rawGround != null && Number.isFinite(rawGround) && rawGround >= baseline * 0.7) {
-      return rawGround;
+    if (rawGround != null && Number.isFinite(rawGround) && rawGround >= floorM * 0.75) {
+      return demSample != null ? Math.max(rawGround, demSample * 0.9) : rawGround;
     }
-    return baseline;
+    return demSample ?? baseline;
   }
 
   function updateProgressiveTrail(
     revealDistM: number,
     craftAglM = 18,
     groundMOverride?: number,
-    forceRebuild = false,
+    _forceRebuild = false,
   ) {
     const path = arcLengthPathRef.current;
-    const Cesium = cesiumRef.current;
     const viewer = viewerRef.current;
-    const transit = transitPolylinesRef.current;
     if (!path || path.coords.length === 0) {
-      if (transit) {
-        transit.backing.show = false;
-        transit.core.show = false;
-        transit.comet.show = false;
-        transit.backing.positions = [];
-        transit.core.positions = [];
-        transit.comet.positions = [];
-      }
       craftPositionRef.current = null;
       return;
     }
@@ -231,38 +236,6 @@ export default function CesiumRenderer({
     const clampedReveal = Math.max(0, Math.min(path.totalLengthM, revealDistM));
     trailRevealDistMRef.current = clampedReveal;
     const slice = sliceTrailByDistance(path, clampedReveal);
-
-    if (
-      Cesium &&
-      transit &&
-      (forceRebuild ||
-        lastBuiltRevealDistMRef.current < 0 ||
-        Math.abs(clampedReveal - lastBuiltRevealDistMRef.current) >= 1.5)
-    ) {
-      lastBuiltRevealDistMRef.current = clampedReveal;
-      if (slice.visitedCoords.length >= 2) {
-        transit.backing.positions = slice.visitedCoords.map(([lng, lat]) =>
-          Cesium.Cartesian3.fromDegrees(lng, lat, resolveGroundHeightFast(lng, lat) + 28),
-        );
-        transit.core.positions = slice.visitedCoords.map(([lng, lat]) =>
-          Cesium.Cartesian3.fromDegrees(lng, lat, resolveGroundHeightFast(lng, lat) + 34),
-        );
-        transit.backing.show = true;
-        transit.core.show = true;
-      } else {
-        transit.backing.show = false;
-        transit.core.show = false;
-      }
-
-      if (slice.cometCoords.length >= 2) {
-        transit.comet.positions = slice.cometCoords.map(([lng, lat]) =>
-          Cesium.Cartesian3.fromDegrees(lng, lat, resolveGroundHeightFast(lng, lat) + 40),
-        );
-        transit.comet.show = true;
-      } else {
-        transit.comet.show = false;
-      }
-    }
 
     const [headLng, headLat] = slice.headCoord;
     const groundM =
@@ -341,20 +314,21 @@ export default function CesiumRenderer({
       trackedEntitiesRef.current.push(added);
     }
 
-    // 2. Two-Layer Champagne Gold Clamped Trails (1:1 with bhoteKoshiEvent.js _floodHalo + _floodCore + trailRenderer.js)
-    // Find the single primary continuous trail for camera navigation:
-    // A recorded segment contains the complete, uninterrupted, monotonic route from start to finish.
+    // 2. Single terrain-hugging brown dotted trail (skip overlapping planned segments when recorded exists)
     const recordedSegment = currentSegments.find((s) => s.kind === "recorded" && s.points.length >= 2);
     let primaryNavTrail: [number, number][] = [];
     if (recordedSegment) {
       const descriptor = trailLineDescriptor(recordedSegment);
-      // descriptor.coordinates is already dense and snapped along the road network. Never re-route!
       primaryNavTrail = descriptor.coordinates as [number, number][];
     }
 
+    const segmentsToDraw = recordedSegment
+      ? [recordedSegment]
+      : currentSegments.filter((s) => s.points.length >= 2);
+
     const fallbackPlannedCoords: [number, number][] = [];
 
-    for (const segment of currentSegments) {
+    for (const segment of segmentsToDraw) {
       const descriptor = trailLineDescriptor(segment);
       if (descriptor.coordinates.length < 2) continue;
       const options = cesiumTrailOptions(descriptor);
@@ -501,11 +475,10 @@ export default function CesiumRenderer({
       allTrailVerticesRef.current = synthesizedCurved;
     }
 
-    // 3. Transit-Style Progressive Draped Trail & Moving Directional Craft Marker
+    // 3. Moving Directional Craft Marker along the terrain-hugging trail
     const activeRouteCoords = allTrailVerticesRef.current;
     const arcPath = buildArcLengthPath(activeRouteCoords);
     arcLengthPathRef.current = arcPath;
-    lastBuiltRevealDistMRef.current = -1;
 
     const currentRevealM = Math.max(
       0,
@@ -552,7 +525,7 @@ export default function CesiumRenderer({
     const beatStops = locatedSightingStops.length > 0 ? locatedSightingStops : locatedStory;
     beatStops.forEach((item, idx) => {
       const { lat, lng } = item.location!;
-      const rawTitle = (item.title || "Waypoint").replace(/^\d{2}\s*·\s*/, "");
+      const rawTitle = (item.title || "Waypoint").replace(/^\d{2}\s*·\s*/, "").replace(/_/g, " ").trim();
       const mKind: MomentKind = (item.moment_kind as MomentKind | undefined) ?? "fauna";
       const kindMeta = MOMENT_KIND_META[mKind] ?? MOMENT_KIND_META.fauna;
       const prefix = item.kind === "sighting" && mKind !== "fauna" ? `${kindMeta.pinPrefix} · ` : "";
@@ -560,7 +533,7 @@ export default function CesiumRenderer({
       const beatLabel = `${prefix}${String(idx + 1).padStart(2, "0")} · ${rawTitle.slice(0, 24)}${elevSuffix}`;
       const pinEntity = viewer.entities.add({
         id: `story-beat-pin-${item.id}`,
-        position: Cesium.Cartesian3.fromDegrees(lng, lat, 18),
+        position: clampCoordinatesToGround(viewer.scene, Cesium, lng, lat, 12),
         point: {
           pixelSize: 10,
           color: Cesium.Color.fromCssColorString(kindMeta.color),
@@ -645,7 +618,7 @@ export default function CesiumRenderer({
       hasCenteredCorridorRef.current = true;
     }
 
-    const framing = computeCorridorAutoFraming(routeCoords);
+    const framing = computeCorridorAutoFraming(routeCoords, dataRef.current.terrainProfile);
     const groundM = resolveGroundHeightFast(framing.centerLng, framing.centerLat);
     const height = groundM + framing.overviewHeightM;
     const heading = framing.headingDeg;
@@ -718,7 +691,18 @@ export default function CesiumRenderer({
           if (viewer.scene.skyBox) viewer.scene.skyBox.show = false;
           if (viewer.scene.skyAtmosphere) viewer.scene.skyAtmosphere.show = true;
 
-          // 1. Synchronously attach keyless base imagery IMMEDIATELY so the globe is never a blank blue sphere
+          // 1. Mount instant bundled Earth base imagery (<50ms, zero green screen) + high-res satellite overlay
+          try {
+            const naturalEarth = await Cesium.TileMapServiceImageryProvider.fromUrl(
+              resolveClientPortalUrl("/client/cesium/Assets/Textures/NaturalEarthII"),
+            );
+            if (!disposed && !viewer.isDestroyed()) {
+              viewer.imageryLayers.addImageryProvider(naturalEarth);
+            }
+          } catch {
+            // Non-fatal: continue directly to tile server layer
+          }
+
           if (provider.sourceId === "osm-standard") {
             viewer.imageryLayers.addImageryProvider(
               new Cesium.UrlTemplateImageryProvider({
@@ -735,51 +719,13 @@ export default function CesiumRenderer({
             );
           }
 
-          if (provider.browserCredential) {
+          if (provider.browserCredential && provider.sourceId !== "google-photoreal-direct") {
             Cesium.Ion.defaultAccessToken = provider.browserCredential;
           }
 
-          // 2. Register viewerRef, transit PolylineCollection, camera listeners, initial framing & overlays IMMEDIATELY
+          // 2. Register viewerRef, camera listeners, initial framing & overlays IMMEDIATELY
           viewerRef.current = viewer;
           (window as unknown as { __CESIUM_VIEWER__?: unknown }).__CESIUM_VIEWER__ = viewer;
-
-          const transitCollection = viewer.scene.primitives.add(
-            new Cesium.PolylineCollection(),
-          ) as import("cesium").PolylineCollection;
-          const transitBacking = transitCollection.add({
-            show: false,
-            positions: [],
-            width: 11,
-            material: Cesium.Material.fromType(Cesium.Material.ColorType, {
-              color: Cesium.Color.fromCssColorString("#0b0907").withAlpha(0.88),
-            }),
-          });
-          const transitCore = transitCollection.add({
-            show: false,
-            positions: [],
-            width: 6,
-            material: Cesium.Material.fromType(Cesium.Material.PolylineGlowType, {
-              color: Cesium.Color.fromCssColorString("#FF385C").withAlpha(0.98),
-              glowPower: 0.24,
-              taperPower: 0.94,
-            }),
-          });
-          const transitComet = transitCollection.add({
-            show: false,
-            positions: [],
-            width: 8,
-            material: Cesium.Material.fromType(Cesium.Material.PolylineGlowType, {
-              color: Cesium.Color.fromCssColorString("#ffd580").withAlpha(0.98),
-              glowPower: 0.36,
-              taperPower: 0.72,
-            }),
-          });
-          transitPolylinesRef.current = {
-            collection: transitCollection,
-            backing: transitBacking,
-            core: transitCore,
-            comet: transitComet,
-          };
 
           viewer.camera.moveEnd.addEventListener(() => {
             if (!viewer || viewer.isDestroyed()) return;
@@ -902,17 +848,23 @@ export default function CesiumRenderer({
                 }
               }
             } else {
-              // Regular click: open witness media card
+              // Regular click: focus picked story beat or contact entity cleanly
               const picked = viewer.scene.pick(movement.position);
-              const entityId: string | undefined = picked?.id?.id;
-              if (entityId && entityId.startsWith("story-beat-pin-")) {
-                const stopId = entityId.replace("story-beat-pin-", "");
+              const pickedEntityId: string | undefined = picked?.id?.id;
+              if (pickedEntityId && pickedEntityId.startsWith("story-beat-pin-")) {
+                const stopId = pickedEntityId.replace("story-beat-pin-", "");
                 const found = dataRef.current.storyItems.find((s) => s.id === stopId);
                 if (found) {
                   setIsCameraSettled(true);
                   setActiveWitnessStop(found);
                   setActiveBeatTitle(found.title);
                   if (onSelectStop) onSelectStop(found.id);
+                }
+              } else if (pickedEntityId && pickedEntityId.startsWith("entity-")) {
+                const entId = pickedEntityId.replace("entity-", "");
+                const foundEnt = dataRef.current.entities.find((e) => e.id === entId);
+                if (foundEnt) {
+                  handleFlyTo(foundEnt);
                 }
               }
             }
@@ -1043,7 +995,19 @@ export default function CesiumRenderer({
                     provider.browserCredential,
                   )}`,
                 });
-                const tileset = await Cesium.Cesium3DTileset.fromUrl(resource);
+                const tileset = await Cesium.Cesium3DTileset.fromUrl(resource, {
+                  skipLevelOfDetail: true,
+                  baseScreenSpaceError: 1024,
+                  skipScreenSpaceErrorFactor: 16,
+                  skipLevels: 1,
+                  immediatelyLoadDesiredLevelOfDetail: false,
+                  loadSiblings: true,
+                  foveatedScreenSpaceError: true,
+                  foveatedConeSize: 0.2,
+                  dynamicScreenSpaceError: true,
+                  cullRequestsWhileMoving: true,
+                  maximumScreenSpaceError: 20,
+                });
                 if (!disposed && !viewer.isDestroyed()) {
                   viewer.scene.primitives.add(tileset);
                 }
@@ -1090,12 +1054,8 @@ export default function CesiumRenderer({
       activeFlightControllerRef.current = null;
       activeFlightOwnerRef.current = null;
       if (viewer && !viewer.isDestroyed()) {
-        if (transitPolylinesRef.current) {
-          viewer.scene.primitives.remove(transitPolylinesRef.current.collection);
-        }
         clearActiveSensorStage(viewer.scene);
       }
-      transitPolylinesRef.current = null;
       if (removeWheelListener) {
         removeWheelListener();
       }
@@ -1114,12 +1074,71 @@ export default function CesiumRenderer({
     };
   }, [onCameraChange, onError, provider]);
 
-  // Smoothly apply external camera intents (e.g. North, Top-down, Reset) without destroying the viewer
+  function cancelActiveFlights(options?: { keepCruise?: boolean }) {
+    activeFlightControllerRef.current = null;
+    activeFlightOwnerRef.current = null;
+    cockpitUnbindRef.current?.();
+    cockpitUnbindRef.current = null;
+    setActiveCockpitEntityId(null);
+    if (isPlayingReplayRef.current) {
+      setIsPlayingReplay(false);
+    }
+    if (!options?.keepCruise && isTrailCruisingRef.current) {
+      setIsTrailCruising(false);
+      setIsTrailCruisePaused(false);
+    }
+    const viewer = viewerRef.current;
+    if (viewer && !viewer.isDestroyed()) {
+      viewer.camera.cancelFlight();
+    }
+  }
+
+  function flySmoothToPose(
+    targetPose: CameraPoseRad,
+    durationSec = 1.4,
+    onDone?: () => void,
+  ) {
+    const viewer = viewerRef.current;
+    const Cesium = cesiumRef.current;
+    if (!viewer || !Cesium || viewer.isDestroyed()) {
+      onDone?.();
+      return;
+    }
+    cancelActiveFlights();
+    const fromPose = readCurrentCameraPoseRad() ?? targetPose;
+    const sanitizedFromAlt = Math.max(80, Math.min(45_000, fromPose.altM));
+    const sanitizedFromPitch = Math.max(degToRad(-85), Math.min(degToRad(-12), fromPose.pitchRad));
+    const dur = Math.max(0.35, durationSec);
+    let elapsedSec = 0;
+
+    activeFlightOwnerRef.current = "story";
+    activeFlightControllerRef.current = (_nowMs, dtSec) => {
+      elapsedSec += dtSec;
+      const rawT = Math.min(1, elapsedSec / dur);
+      const w = smootherstep(rawT);
+      const hDelta = shortestAngleDeltaRad(fromPose.headingRad, targetPose.headingRad);
+      applyCameraPoseRad({
+        lng: fromPose.lng + (targetPose.lng - fromPose.lng) * w,
+        lat: fromPose.lat + (targetPose.lat - fromPose.lat) * w,
+        altM: sanitizedFromAlt + (targetPose.altM - sanitizedFromAlt) * w,
+        headingRad: normalizeRadians(fromPose.headingRad + hDelta * w),
+        pitchRad: sanitizedFromPitch + (targetPose.pitchRad - sanitizedFromPitch) * w,
+        rollRad: (fromPose.rollRad ?? 0) * (1 - w),
+      });
+      if (rawT >= 1) {
+        activeFlightControllerRef.current = null;
+        activeFlightOwnerRef.current = null;
+        applyCameraPoseRad(targetPose, true);
+        onDone?.();
+      }
+    };
+  }
+
+  // Smoothly apply external camera intents (e.g. North, Top-down, Reset) with zero-spin shortest-arc math
   useEffect(() => {
     const viewer = viewerRef.current;
     const Cesium = cesiumRef.current;
     if (!viewer || !Cesium || !camera || viewer.isDestroyed()) return;
-    // Ignore echoes of poses we emitted ourselves, and never fight a scripted flight.
     if (camera === lastEmittedCameraRef.current) return;
     if (activeFlightControllerRef.current !== null) return;
     if (
@@ -1127,21 +1146,28 @@ export default function CesiumRenderer({
       Math.abs(lastCameraRef.current.longitude - camera.longitude) < 0.0001 &&
       Math.abs(lastCameraRef.current.latitude - camera.latitude) < 0.0001 &&
       Math.abs((lastCameraRef.current.height ?? 0) - camera.height) < 5 &&
-      Math.abs(lastCameraRef.current.heading - camera.heading) < 0.2 &&
-      Math.abs(lastCameraRef.current.pitch - camera.pitch) < 0.2
+      Math.abs(
+        shortestAngleDeltaRad(
+          degToRad(lastCameraRef.current.heading),
+          degToRad(camera.heading),
+        ),
+      ) < degToRad(0.5) &&
+      Math.abs(lastCameraRef.current.pitch - camera.pitch) < 0.3
     ) {
       return;
     }
     lastCameraRef.current = camera;
-    viewer.camera.flyTo({
-      destination: Cesium.Cartesian3.fromDegrees(camera.longitude, camera.latitude, camera.height),
-      orientation: {
-        heading: Cesium.Math.toRadians(camera.heading),
-        pitch: Cesium.Math.toRadians(camera.pitch),
-        roll: 0,
+    flySmoothToPose(
+      {
+        lng: camera.longitude,
+        lat: camera.latitude,
+        altM: camera.height,
+        headingRad: normalizeRadians(degToRad(camera.heading)),
+        pitchRad: degToRad(camera.pitch),
+        rollRad: 0,
       },
-      duration: 1.0,
-    });
+      1.0,
+    );
   }, [camera]);
 
   useEffect(() => {
@@ -1180,17 +1206,14 @@ export default function CesiumRenderer({
   function handleSelectCockpit(entity: MapEntity) {
     const viewer = viewerRef.current;
     const Cesium = cesiumRef.current;
-    if (!viewer || !Cesium) return;
+    if (!viewer || !Cesium || viewer.isDestroyed()) return;
 
     if (activeCockpitEntityId === entity.id) {
-      cockpitUnbindRef.current?.();
-      cockpitUnbindRef.current = null;
-      setActiveCockpitEntityId(null);
+      cancelActiveFlights();
       return;
     }
 
-    cockpitUnbindRef.current?.();
-    cockpitUnbindRef.current = null;
+    cancelActiveFlights();
 
     const cesiumEntity = viewer.entities.getById(`entity-${entity.id}`);
     if (!cesiumEntity) return;
@@ -1209,34 +1232,31 @@ export default function CesiumRenderer({
   function handleFlyTo(entity: MapEntity) {
     const viewer = viewerRef.current;
     const Cesium = cesiumRef.current;
-    if (!viewer || !Cesium) return;
-
-    cockpitUnbindRef.current?.();
-    cockpitUnbindRef.current = null;
-    setActiveCockpitEntityId(null);
+    if (!viewer || !Cesium || viewer.isDestroyed()) return;
 
     const latDeg = entity.position.latitude;
     const lngDeg = entity.position.longitude;
-    const baseline = getTopographicBaseline(latDeg, lngDeg);
+    if (!Number.isFinite(latDeg) || !Number.isFinite(lngDeg) || (Math.abs(latDeg) < 0.0001 && Math.abs(lngDeg) < 0.0001)) {
+      return;
+    }
 
-    const carto = Cesium.Cartographic.fromDegrees(lngDeg, latDeg);
-    const measuredHeight = viewer.scene.globe?.getHeight(carto);
-    const groundHeight = measuredHeight && measuredHeight > baseline * 0.7 ? measuredHeight : baseline;
-    const safeFlightAlt = groundHeight + (entity.type === "balloon" ? 450 : 850);
+    const groundHeight = resolveGroundHeightFast(lngDeg, latDeg);
+    const aglM = entity.type === "balloon" ? 380 : 620;
+    const headingDeg = entity.headingDeg ?? radToDeg(viewer.camera.heading);
+    const pitchDeg = -28;
+    const { camLat, camLng } = computePitchedCameraOffset(latDeg, lngDeg, aglM, headingDeg, pitchDeg, 1.0);
 
-    viewer.camera.flyTo({
-      destination: Cesium.Cartesian3.fromDegrees(
-        lngDeg,
-        latDeg,
-        safeFlightAlt,
-      ),
-      orientation: {
-        heading: Cesium.Math.toRadians(entity.headingDeg ?? 0),
-        pitch: Cesium.Math.toRadians(-28),
-        roll: 0,
+    flySmoothToPose(
+      {
+        lng: camLng,
+        lat: camLat,
+        altM: groundHeight + aglM,
+        headingRad: normalizeRadians(degToRad(headingDeg)),
+        pitchRad: degToRad(pitchDeg),
+        rollRad: 0,
       },
-      duration: 1.8,
-    });
+      1.35,
+    );
   }
 
   useEffect(() => {
@@ -1449,7 +1469,6 @@ export default function CesiumRenderer({
 
     if (options?.resetTrailToStart) {
       trailRevealDistMRef.current = 0;
-      lastBuiltRevealDistMRef.current = -1;
       updateProgressiveTrail(0, 18, undefined, true);
     }
 
@@ -1556,14 +1575,15 @@ export default function CesiumRenderer({
         let finalCamPose: CameraPoseRad;
         if (shot.kind === "overview") {
           const routeCoords: LngLat[] = path && path.coords.length >= 2 ? path.coords : [[lng, lat]];
-          const framing = computeCorridorAutoFraming(routeCoords);
+          const framing = computeCorridorAutoFraming(routeCoords, dataRef.current.terrainProfile);
           const heading = intentHeading ?? framing.headingDeg;
           const pitch = intentPitch ?? framing.pitchDeg;
-          const aglM =
+          const rawIntentAgl =
             intentHeight != null
-              ? Math.max(650, intentHeight < 2800 ? Math.max(intentHeight, 850) : intentHeight - groundHeight)
+              ? Math.max(550, intentHeight < 2800 ? intentHeight : intentHeight - groundHeight)
               : framing.overviewHeightM;
-          const { camLat, camLng } = computePitchedCameraOffset(lat, lng, aglM, heading, pitch, 1.08);
+          const aglM = Math.min(rawIntentAgl, framing.overviewHeightM * 1.15);
+          const { camLat, camLng } = computePitchedCameraOffset(lat, lng, aglM, heading, pitch, 1.0);
           finalCamPose = {
             lat: camLat,
             lng: camLng,
@@ -1594,13 +1614,14 @@ export default function CesiumRenderer({
             groundM: groundHeight,
             nextLegDistM,
             fallbackHeadingDeg: intentHeading != null ? intentHeading - 14 : currentHeadingDeg,
-            pitchDeg: intentPitch ?? (shot.kind === "hold" || shot.kind === "settle" ? -30 : -32),
+            pitchDeg: intentPitch ?? (shot.kind === "hold" || shot.kind === "settle" ? -28 : -30),
+            terrainProfile: dataRef.current.terrainProfile,
           });
-          if (intentHeight != null) {
-            const aglM = Math.max(650, intentHeight < 2800 ? Math.max(intentHeight, 850) : intentHeight - groundHeight);
+          if (intentHeight != null && intentHeight < 12000) {
+            const aglM = Math.max(480, Math.min(1800, intentHeight < 2800 ? intentHeight : intentHeight - groundHeight));
             const headingDeg = radToDeg(finalCamPose.headingRad);
             const pitchDeg = radToDeg(finalCamPose.pitchRad);
-            const { camLat, camLng } = computePitchedCameraOffset(lat, lng, aglM, headingDeg, pitchDeg, 1.18);
+            const { camLat, camLng } = computePitchedCameraOffset(lat, lng, aglM, headingDeg, pitchDeg, 1.05);
             finalCamPose = { ...finalCamPose, lat: camLat, lng: camLng, altM: groundHeight + aglM };
           }
         }
@@ -1671,7 +1692,8 @@ export default function CesiumRenderer({
         groundM: groundH,
         nextLegDistM,
         fallbackHeadingDeg: liveHudCamera?.heading ?? camera?.heading ?? 0,
-        pitchDeg: -30,
+        pitchDeg: -28,
+        terrainProfile: dataRef.current.terrainProfile,
       });
 
       flyAlongTrailCorridor({
@@ -1805,6 +1827,12 @@ export default function CesiumRenderer({
     const visitedMilestones = new Set<string>();
     let currentDistM =
       trailCruiseProgressRef.current >= 0.99 ? 0 : trailCruiseProgressRef.current * path.totalLengthM;
+    // Skip milestone dwell if we start right on top of the origin beat so cruise moves at t=0
+    for (const m of milestones) {
+      if (Math.abs(m.distM - currentDistM) <= 250) {
+        visitedMilestones.add(m.item.id);
+      }
+    }
     let entryFromPose = readCurrentCameraPoseRad() ?? {
       lng: path.coords[0][0],
       lat: path.coords[0][1],
@@ -1825,8 +1853,17 @@ export default function CesiumRenderer({
     let postDwellElapsedSec = 2.0;
 
     const initSample = sampleArcLengthPath(path, currentDistM);
-    const initSpeedMps = computeCruiseSpeedMps(path.totalLengthM, playbackSpeedRef.current);
-    const initEnv = computeCruiseFlightEnvelope(initSpeedMps, cruisePerspectiveRef.current);
+    const activeTerrainProfile = dataRef.current.terrainProfile;
+    const initSpeedMps = computeCruiseSpeedMps(
+      path.totalLengthM,
+      playbackSpeedRef.current,
+      activeTerrainProfile,
+    );
+    const initEnv = computeCruiseFlightEnvelope(
+      initSpeedMps,
+      cruisePerspectiveRef.current,
+      activeTerrainProfile,
+    );
     let cachedGroundM = resolveGroundHeightFast(initSample.coord[0], initSample.coord[1]);
     let smoothedGroundM = cachedGroundM;
     let smoothedCraftAltM: number | null = cachedGroundM + initEnv.craftAglM;
@@ -1843,6 +1880,9 @@ export default function CesiumRenderer({
         restartCruiseSignalRef.current = false;
         currentDistM = 0;
         visitedMilestones.clear();
+        for (const m of milestones) {
+          if (m.distM <= 250) visitedMilestones.add(m.item.id);
+        }
         dwellRemainingSec = 0;
         postDwellElapsedSec = 2.0;
         entryElapsedSec = 0;
@@ -1867,8 +1907,9 @@ export default function CesiumRenderer({
       }
 
       const speedMult = playbackSpeedRef.current;
-      const baseSpeedMps = computeCruiseSpeedMps(path.totalLengthM, speedMult);
-      const env = computeCruiseFlightEnvelope(baseSpeedMps, activePerspective);
+      const cruiseProfile = dataRef.current.terrainProfile;
+      const baseSpeedMps = computeCruiseSpeedMps(path.totalLengthM, speedMult, cruiseProfile);
+      const env = computeCruiseFlightEnvelope(baseSpeedMps, activePerspective, cruiseProfile);
 
       let nextMilestoneDistM: number | null = null;
       for (const m of milestones) {
@@ -2062,82 +2103,102 @@ export default function CesiumRenderer({
 
     if (toolName === "fly_to_location" && args.location_name) {
       const loc = String(args.location_name).toLowerCase();
-      let targetLat = -1.5;
-      let targetLng = 35.15;
-      let alt = (args.altitude_m as number) || 3000;
+      let targetLat: number | null = null;
+      let targetLng: number | null = null;
+      let alt = (args.altitude_m as number) || 1800;
 
       // Check dynamic story stops first
       const matchedStop = dataRef.current.storyItems.find(
-        (it) => it.location && (it.title.toLowerCase().includes(loc) || it.location_label?.toLowerCase().includes(loc)),
+        (it) =>
+          it.location &&
+          ((it.title || "").toLowerCase().includes(loc) ||
+            (it.location_label || "").toLowerCase().includes(loc)),
       );
       if (matchedStop?.location) {
         targetLat = matchedStop.location.lat;
         targetLng = matchedStop.location.lng;
-        alt = 2600;
+        alt = 1600;
       } else if (loc.includes("mara river") || loc.includes("mara")) {
         targetLat = -1.55;
         targetLng = 35.05;
-        alt = 2400;
+        alt = 1800;
       } else if (loc.includes("seronera")) {
         targetLat = -2.35;
         targetLng = 34.88;
-        alt = 2400;
+        alt = 1900;
       } else if (loc.includes("ngorongoro")) {
         targetLat = -3.216;
         targetLng = 35.534;
-        alt = 3200;
+        alt = 2400;
       } else if (loc.includes("serengeti")) {
         targetLat = -2.333;
         targetLng = 34.833;
-        alt = 3500;
+        alt = 2600;
       } else if (loc.includes("bwindi")) {
         targetLat = -1.033;
         targetLng = 29.667;
-        alt = 3200;
+        alt = 2200;
       } else if (loc.includes("kazinga") || loc.includes("queen elizabeth")) {
         targetLat = -0.198;
         targetLng = 30.076;
-        alt = 2800;
+        alt = 1900;
       } else if (loc.includes("entebbe")) {
         targetLat = 0.051;
         targetLng = 32.463;
-        alt = 3200;
+        alt = 2000;
       } else if (loc.includes("mbarara")) {
         targetLat = -0.607;
         targetLng = 30.654;
-        alt = 2800;
+        alt = 2000;
       } else if (loc.includes("ishasha")) {
         targetLat = -0.589;
         targetLng = 29.702;
-        alt = 2600;
+        alt = 1800;
       } else if (loc.includes("jinja") || loc.includes("itanda") || loc.includes("nile") || loc.includes("rafting") || loc.includes("bujagali")) {
         targetLat = 0.5750;
         targetLng = 33.0645;
-        alt = 1800;
+        alt = 1400;
       } else if (loc.includes("rwenzori") || loc.includes("margherita") || loc.includes("stanley") || loc.includes("bujuku")) {
         targetLat = 0.3855;
         targetLng = 29.8719;
-        alt = 5600;
+        alt = 2200;
+      } else if (loc.includes("elgon") || loc.includes("sipi") || loc.includes("wagagai")) {
+        targetLat = 1.1210;
+        targetLng = 34.5420;
+        alt = 2200;
       }
 
-      cockpitUnbindRef.current?.();
-      cockpitUnbindRef.current = null;
-      setActiveCockpitEntityId(null);
-      viewer.camera.flyTo({
-        destination: Cesium.Cartesian3.fromDegrees(targetLng, targetLat, alt),
-        orientation: {
-          heading: 0,
-          pitch: Cesium.Math.toRadians(-35),
-          roll: 0,
+      if (targetLat == null || targetLng == null) {
+        return;
+      }
+
+      const groundM = resolveGroundHeightFast(targetLng, targetLat);
+      const aglM = Math.max(450, Math.min(2600, alt > groundM ? alt - groundM : alt));
+      const keepHeadingDeg = liveHudCamera?.heading ?? 0;
+      const pitchDeg = -30;
+      const { camLat, camLng } = computePitchedCameraOffset(
+        targetLat,
+        targetLng,
+        aglM,
+        keepHeadingDeg,
+        pitchDeg,
+        1.0,
+      );
+      flySmoothToPose(
+        {
+          lng: camLng,
+          lat: camLat,
+          altM: groundM + aglM,
+          headingRad: normalizeRadians(degToRad(keepHeadingDeg)),
+          pitchRad: degToRad(pitchDeg),
+          rollRad: 0,
         },
-      });
+        1.4,
+      );
     } else if (toolName === "zoom_to_globe") {
-      cockpitUnbindRef.current?.();
-      cockpitUnbindRef.current = null;
-      setActiveCockpitEntityId(null);
-      viewer.camera.flyTo({
-        destination: Cesium.Cartesian3.fromDegrees(35.0, -2.0, 1800000),
-      });
+      cancelActiveFlights();
+      hasCenteredCorridorRef.current = false;
+      centerOnCorridorIfNeeded();
     } else if (toolName === "enter_cockpit_view") {
       const targetEntity =
         (args.contact_id ? entities.find((e) => e.id === args.contact_id) : entities[0]) ?? null;
@@ -2157,16 +2218,28 @@ export default function CesiumRenderer({
       setIsTrailCruising((prev) => !prev);
     } else if (toolName === "pause_trail_cruise") {
       setIsTrailCruisePaused((prev) => !prev);
+    } else if (toolName === "next_beat" && replayShots.length > 0) {
+      setIsPlayingReplay(false);
+      handleSeekShot(Math.min(replayShots.length - 1, currentShotIndex + 1));
+    } else if (toolName === "prev_beat" && replayShots.length > 0) {
+      setIsPlayingReplay(false);
+      handleSeekShot(Math.max(0, currentShotIndex - 1));
+    } else if (toolName === "play_replay" && replayShots.length > 0) {
+      setIsTrailCruising(false);
+      setIsPlayingReplay(true);
     } else if (toolName === "reset_north") {
-      viewer.camera.flyTo({
-        destination: viewer.camera.position,
-        orientation: {
-          heading: 0,
-          pitch: Cesium.Math.toRadians(-55),
-          roll: 0,
-        },
-        duration: 1.2,
-      });
+      const pose = readCurrentCameraPoseRad();
+      if (pose) {
+        flySmoothToPose(
+          {
+            ...pose,
+            headingRad: 0,
+            pitchRad: degToRad(-42),
+            rollRad: 0,
+          },
+          1.1,
+        );
+      }
     } else if (toolName === "open_missions") {
       setIsMissionsOpen(true);
     } else if (toolName === "open_street_level") {
@@ -2177,26 +2250,28 @@ export default function CesiumRenderer({
   function handleLaunchMission(mission: FieldMission) {
     const viewer = viewerRef.current;
     const Cesium = cesiumRef.current;
-    if (!viewer || !Cesium) return;
+    if (!viewer || !Cesium || viewer.isDestroyed()) return;
 
     setActiveMission(mission);
-    cockpitUnbindRef.current?.();
-    cockpitUnbindRef.current = null;
-    setActiveCockpitEntityId(null);
-
-    viewer.camera.flyTo({
-      destination: Cesium.Cartesian3.fromDegrees(
-        mission.camera.longitude,
-        mission.camera.latitude,
-        mission.camera.height,
+    const groundM = resolveGroundHeightFast(mission.camera.longitude, mission.camera.latitude);
+    const aglM = Math.max(
+      450,
+      Math.min(
+        2600,
+        mission.camera.height > groundM ? mission.camera.height - groundM : mission.camera.height,
       ),
-      orientation: {
-        heading: Cesium.Math.toRadians(mission.camera.heading),
-        pitch: Cesium.Math.toRadians(mission.camera.pitch),
-        roll: 0,
+    );
+    flySmoothToPose(
+      {
+        lng: mission.camera.longitude,
+        lat: mission.camera.latitude,
+        altM: groundM + aglM,
+        headingRad: normalizeRadians(degToRad(mission.camera.heading)),
+        pitchRad: degToRad(mission.camera.pitch),
+        rollRad: 0,
       },
-      duration: 2.2,
-    });
+      1.6,
+    );
 
     if (onSelectPreset) {
       onSelectPreset(mission.recommendedPreset);
@@ -2228,24 +2303,21 @@ export default function CesiumRenderer({
   function handleJumpCockpitAtLocation(lat: number, lng: number, heading: number) {
     const viewer = viewerRef.current;
     const Cesium = cesiumRef.current;
-    if (!viewer || !Cesium) return;
+    if (!viewer || !Cesium || viewer.isDestroyed()) return;
 
-    cockpitUnbindRef.current?.();
-    cockpitUnbindRef.current = null;
-    setActiveCockpitEntityId(null);
-
-    const carto = Cesium.Cartographic.fromDegrees(lng, lat);
-    const groundHeight = viewer.scene.globe?.getHeight(carto) ?? 1500;
-    const safeHeight = groundHeight + 5.0;
-
-    viewer.camera.flyTo({
-      destination: Cesium.Cartesian3.fromDegrees(lng, lat, safeHeight),
-      orientation: {
-        heading: Cesium.Math.toRadians(heading),
-        pitch: 0,
-        roll: 0,
+    const groundHeight = resolveGroundHeightFast(lng, lat);
+    const safeHeight = groundHeight + 25.0;
+    flySmoothToPose(
+      {
+        lng,
+        lat,
+        altM: safeHeight,
+        headingRad: normalizeRadians(degToRad(heading)),
+        pitchRad: degToRad(-12),
+        rollRad: 0,
       },
-    });
+      1.2,
+    );
   }
 
   function handleSyncBearing(compassAngle: number) {
@@ -2284,18 +2356,17 @@ export default function CesiumRenderer({
             onOpenMissions={() => setIsMissionsOpen(true)}
             onOpenStreetLevel={() => setIsStreetLevelOpen(true)}
             onResetNorth={() => {
-              const viewer = viewerRef.current;
-              const Cesium = cesiumRef.current;
-              if (!viewer || !Cesium || viewer.isDestroyed()) return;
-              viewer.camera.flyTo({
-                destination: viewer.camera.position,
-                orientation: {
-                  heading: 0,
-                  pitch: Cesium.Math.toRadians(-55),
-                  roll: 0,
+              const pose = readCurrentCameraPoseRad();
+              if (!pose) return;
+              flySmoothToPose(
+                {
+                  ...pose,
+                  headingRad: 0,
+                  pitchRad: degToRad(-42),
+                  rollRad: 0,
                 },
-                duration: 1.2,
-              });
+                1.1,
+              );
             }}
           />
           <DetectionOverlay
@@ -2311,6 +2382,7 @@ export default function CesiumRenderer({
                 ? { latitude: (liveHudCamera ?? camera)!.latitude, longitude: (liveHudCamera ?? camera)!.longitude }
                 : null
             }
+            forceClosed={isTrailCruising}
             activeCockpitEntityId={activeCockpitEntityId}
             onSelectCockpit={handleSelectCockpit}
             onFlyTo={handleFlyTo}
@@ -2328,6 +2400,7 @@ export default function CesiumRenderer({
             beatNumber={replayShots.length > 0 ? currentShotIndex + 1 : undefined}
             totalBeats={replayShots.length > 0 ? replayShots.length : undefined}
             isSettled={isCameraSettled}
+            forceCollapsed={isTrailCruising}
             isEditMode={isEditMode}
             onSaveBeat={onSaveBeat}
             onClose={() => setActiveWitnessStop(null)}
@@ -2396,7 +2469,7 @@ export default function CesiumRenderer({
               setIsTrailCruisePaused(false);
             }}
           />
-          {replayShots.length > 0 && (
+          {replayShots.length > 0 && !isTrailCruising && (
             <ReplayTimelineBar
               shots={replayShots}
               storyItems={storyItems}

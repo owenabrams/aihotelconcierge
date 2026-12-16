@@ -142,4 +142,5 @@ class JourneyStoryPage(BaseModel):
     items: list[JourneyStoryItem]
     segments: list[JourneyStorySegment]
     sources: list[JourneyStorySourceStatus]
+    terrain_profile: dict | None = None
     next_cursor: str | None = None

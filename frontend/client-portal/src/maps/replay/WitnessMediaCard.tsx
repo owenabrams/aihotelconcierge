@@ -26,6 +26,7 @@ type Props = {
   beatNumber?: number;
   totalBeats?: number;
   isSettled?: boolean;
+  forceCollapsed?: boolean;
   onClose?: () => void;
   onResumeTour?: () => void;
   onStepBeat?: (delta: number) => void;
@@ -205,6 +206,7 @@ export function WitnessMediaCard({
   beatNumber,
   totalBeats,
   isSettled = true,
+  forceCollapsed = false,
   onClose,
   onResumeTour,
   onStepBeat,
@@ -237,9 +239,15 @@ export function WitnessMediaCard({
       setIsEditing(false);
       // On short embedded maps start minimized so the card never buries the route.
       const mapHeight = viewer && !viewer.isDestroyed() ? viewer.scene.canvas.clientHeight : 0;
-      setIsCollapsed(mapHeight > 0 && mapHeight < 460);
+      setIsCollapsed(forceCollapsed || (mapHeight > 0 && mapHeight < 460));
     }
   }, [stop?.id]);
+
+  useEffect(() => {
+    if (forceCollapsed) {
+      setIsCollapsed(true);
+    }
+  }, [forceCollapsed]);
 
   useEffect(() => {
     if (!stop || !stop.location || !viewer || !Cesium || viewer.isDestroyed()) {
@@ -654,7 +662,9 @@ export function WitnessMediaCard({
                   </a>
                 )}
               </div>
-              <h3 className="witness-title">{stop.title || "Field Observation"}</h3>
+              <h3 className="witness-title">
+                {(stop.title || "Field Observation").replace(/_/g, " ")}
+              </h3>
               <p className="witness-note">{rangerNote}</p>
 
               {stop.location && (

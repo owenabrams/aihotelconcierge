@@ -23,6 +23,7 @@ type Props = {
   segments?: JourneyStorySegment[];
   /** Full list of journey story items (days, lodges, sightings). */
   storyItems?: JourneyStoryItem[];
+  terrainProfile?: import("../types").TerrainProfile | null;
   trailCompanions?: TrailCompanionItem[];
   autoLoad?: boolean;
   onSelectStop?: (stopId: string) => void;
@@ -38,6 +39,7 @@ export function JourneyReplay3D({
   selectedStop,
   segments = [],
   storyItems = [],
+  terrainProfile = null,
   trailCompanions: trailCompanionsProp,
   autoLoad = false,
   onSelectStop,
@@ -138,6 +140,7 @@ export function JourneyReplay3D({
         trailSegments={segments.map(segmentFromJourneyStory)}
         replayShots={effectiveReplayShots}
         storyItems={storyItems}
+        terrainProfile={terrainProfile}
         entities={entities}
         onSelectStop={onSelectStop}
         onLogEncounter={onLogEncounter}
@@ -260,11 +263,11 @@ function buildDefaultEntities(
     if (pool.length >= 2) {
       const idx = Math.min(pool.length - 1, Math.max(0, Math.round(fraction * (pool.length - 1))));
       return {
-        lat: pool[idx].lat + dLat * 0.25,
-        lng: pool[idx].lng + dLng * 0.25,
+        lat: pool[idx].lat + dLat * 0.04,
+        lng: pool[idx].lng + dLng * 0.04,
       };
     }
-    return { lat: lat + dLat, lng: lng + dLng };
+    return { lat: lat + dLat * 0.04, lng: lng + dLng * 0.04 };
   };
 
   const p0 = pointAt(0.0, 0, 0);

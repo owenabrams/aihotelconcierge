@@ -171,6 +171,7 @@ function JourneyReplayContent({ safariCase, proposalToken, onBack, memoirDownloa
             selectedStop={selectedStop}
             segments={state.story?.segments ?? []}
             storyItems={state.story?.items ?? []}
+            terrainProfile={state.story?.terrain_profile ?? null}
             autoLoad={true}
             onSelectStop={selectReplayStop}
             onClose={onBack}

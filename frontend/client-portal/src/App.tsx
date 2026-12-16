@@ -1030,12 +1030,30 @@ export default function App(): ReactElement {
     );
   } else if (safariCase.current_step === "POST_TRIP") {
     // When the memoir's "View interactive trail map" link is clicked
-    // (?view=map), show the in-trip map with the traveller's recorded
-    // trail, sightings, and lodge waypoints from their completed journey.
+    // (?view=map), show the in-trip map; when ?mode=3d is requested on a
+    // completed showcase expedition (e.g. Mount Elgon), launch straight into
+    // the 3D Journey Replay surface.
     const mapParams = new URLSearchParams(window.location.search);
     const wantsMapView = mapParams.get("view") === "map" && mapParams.get("mode") === "post_trip";
+    const wantsPostTrip3d = mapParams.get("mode") === "3d" || mapParams.get("view") === "3d" || mapParams.get("view") === "globe";
     if (wantsMapView) {
       mainContent = <MemoirMapView safariCase={safariCase} proposalToken={proposalToken} />;
+    } else if (wantsPostTrip3d) {
+      mainContent = (
+        <MemoirMapView
+          safariCase={safariCase}
+          proposalToken={proposalToken}
+          onBack={() => {
+            const url = new URL(window.location.href);
+            url.searchParams.delete("mode");
+            if (url.searchParams.get("view") === "3d" || url.searchParams.get("view") === "globe") {
+              url.searchParams.delete("view");
+            }
+            window.history.replaceState({}, "", url.toString());
+            setUniversalView("standard");
+          }}
+        />
+      );
     } else {
       mainContent = (
         <PostTripView

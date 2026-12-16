@@ -1413,6 +1413,7 @@ function InTripStoryContent(props: InTripStorySurfaceProps): ReactElement {
                     selectedStop={selection.selectedStop}
                     segments={story.story?.segments ?? []}
                     storyItems={story.story?.items ?? []}
+                    terrainProfile={story.story?.terrain_profile ?? null}
                     trailCompanions={props.trailCompanions}
                     autoLoad={true}
                     onSelectStop={selection.selectStop}

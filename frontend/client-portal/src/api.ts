@@ -42,6 +42,7 @@ import {
   saveOfflineGuide,
   type OfflineGuidePayload,
 } from "./offline/offlineGuideCache";
+import { resolveClientPortalUrl } from "./lib/assetUrl";
 
 const TOKEN_STORAGE_KEY = "safari_client_token";
 let memoryToken: string | null = null;
@@ -1587,7 +1588,7 @@ export type StudioExpeditionCreateResponse = {
 export async function createStudioExpedition(
   payload: StudioExpeditionCreateRequest,
 ): Promise<StudioExpeditionCreateResponse> {
-  const resp = await fetch("/api/expeditions/studio-create", {
+  const resp = await fetch(resolveClientPortalUrl("/api/expeditions/studio-create"), {
     method: "POST",
     headers: {
       "Content-Type": "application/json",

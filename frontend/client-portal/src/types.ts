@@ -690,6 +690,30 @@ export type ReplayShotsResponse = {
   shots: AuthoredReplayShot[];
 };
 
+export type TerrainArchetype = "alpine" | "river_gorge" | "savannah_plains" | "coastal_lake";
+
+export type TerrainSamplePoint = {
+  lat: number;
+  lng: number;
+  elev_m: number;
+};
+
+export type TerrainProfile = {
+  archetype: TerrainArchetype;
+  min_elev_m: number;
+  max_elev_m: number;
+  relief_m: number;
+  p90_slope_deg: number;
+  corridor_length_m: number;
+  recommended_overview_agl_m: number;
+  recommended_beat_agl_m: number;
+  recommended_cruise_agl_m: number;
+  recommended_cruise_speed_mps: number;
+  recommended_pitch_deg: number;
+  elevation_source: string;
+  sample_points: TerrainSamplePoint[];
+};
+
 export type JourneyStoryPage = {
   schema_version: "journey_story.v1";
   case_id: string;
@@ -711,6 +735,7 @@ export type JourneyStoryPage = {
     fetched_at: string | null;
     expires_at: string | null;
   }>;
+  terrain_profile?: TerrainProfile | null;
   next_cursor: string | null;
 };
 

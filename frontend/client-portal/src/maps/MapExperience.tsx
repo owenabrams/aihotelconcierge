@@ -108,6 +108,8 @@ type Props = {
   replayShots?: import("../types").AuthoredReplayShot[];
   /** Full list of journey story items (days, lodges, sightings). */
   storyItems?: import("../types").JourneyStoryItem[];
+  /** Calibrated server-side DEM terrain profile for mountain/river/plains flight tuning. */
+  terrainProfile?: import("../types").TerrainProfile | null;
   /** Callback when user selects a stop. */
   onSelectStop?: (stopId: string) => void;
   /** Open 'We Met Here' encounter modal from 3D contacts roster. */
@@ -119,7 +121,7 @@ function target(stop: JourneyStoryItem | null): { longitude: number; latitude: n
 }
 
 /** One-canvas renderer host. Provider selection is server-configured and every switch unmounts the old renderer. */
-export function MapExperience({ caseId, config, selectedStop, onClose, entities = [], trailSegments = [], replayShots = [], storyItems = [], onSelectStop, onLogEncounter }: Props): ReactElement {
+export function MapExperience({ caseId, config, selectedStop, onClose, entities = [], trailSegments = [], replayShots = [], storyItems = [], terrainProfile = null, onSelectStop, onLogEncounter }: Props): ReactElement {
   const [requestedSource, setRequestedSource] = useState<MapSourceId | null>(null);
   const [preset, setPreset] = useState<MapPresetId>("natural");
   const [layers, setLayers] = useState<Record<MapLayerId, boolean>>(() => ({
@@ -496,6 +498,7 @@ export function MapExperience({ caseId, config, selectedStop, onClose, entities 
     trailSegments: visibleTrailSegments,
     replayShots,
     storyItems: visibleStoryItems,
+    terrainProfile,
     selectedStop,
     onSelectStop,
     onSelectPreset: setPreset,

@@ -9,7 +9,7 @@
  * 1.8m AGL eye-level "cockpit" view.
  */
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ReactElement } from "react";
 import type { MapEntity, EntityType } from "../entities/entityModel";
 import { ENTITY_TYPE_LABELS } from "../entities/entityModel";
@@ -24,6 +24,7 @@ type Props = {
   entities: MapEntity[];
   centerPosition: { latitude: number; longitude: number } | null;
   activeCockpitEntityId?: string | null;
+  forceClosed?: boolean;
   onSelectCockpit: (entity: MapEntity) => void;
   onFlyTo: (entity: MapEntity) => void;
   onLogEncounter?: (entity: MapEntity) => void;
@@ -31,20 +32,39 @@ type Props = {
 
 const MAX_PROXIMITY_KM = 250.0;
 
+function hasValidCoords(entity: MapEntity): boolean {
+  const lat = entity.position?.latitude;
+  const lng = entity.position?.longitude;
+  if (typeof lat !== "number" || typeof lng !== "number") return false;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return false;
+  if (Math.abs(lat) < 0.0001 && Math.abs(lng) < 0.0001) return false;
+  return true;
+}
+
 export function ContactsDrawer({
   entities,
   centerPosition,
   activeCockpitEntityId,
+  forceClosed = false,
   onSelectCockpit,
   onFlyTo,
   onLogEncounter,
 }: Props): ReactElement {
   const [isOpen, setIsOpen] = useState(false);
+  const [showAllFleet, setShowAllFleet] = useState(false);
   const [typeFilter, setTypeFilter] = useState<EntityType | "all">("all");
 
-  const contactsInRoster = useMemo(() => {
+  useEffect(() => {
+    if (forceClosed) {
+      setIsOpen(false);
+    }
+  }, [forceClosed]);
+
+  const allContactsWithDistance = useMemo(() => {
+    const validEntities = entities.filter(hasValidCoords);
     if (!centerPosition) {
-      return entities.map((entity) => ({
+      return validEntities.map((entity) => ({
         entity,
         distKm: 0,
         bearing: 0,
@@ -52,7 +72,7 @@ export function ContactsDrawer({
       }));
     }
 
-    return entities
+    return validEntities
       .map((entity) => {
         const distKm = calculateHaversineDistanceKm(
           centerPosition.latitude,
@@ -75,6 +95,23 @@ export function ContactsDrawer({
       })
       .sort((a, b) => a.distKm - b.distKm);
   }, [entities, centerPosition]);
+
+  const nearbyCount = useMemo(
+    () =>
+      centerPosition
+        ? allContactsWithDistance.filter((c) => c.distKm <= MAX_PROXIMITY_KM).length
+        : allContactsWithDistance.length,
+    [allContactsWithDistance, centerPosition],
+  );
+
+  const contactsInRoster = useMemo(() => {
+    if (!centerPosition || showAllFleet || nearbyCount === 0) {
+      return allContactsWithDistance;
+    }
+    return allContactsWithDistance.filter((item) => item.distKm <= MAX_PROXIMITY_KM);
+  }, [allContactsWithDistance, centerPosition, showAllFleet, nearbyCount]);
+
+  const hiddenDistantCount = Math.max(0, allContactsWithDistance.length - contactsInRoster.length);
 
   const filteredContacts = useMemo(() => {
     if (typeFilter === "all") return contactsInRoster;
@@ -220,6 +257,16 @@ export function ContactsDrawer({
             >
               Balloons
             </button>
+            {(hiddenDistantCount > 0 || showAllFleet) && (
+              <button
+                type="button"
+                className={`filter-pill ${showAllFleet ? "active" : ""}`}
+                onClick={() => setShowAllFleet((prev) => !prev)}
+                title="Toggle fleet parties more than 250 km away"
+              >
+                {showAllFleet ? "Local 250km" : `+${hiddenDistantCount} Distant`}
+              </button>
+            )}
           </div>
 
           <div className="contacts-list">

@@ -86,6 +86,18 @@ export function getTopographicBaseline(latDeg: number, lngDeg: number): number {
       if (lngDeg < 29.995) return 2020; // Kurt Shafer Bridge & montane forest (2,050m)
       return 1620; // Nyakalengija RMS Base (1,615m)
     }
+    // Mount Elgon & Sipi Falls (Mbale 1,140m -> Sipi 1,775m -> Wagagai 4,321m)
+    if (latDeg >= 0.95 && latDeg <= 1.50 && lngDeg >= 34.10 && lngDeg <= 34.70) {
+      if (lngDeg >= 34.52 && latDeg >= 1.08 && latDeg <= 1.20) return 4280;
+      if (lngDeg >= 34.47) return 3520;
+      if (lngDeg >= 34.39) return 2100;
+      if (latDeg >= 1.28) return 1775;
+      return 1200;
+    }
+    // Upper Victoria Nile / Jinja Gorge
+    if (latDeg >= 0.35 && latDeg <= 0.85 && lngDeg >= 32.85 && lngDeg <= 33.40) {
+      return 1135;
+    }
     // Uganda Bwindi Impenetrable Ridge
     if (latDeg < -0.85 && latDeg > -1.3 && lngDeg < 29.8) {
       return 2180; // Bwindi montane rainforest

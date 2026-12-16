@@ -4153,6 +4153,18 @@ async def sync_sighting(
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail=exc.errors()) from exc
 
+    from app.terrain_profile import fetch_dem_elevations, validate_wgs84_coord
+
+    if sync_req.lat is not None and sync_req.lng is not None:
+        try:
+            clean_lat, clean_lng = validate_wgs84_coord(sync_req.lat, sync_req.lng)
+            sync_req.lat = clean_lat
+            sync_req.lng = clean_lng
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    elif sync_req.lat is not None or sync_req.lng is not None:
+        raise HTTPException(status_code=422, detail="Both lat and lng are required when supplying sighting GPS coordinates.")
+
     _check_note_length(sync_req.note)
 
     photo_bytes: bytes | None = None
@@ -4274,6 +4286,18 @@ async def sync_sighting(
         if is_sensitive_species and "sensitive_species_sector_only" not in merged_tags:
             merged_tags.append("sensitive_species_sector_only")
 
+    resolved_elev_m = sync_req.elevation_m
+    if resolved_elev_m is None and canonical_lat is not None and canonical_lng is not None:
+        try:
+            elevs = await fetch_dem_elevations(
+                [(float(canonical_lat), float(canonical_lng))],
+                api_key=get_settings().GOOGLE_MAPS_API_KEY,
+            )
+            if elevs:
+                resolved_elev_m = elevs[0]
+        except Exception:
+            resolved_elev_m = None
+
     record = SightingRecord(
         id=sync_req.sighting_id,
         captured_at=sync_req.captured_at,
@@ -4290,7 +4314,7 @@ async def sync_sighting(
         visibility_scope=effective_scope,
         person_name=sync_req.person_name.strip() if sync_req.person_name else None,
         person_role=sync_req.person_role.strip() if sync_req.person_role else None,
-        elevation_m=sync_req.elevation_m,
+        elevation_m=resolved_elev_m,
         species_slugs=normalized_species,
         tags=merged_tags,
         location_precision=(
@@ -20020,20 +20044,30 @@ async def mutate_route_waypoints(
     case = await _load_case_or_404(repo, case_id)
     principal = await require_case_access(case, authorization=authorization, token=t)
 
+    from app.terrain_profile import fetch_dem_elevations, validate_wgs84_coord
+
     # 1. Custom rope trail bending directly over roads, rivers, or terrain
     if body.action == "update_trail_geometry":
         if not body.trail_coordinates or len(body.trail_coordinates) < 2:
             raise HTTPException(status_code=400, detail="trail_coordinates must have at least 2 points")
+        validated_trail: list[tuple[float, float]] = []
+        for pt in body.trail_coordinates:
+            if len(pt) < 2:
+                raise HTTPException(status_code=422, detail="Each trail coordinate must contain [lat, lng]")
+            try:
+                validated_trail.append(validate_wgs84_coord(pt[0], pt[1]))
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
         base_ts = datetime.now(timezone.utc)
-        step_min = 120.0 / max(1, len(body.trail_coordinates) - 1)
+        step_min = 120.0 / max(1, len(validated_trail) - 1)
         case.location_trail = [
             {
-                "lat": round(float(pt[0]), 6),
-                "lng": round(float(pt[1]), 6),
+                "lat": pt[0],
+                "lng": pt[1],
                 "accuracy_m": 3.0,
                 "ts": (base_ts + timedelta(minutes=idx * step_min)).isoformat(),
             }
-            for idx, pt in enumerate(body.trail_coordinates)
+            for idx, pt in enumerate(validated_trail)
         ]
         await repo.save(case)
         return await _fresh_case_envelope(repo, manager, case_id, principal)
@@ -20053,10 +20087,21 @@ async def mutate_route_waypoints(
 
     if body.action == "add_stop":
         if body.lat is None or body.lng is None:
-            raise HTTPException(status_code=400, detail="lat and lng are required for add_stop")
+            raise HTTPException(status_code=422, detail="lat and lng are required for add_stop")
+        try:
+            stop_lat, stop_lng = validate_wgs84_coord(body.lat, body.lng)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         new_id = str(uuid.uuid4())
         stop_title = (body.title or "Added Waypoint").strip()
         stop_note = (body.note or stop_title).strip()
+        stop_elev = None
+        try:
+            elevs = await fetch_dem_elevations([(stop_lat, stop_lng)], api_key=get_settings().GOOGLE_MAPS_API_KEY)
+            if elevs:
+                stop_elev = elevs[0]
+        except Exception:
+            stop_elev = None
         
         # Video URL attachment
         if body.video_url:
@@ -20082,9 +20127,10 @@ async def mutate_route_waypoints(
             id=new_id,
             captured_at=target_ts,
             note=stop_note,
-            lat=round(float(body.lat), 6),
-            lng=round(float(body.lng), 6),
+            lat=stop_lat,
+            lng=stop_lng,
             accuracy_m=5.0,
+            elevation_m=stop_elev,
             photo=photo,
             species_slugs=[stop_title],
             provenance=f"Day {body.day} · Traveler Route Edit",
@@ -20284,21 +20330,37 @@ async def studio_create_expedition(
     """
     if len(body.waypoints) < 2:
         raise HTTPException(
-            status_code=400,
+            status_code=422,
             detail="At least 2 waypoints are required to build an expedition.",
         )
+
+    from app.terrain_profile import fetch_dem_elevations, validate_wgs84_coord
 
     now = datetime.now(timezone.utc)
     case_id = f"case_studio_{uuid.uuid4().hex[:8]}"
     token = f"tok_studio_{uuid.uuid4().hex[:12]}"
 
-    # Sort waypoints by day and sequence
+    # Sort waypoints by day and sequence & validate every coordinate upfront
     sorted_wps = sorted(body.waypoints, key=lambda w: w.day)
+    raw_coords: list[tuple[float, float]] = []
+    for idx, wp in enumerate(sorted_wps, start=1):
+        if not wp.name or not wp.name.strip():
+            raise HTTPException(status_code=422, detail=f"Waypoint #{idx} must have a name.")
+        try:
+            clean_lat, clean_lng = validate_wgs84_coord(wp.lat, wp.lng)
+            wp.lat = clean_lat
+            wp.lng = clean_lng
+            raw_coords.append((clean_lat, clean_lng))
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=f"Waypoint '{wp.name}': {exc}") from exc
+
+    dem_elevations = await fetch_dem_elevations(
+        raw_coords, api_key=get_settings().GOOGLE_MAPS_API_KEY
+    )
 
     # 1. Topological snapping and reversal elimination
     from app.road_network import snap_to_road_network, haversine_km, detect_region
 
-    raw_coords = [(w.lat, w.lng) for w in sorted_wps]
     region = detect_region(raw_coords) if body.region == "auto" else body.region
     snapped_coords = snap_to_road_network(raw_coords, region=region)
 
@@ -20348,7 +20410,8 @@ async def studio_create_expedition(
                 lat=round(wp.lat, 6),
                 lng=round(wp.lng, 6),
                 accuracy_m=3.5,
-                species_slugs=[f"{idx + 1:02d} · {wp.name}"],
+                elevation_m=wp.altitude_m if wp.altitude_m is not None else dem_elevations[idx],
+                species_slugs=[wp.name.strip()],
                 provenance=f"Day {wp.day} · {wp.name}",
                 location_source="client_gps",
                 location_precision="exact",
@@ -20419,32 +20482,30 @@ async def studio_create_expedition(
 
     await repo.create(new_case)
 
-    # 6. Save location samples
+    # 6. Save location samples via ORM (typed UTC datetimes for Postgres & SQLite compatibility)
     session = repo._session
+    from app.map_models import LocationSampleORM
+
+    expires_at_dt = now + timedelta(days=7)
     for i, pt in enumerate(trail):
-        sample_id = f"gps-studio-{i:03d}-{uuid.uuid4().hex[:6]}"
-        await session.execute(
-            text("""
-            INSERT INTO location_samples (
-                id, case_id, sample_id, participant_ref, source,
-                lat, lng, accuracy_m, captured_at, received_at, expires_at, created_at
-            ) VALUES (
-                :id, :case_id, :sample_id, 'traveler', 'own_gps',
-                :lat, :lng, 3.5, :captured_at, :received_at, :expires_at, :created_at
+        ts_dt = datetime.fromisoformat(str(pt["ts"]).replace("Z", "+00:00"))
+        session.add(
+            LocationSampleORM(
+                id=f"gps-studio-{i:03d}-{uuid.uuid4().hex[:6]}",
+                case_id=case_id,
+                sample_id=f"samp-{i:03d}",
+                participant_ref="traveler",
+                source="own_gps",
+                lat=float(pt["lat"]),
+                lng=float(pt["lng"]),
+                accuracy_m=3.5,
+                captured_at=ts_dt,
+                received_at=ts_dt,
+                expires_at=expires_at_dt,
+                created_at=ts_dt,
             )
-            """),
-            {
-                "id": sample_id,
-                "case_id": case_id,
-                "sample_id": f"samp-{i:03d}",
-                "lat": pt["lat"],
-                "lng": pt["lng"],
-                "captured_at": pt["ts"].replace("T", " ")[:19],
-                "received_at": pt["ts"].replace("T", " ")[:19],
-                "expires_at": (now + timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S"),
-                "created_at": pt["ts"].replace("T", " ")[:19],
-            },
         )
+    await session.flush()
 
     # 7. Author 3D Scene shots & JourneyReplay
     map_repo = MapRepository(session)

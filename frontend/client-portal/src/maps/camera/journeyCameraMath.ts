@@ -340,22 +340,43 @@ export function computeBeatFlightDurationSec(legDistanceM: number, playbackSpeed
   return clamp(baseSec / speed, 2.0, 16.0);
 }
 
+export type TerrainFlightProfile = {
+  archetype?: "alpine" | "river_gorge" | "savannah_plains" | "coastal_lake";
+  min_elev_m?: number;
+  max_elev_m?: number;
+  relief_m?: number;
+  recommended_overview_agl_m?: number;
+  recommended_beat_agl_m?: number;
+  recommended_cruise_agl_m?: number;
+  recommended_cruise_speed_mps?: number;
+  recommended_pitch_deg?: number;
+};
+
 /**
  * Constant real-world meters/sec bush-plane cruise speed calibrated to keep
- * ground flow buttery smooth and imagery tiles crisp (max 360 m/s at 1.0x).
+ * ground flow buttery smooth and imagery tiles crisp (capped <= 125 m/s at 1.0x).
  */
-export function computeCruiseSpeedMps(totalLengthM: number, playbackSpeed: number): number {
-  const baseMps = clamp(totalLengthM / 220, 55, 360);
+export function computeCruiseSpeedMps(
+  totalLengthM: number,
+  playbackSpeed: number,
+  terrainProfile?: TerrainFlightProfile | null,
+): number {
+  const profiled = terrainProfile?.recommended_cruise_speed_mps;
+  const baseMps =
+    typeof profiled === "number" && Number.isFinite(profiled) && profiled > 0
+      ? clamp(profiled, 22, 125)
+      : clamp(totalLengthM / 280, 32, 115);
   return baseMps * Math.max(0.1, playbackSpeed);
 }
 
 /**
  * Dynamically scale flight altitude and 3rd-person standoff with ground speed
- * so angular terrain motion stays within <= 0.45 rad/s and never blurs tiles.
+ * and terrain archetype so rivers stay intimate, mountains clear ridges, and plains glide smoothly.
  */
 export function computeCruiseFlightEnvelope(
   speedMps: number,
   perspective: "chase" | "cockpit",
+  terrainProfile?: TerrainFlightProfile | null,
 ): {
   craftAglM: number;
   minSafetyAglM: number;
@@ -363,22 +384,41 @@ export function computeCruiseFlightEnvelope(
   heightAboveCraftM: number;
   pitchDeg: number;
 } {
-  const speedFactor = clamp((speedMps - 80) / 280, 0, 1);
+  const speedFactor = clamp((speedMps - 28) / 90, 0, 1);
+  const arch = terrainProfile?.archetype;
+  const profiledAgl = terrainProfile?.recommended_cruise_agl_m;
+  const baseCruiseAgl =
+    typeof profiledAgl === "number" && Number.isFinite(profiledAgl) && profiledAgl > 0
+      ? clamp(profiledAgl, 120, 480)
+      : arch === "river_gorge"
+        ? 185
+        : arch === "alpine"
+          ? 275
+          : 260;
+
   if (perspective === "cockpit") {
     return {
-      craftAglM: Math.round(160 + speedFactor * 260),
-      minSafetyAglM: 110,
+      craftAglM: Math.round(Math.max(120, baseCruiseAgl * 0.65 + speedFactor * 95)),
+      minSafetyAglM: arch === "alpine" ? 110 : 85,
       standoffDistM: 0,
       heightAboveCraftM: 0,
-      pitchDeg: -8,
+      pitchDeg: -9,
     };
   }
+  const basePitch =
+    typeof terrainProfile?.recommended_pitch_deg === "number"
+      ? clamp(terrainProfile.recommended_pitch_deg, -34, -18)
+      : arch === "river_gorge"
+        ? -24
+        : arch === "alpine"
+          ? -27
+          : -22;
   return {
-    craftAglM: Math.round(220 + speedFactor * 300),
-    minSafetyAglM: 140,
-    standoffDistM: Math.round(620 + speedFactor * 480),
-    heightAboveCraftM: Math.round(230 + speedFactor * 190),
-    pitchDeg: -22,
+    craftAglM: Math.round(baseCruiseAgl + speedFactor * 110),
+    minSafetyAglM: arch === "alpine" ? 150 : 100,
+    standoffDistM: Math.round((arch === "river_gorge" ? 360 : 480) + speedFactor * 260),
+    heightAboveCraftM: Math.round((arch === "river_gorge" ? 140 : 185) + speedFactor * 110),
+    pitchDeg: basePitch,
   };
 }
 
@@ -543,9 +583,9 @@ export function computeStoryCorridorCameraPose(params: {
   const headingDelta = shortestAngleDeltaRad(sanitizedFrom.headingRad, toPose.headingRad);
   const targetPitch = clamp(toPose.pitchRad, -85 * DEG_TO_RAD, -14 * DEG_TO_RAD);
 
-  const arcLiftM = clamp(Math.max(0, legDistanceM) * 0.14, 350, 22_000) * Math.sin(Math.PI * w);
+  const arcLiftM = clamp(Math.max(0, legDistanceM) * 0.08, 220, 3200) * Math.sin(Math.PI * w);
   const baseAltM = sanitizedFrom.altM + (toPose.altM - sanitizedFrom.altM) * w;
-  const altM = clamp(baseAltM + arcLiftM, Math.max(450, craftGroundM + 450), 45_000);
+  const altM = clamp(baseAltM + arcLiftM, Math.max(320, craftGroundM + 260), 16_000);
 
   const linearPitchRad = sanitizedFrom.pitchRad + (targetPitch - sanitizedFrom.pitchRad) * w;
   const apexPitchRad = -38 * DEG_TO_RAD;
@@ -570,7 +610,10 @@ export function computeStoryCorridorCameraPose(params: {
  * Compute universal overview framing for ANY corridor anywhere on Earth
  * (km-scale walk, 35km mountain trek, or 400km overland circuit).
  */
-export function computeCorridorAutoFraming(coords: LngLat[]): {
+export function computeCorridorAutoFraming(
+  coords: LngLat[],
+  terrainProfile?: TerrainFlightProfile | null,
+): {
   centerLng: number;
   centerLat: number;
   spanM: number;
@@ -583,9 +626,9 @@ export function computeCorridorAutoFraming(coords: LngLat[]): {
       centerLng: 34.83,
       centerLat: -2.33,
       spanM: 12_000,
-      overviewHeightM: 18_000,
+      overviewHeightM: 4_500,
       headingDeg: 16,
-      pitchDeg: -46,
+      pitchDeg: -38,
     };
   }
 
@@ -618,8 +661,16 @@ export function computeCorridorAutoFraming(coords: LngLat[]): {
   }
 
   const headingDeg = (axisDeg + 16) % 360;
-  const overviewHeightM =
-    coords.length >= 2 && spanM > 50 ? clamp(spanM * 1.12, 3200, 36_000) : 12_000;
+  const profiledOverview = terrainProfile?.recommended_overview_agl_m;
+  const arch = terrainProfile?.archetype;
+  const maxOverviewCap = arch === "river_gorge" ? 3_800 : arch === "alpine" ? 5_800 : 8_800;
+  const rawOverview =
+    typeof profiledOverview === "number" && Number.isFinite(profiledOverview) && profiledOverview > 0
+      ? profiledOverview
+      : coords.length >= 2 && spanM > 50
+        ? spanM * 0.42
+        : 3_600;
+  const overviewHeightM = clamp(rawOverview, 1_600, maxOverviewCap);
 
   return {
     centerLng,
@@ -627,7 +678,7 @@ export function computeCorridorAutoFraming(coords: LngLat[]): {
     spanM,
     overviewHeightM,
     headingDeg,
-    pitchDeg: -46,
+    pitchDeg: arch === "river_gorge" ? -32 : -38,
   };
 }
 
@@ -645,6 +696,7 @@ export function computeAutoBeatPose(params: {
   fallbackHeadingDeg?: number;
   pitchDeg?: number;
   standoffFactor?: number;
+  terrainProfile?: TerrainFlightProfile | null;
 }): CameraPoseRad {
   const {
     path,
@@ -655,7 +707,8 @@ export function computeAutoBeatPose(params: {
     nextLegDistM,
     fallbackHeadingDeg = 0,
     pitchDeg = -28,
-    standoffFactor = 1.18,
+    standoffFactor = 1.16,
+    terrainProfile = null,
   } = params;
 
   let baseHeadingRad = degToRad(fallbackHeadingDeg);
@@ -668,10 +721,23 @@ export function computeAutoBeatPose(params: {
   }
 
   const headingRad = normalizeRadians(baseHeadingRad + degToRad(14));
-  const aglM = nextLegDistM > 0 ? clamp(nextLegDistM * 0.22, 1100, 4800) : 1650;
-  const safePitchDeg = clamp(pitchDeg, -80, -14);
+  const profiledBeat = terrainProfile?.recommended_beat_agl_m;
+  const arch = terrainProfile?.archetype;
+  const maxBeatAgl = arch === "river_gorge" ? 750 : arch === "alpine" ? 1650 : 2100;
+  const aglM =
+    typeof profiledBeat === "number" && Number.isFinite(profiledBeat) && profiledBeat > 0
+      ? clamp(
+          nextLegDistM > 0 ? Math.max(profiledBeat * 0.8, Math.min(maxBeatAgl, nextLegDistM * 0.08)) : profiledBeat,
+          380,
+          maxBeatAgl,
+        )
+      : nextLegDistM > 0
+        ? clamp(nextLegDistM * 0.08, 480, maxBeatAgl)
+        : 950;
+  const effectivePitch = terrainProfile?.recommended_pitch_deg ?? pitchDeg;
+  const safePitchDeg = clamp(effectivePitch, -75, -18);
   const pitchRad = degToRad(safePitchDeg);
-  const absPitchRad = clamp(Math.abs(pitchRad), 0.24, 1.35);
+  const absPitchRad = clamp(Math.abs(pitchRad), 0.28, 1.3);
   const groundDistM = (aglM / Math.tan(absPitchRad)) * standoffFactor;
 
   const [camLng, camLat] = offsetLngLatMeters(

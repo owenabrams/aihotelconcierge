@@ -84,7 +84,7 @@ describe("journeyCameraMath", () => {
     expect(cliffSafe).toBe(1585);
   });
 
-  it("calibrates beat flight duration by leg distance instead of capping at 2.8s", () => {
+  it("calibrates beat flight duration and self-calibrating mountain/river/plains cruise envelopes", () => {
     const shortSec = computeBeatFlightDurationSec(1000, 1);
     const longSec = computeBeatFlightDurationSec(36_000, 1);
     const halfSpeedLongSec = computeBeatFlightDurationSec(36_000, 0.5);
@@ -94,14 +94,26 @@ describe("journeyCameraMath", () => {
     expect(longSec).toBeLessThanOrEqual(10.5);
     expect(halfSpeedLongSec).toBeCloseTo(16.0, 2);
 
-    // Realistic scenic bush-plane speed (capped <= 360 m/s at 1.0x, never 2400 m/s)
-    expect(computeCruiseSpeedMps(68_000, 1)).toBeCloseTo(68_000 / 220, 1);
-    expect(computeCruiseSpeedMps(600_000, 1)).toBe(360);
-    const fastChaseEnv = computeCruiseFlightEnvelope(360, "chase");
-    expect(fastChaseEnv.craftAglM).toBe(520);
-    expect(360 / (fastChaseEnv.craftAglM + fastChaseEnv.heightAboveCraftM)).toBeLessThanOrEqual(0.45);
-    const cockpitEnv = computeCruiseFlightEnvelope(120, "cockpit");
-    expect(cockpitEnv.craftAglM).toBeGreaterThanOrEqual(160);
+    // Scenic bush-plane speed calibrated <= 125 m/s at 1.0x so Google 3D Tiles remain crisp
+    expect(computeCruiseSpeedMps(28_000, 1)).toBeCloseTo(28_000 / 280, 1);
+    expect(computeCruiseSpeedMps(600_000, 1)).toBe(115);
+
+    const riverEnv = computeCruiseFlightEnvelope(30, "chase", {
+      archetype: "river_gorge",
+      recommended_cruise_agl_m: 190,
+    });
+    const alpineEnv = computeCruiseFlightEnvelope(52, "chase", {
+      archetype: "alpine",
+      recommended_cruise_agl_m: 280,
+    });
+    expect(riverEnv.craftAglM).toBeLessThan(alpineEnv.craftAglM);
+    expect(riverEnv.standoffDistM).toBeLessThan(alpineEnv.standoffDistM);
+
+    const cockpitEnv = computeCruiseFlightEnvelope(70, "cockpit", {
+      archetype: "savannah_plains",
+      recommended_cruise_agl_m: 300,
+    });
+    expect(cockpitEnv.craftAglM).toBeGreaterThanOrEqual(120);
     expect(cockpitEnv.standoffDistM).toBe(0);
 
     expect(computeMilestoneSpeedFactor(null, 1.5, 0)).toBe(0);
@@ -179,9 +191,9 @@ describe("journeyCameraMath", () => {
       rawT: 0.5,
       legDistanceM: 120_000,
     });
-    // Lifts gently to panoramic zenith over a 120km leg while looking cleanly downward
-    expect(atMid.altM).toBeGreaterThan(10_000);
-    expect(atMid.altM).toBeLessThanOrEqual(45_000);
+    // Lifts gently to panoramic zenith over a 120km leg while staying crisp for 3D tiles
+    expect(atMid.altM).toBeGreaterThan(5_000);
+    expect(atMid.altM).toBeLessThanOrEqual(16_000);
     expect(atMid.pitchRad).toBeLessThanOrEqual(degToRad(-14));
     expect(atMid.rollRad).toBe(0);
 

@@ -120,7 +120,7 @@ describe("computeAutoBeatPose", () => {
       // Camera sits behind the stop: the stop is ahead of the camera along its heading.
       const camToStop = bearingDeg([pose.lng, pose.lat], stop);
       expect(angleDiffDeg(camToStop, headingDeg), name).toBeLessThan(5);
-      expect(pose.altM, name).toBeGreaterThan(1500 + 1000);
+      expect(pose.altM, name).toBeGreaterThan(1500 + 400);
       expect(pose.pitchRad, name).toBeLessThan(0);
       // Generous standoff so the stop projects in the upper-middle of the frame.
       const groundDistM = haversineMetersLngLat([pose.lng, pose.lat], stop);

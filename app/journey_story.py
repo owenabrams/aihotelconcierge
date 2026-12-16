@@ -66,9 +66,13 @@ def _decode_cursor(cursor: str) -> tuple[str, int, str]:
 
 
 def _format_slug_or_label(slug: str) -> str:
-    if " " in slug or slug != slug.lower():
-        return slug
-    return slug.replace("-", " ").title()
+    cleaned = slug.replace("_", " ").replace("-", " ").strip()
+    cleaned = " ".join(cleaned.split())
+    if not cleaned:
+        return "Safari Memory"
+    if cleaned == cleaned.lower() or "_" in slug or "-" in slug:
+        return cleaned.title()
+    return cleaned
 
 
 _ALLOWED_MOMENT_KINDS = frozenset({"fauna", "flora", "person_met", "milestone", "culture_audio"})
@@ -403,6 +407,38 @@ def build_journey_story(
         if case.sightings
         else None
     )
+
+    from app.terrain_profile import compute_terrain_profile
+
+    terrain_coords: list[tuple[float, float]] = []
+    known_elevs: list[float | None] = []
+    if recorded:
+        for seg in recorded:
+            for lng_pt, lat_pt in seg.coordinates:
+                terrain_coords.append((float(lat_pt), float(lng_pt)))
+                known_elevs.append(None)
+    elif segments:
+        for seg in segments:
+            for lng_pt, lat_pt in seg.coordinates:
+                terrain_coords.append((float(lat_pt), float(lng_pt)))
+                known_elevs.append(None)
+    for item in all_items:
+        if item.location is not None:
+            terrain_coords.append((float(item.location.lat), float(item.location.lng)))
+            known_elevs.append(item.elevation_m)
+
+    title_hint = (
+        (case.booking.package_name if case.booking and case.booking.package_name else "")
+        + " "
+        + (case.preferences.destination if case.preferences and getattr(case.preferences, "destination", None) else "")
+    ).strip()
+    terrain_profile = compute_terrain_profile(
+        terrain_coords,
+        known_elevations=known_elevs,
+        title=title_hint,
+        elevation_source="story_dem_calibrated",
+    )
+
     return JourneyStoryPage(
         case_id=case.id,
         revision=revision,
@@ -434,6 +470,7 @@ def build_journey_story(
                 observed_at=max((segment.ended_at for segment in recorded), default=None),
             ),
         ],
+        terrain_profile=terrain_profile.model_dump() if start == 0 else None,
         next_cursor=next_cursor,
     )
 
