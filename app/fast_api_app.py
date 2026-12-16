@@ -5555,7 +5555,18 @@ async def get_memoir_preview(
             )
         )
     ).scalar_one()
-    return edition.provenance_summary["preview"]
+    prov = edition.provenance_summary if isinstance(edition.provenance_summary, dict) else {}
+    if "preview" in prov and isinstance(prov["preview"], dict):
+        return prov["preview"]
+    from app.memoir_jobs import memoir_source_snapshot
+    from app.memoir_preview import build_memoir_preview
+
+    snapshot = await memoir_source_snapshot(repo._session, case, revision)
+    return build_memoir_preview(
+        snapshot,
+        version=edition.version,
+        generated_at=edition.generated_at.isoformat() if edition.generated_at else None,
+    )
 
 
 @app.post("/internal/memoir/jobs/{job_id}/run")

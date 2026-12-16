@@ -1361,7 +1361,8 @@ async def _ensure_case_supporting_artifacts(
                 kind="memoir_pdf",
             )
 
-        from app.memoir_jobs import current_source_revision
+        from app.memoir_jobs import current_source_revision, memoir_source_snapshot
+        from app.memoir_preview import build_memoir_preview
         from app.story_models import CampfireMessageORM, CampfireTurnORM, MemoirEditionORM, MemoirJobORM
         import hashlib
 
@@ -1372,6 +1373,12 @@ async def _ensure_case_supporting_artifacts(
         edition = ed_res.scalars().first()
         src_digest = hashlib.sha256(f"{case.id}:{src_rev}".encode()).hexdigest()
         gen_ts = case.memoir_generated_at or datetime.now(timezone.utc)
+        snapshot = await memoir_source_snapshot(session, case, src_rev)
+        preview_doc = build_memoir_preview(
+            snapshot,
+            version=case.memoir_version or 1,
+            generated_at=gen_ts.isoformat(),
+        )
         if edition is None:
             edition = MemoirEditionORM(
                 id="med_sofia_bwindi_v1",
@@ -1388,17 +1395,32 @@ async def _ensure_case_supporting_artifacts(
                 generated_at=gen_ts,
                 completeness="complete",
                 completeness_reasons=[],
-                provenance_summary={"sightings": len(case.sightings), "trail_points": len(case.location_trail)},
+                provenance_summary={
+                    "sightings": len(case.sightings),
+                    "trail_points": len(case.location_trail),
+                    "preview": preview_doc,
+                },
                 is_current=True,
             )
             session.add(edition)
         else:
+            existing_prov = (
+                dict(edition.provenance_summary)
+                if isinstance(edition.provenance_summary, dict)
+                else {}
+            )
             edition.source_revision = src_rev
             edition.html_artifact_id = html_id
             edition.pdf_artifact_id = pdf_id
             edition.generated_at = gen_ts
             edition.completeness = "complete"
             edition.is_current = True
+            edition.provenance_summary = {
+                **existing_prov,
+                "sightings": len(case.sightings),
+                "trail_points": len(case.location_trail),
+                "preview": preview_doc,
+            }
 
         await session.flush()
 

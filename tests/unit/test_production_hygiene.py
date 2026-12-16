@@ -271,5 +271,20 @@ def test_sync_loaded_adk_agent_models_updates_loaded_agents():
         agent_models.clear_runtime_retirements()
 
 
+def test_sofia_memoir_preview_endpoint_returns_200():
+    from fastapi.testclient import TestClient
+    from app.fast_api_app import app
+
+    with TestClient(app) as client:
+        resp = client.get(
+            "/api/cases/case_sofia_bwindi_memoir_2026/memoir/preview?version=1",
+            headers={"Authorization": "Bearer dev-token-audit@bigtensafaris.com"},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert isinstance(body, dict) and "version" in body
+
+
+
 
 

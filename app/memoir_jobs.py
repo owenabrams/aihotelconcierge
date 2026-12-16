@@ -181,7 +181,7 @@ async def memoir_source_snapshot(
                 "id": item.id,
                 "note": item.note,
                 "captured_at": item.captured_at.isoformat(),
-                "has_photo": bool(item.photo.has_photo),
+                "has_photo": bool(item.photo is not None and getattr(item.photo, "has_photo", True)),
             }
             for item in case.sightings
         ],
