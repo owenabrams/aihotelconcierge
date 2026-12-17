@@ -254,6 +254,8 @@ export function SightingForm({
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showcaseConsent, setShowcaseConsent] = useState(false);
+  const [showcaseAttribution, setShowcaseAttribution] = useState("");
 
   const ytMatch = videoUrl.trim().match(
     /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/
@@ -269,8 +271,11 @@ export function SightingForm({
 
   function handleSelectMomentKind(nextKind: MomentKind): void {
     setMomentKind(nextKind);
-    if (nextKind === "person_met" && visibilityScope === "trail_pulse") {
-      setVisibilityScope("private");
+    if (nextKind === "person_met") {
+      setShowcaseConsent(false);
+      if (visibilityScope === "trail_pulse") {
+        setVisibilityScope("private");
+      }
     }
   }
 
@@ -431,6 +436,11 @@ export function SightingForm({
         species_slugs: speciesSlugs,
         tags: momentKind === "person_met" ? ["person_met", `role:${personRole}`] : undefined,
         share_with_trackers: Boolean(locationConsented && effectiveScope === "trail_pulse"),
+        showcase_consent: Boolean(mediaBlob !== null && momentKind !== "person_met" && showcaseConsent),
+        showcase_attribution:
+          mediaBlob !== null && momentKind !== "person_met" && showcaseConsent
+            ? showcaseAttribution.trim() || null
+            : null,
         photo: mediaBlob,
         captured_at: targetCapturedAt,
         media_type: mediaType === "video" ? (mediaBlob?.type || "video/mp4") : (mediaBlob ? "image/jpeg" : null),
@@ -873,6 +883,51 @@ export function SightingForm({
                 );
               })}
             </div>
+          </div>
+
+          <div
+            className="sighting-showcase-consent-box"
+            style={{
+              marginTop: 10,
+              padding: "10px 12px",
+              borderRadius: 12,
+              border: "1px solid rgba(192, 138, 45, 0.25)",
+              background: "rgba(255, 250, 240, 0.72)",
+            }}
+          >
+            <label className="safari-switch-row" style={{ marginBottom: showcaseConsent ? 8 : 0 }}>
+              <span>
+                <strong>Feature photo in Outfitter Showcase (Optional)</strong>
+                <small>
+                  {momentKind === "person_met"
+                    ? "Disabled for private people encounters"
+                    : !mediaBlob
+                      ? "Attach a photo or clip above to enable showcase permission"
+                      : "Explicitly allow this memory photo in curated route previews (revocable anytime)"}
+                </small>
+              </span>
+              <input
+                type="checkbox"
+                role="switch"
+                className="safari-switch"
+                checked={showcaseConsent && mediaBlob !== null && momentKind !== "person_met"}
+                disabled={mediaBlob === null || momentKind === "person_met"}
+                data-component-id="switch-showcase-consent"
+                onChange={(e) => setShowcaseConsent(e.target.checked)}
+              />
+            </label>
+            {showcaseConsent && mediaBlob !== null && momentKind !== "person_met" && (
+              <input
+                type="text"
+                className="video-url-input"
+                maxLength={80}
+                placeholder="Credit name (optional, e.g. First Name)"
+                aria-label="Showcase photo credit name"
+                data-component-id="input-showcase-attribution"
+                value={showcaseAttribution}
+                onChange={(e) => setShowcaseAttribution(e.target.value)}
+              />
+            )}
           </div>
 
           {momentKind === "person_met" && (

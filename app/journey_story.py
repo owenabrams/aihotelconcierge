@@ -8,6 +8,7 @@ import json
 from datetime import date, datetime, timezone
 
 from app.booking_snapshot import booking_days
+from app.memory_spine import compute_evidence_tier, project_point_to_corridor_chainage
 from app.state_schema import CaseEvent, SafariCase
 from app.tools.safari_media import curated_lodge_photo_url
 from app.story_privacy import (
@@ -38,7 +39,15 @@ def _occurred_sort_value(value: date | datetime | None) -> str:
 
 
 def _sort_key(item: JourneyStoryItem) -> tuple[str, int, str]:
-    return (_occurred_sort_value(item.occurred_at), _KIND_ORDER[item.kind], item.id)
+    occurred = _occurred_sort_value(item.occurred_at)
+    if item.kind == "sighting":
+        chainage_part = (
+            f"{max(0.0, item.route_chainage_m):012.2f}"
+            if item.route_chainage_m is not None
+            else "999999999999.99"
+        )
+        occurred = f"{occurred}|{chainage_part}"
+    return (occurred, _KIND_ORDER[item.kind], item.id)
 
 
 def _encode_cursor(item: JourneyStoryItem) -> str:
@@ -220,6 +229,10 @@ def _story_items(case: SafariCase) -> list[JourneyStoryItem]:
                     id=sighting.photo.artifact_id,
                     kind="video" if getattr(sighting.photo, "is_video", False) else "image",
                     url=f"/api/cases/{case.id}/sightings/{sighting.id}/photo",
+                    width=getattr(sighting.photo, "width", None),
+                    height=getattr(sighting.photo, "height", None),
+                    aspect_ratio=getattr(sighting.photo, "aspect_ratio", None),
+                    framing_hint=getattr(sighting.photo, "framing_hint", None),
                 )
             )
         sighting_day: int | None = None
@@ -248,6 +261,28 @@ def _story_items(case: SafariCase) -> list[JourneyStoryItem]:
                 pass
         if sighting_day is not None and duration_days is not None and duration_days >= 1:
             sighting_day = max(1, min(duration_days, sighting_day))
+        photo = sighting.photo
+        tier = getattr(sighting, "evidence_tier", None)
+        summary = getattr(sighting, "evidence_summary", None)
+        if not tier or not summary:
+            tier, summary = compute_evidence_tier(
+                location_source=sighting.location_source,
+                location_discrepancy=sighting.location_discrepancy,
+                accuracy_m=sighting.accuracy_m,
+                exif_taken_at=photo.exif_taken_at if photo else None,
+                exif_lat=photo.exif_lat if photo else None,
+                exif_lng=photo.exif_lng if photo else None,
+                captured_at=sighting.captured_at,
+                has_photo=photo is not None,
+                has_video=bool(photo and photo.content_type and photo.content_type.startswith("video/")),
+                has_day_or_route_anchor=bool(sighting_day is not None or sighting.provenance),
+            )
+        moment_kind = _safe_moment_kind(getattr(sighting, "moment_kind", None))
+        showcase_consented = bool(
+            getattr(sighting, "showcase_consent", False)
+            and sighting.media_consent
+            and moment_kind != "person_met"
+        )
         items.append(
             JourneyStoryItem(
                 id=f"sighting:{sighting.id}",
@@ -259,7 +294,7 @@ def _story_items(case: SafariCase) -> list[JourneyStoryItem]:
                 location_label=sighting.provenance,
                 location=story_location_for_sighting(sighting),
                 media=media,
-                moment_kind=_safe_moment_kind(getattr(sighting, "moment_kind", None)),
+                moment_kind=moment_kind,
                 visibility_scope=_safe_visibility_scope(
                     getattr(sighting, "visibility_scope", None),
                     getattr(sighting, "tags", None),
@@ -269,6 +304,14 @@ def _story_items(case: SafariCase) -> list[JourneyStoryItem]:
                 elevation_m=getattr(sighting, "elevation_m", None),
                 species_slugs=list(getattr(sighting, "species_slugs", []) or [])[:20],
                 tags=list(getattr(sighting, "tags", []) or [])[:32],
+                evidence_tier=tier,
+                evidence_summary=summary,
+                route_chainage_m=getattr(sighting, "route_chainage_m", None),
+                route_progress_pct=getattr(sighting, "route_progress_pct", None),
+                showcase_consent=showcase_consented,
+                showcase_attribution=(
+                    getattr(sighting, "showcase_attribution", None) if showcase_consented else None
+                ),
             )
         )
     return sorted(items, key=_sort_key)
@@ -362,6 +405,58 @@ def _story_segments(
     return segments
 
 
+def _extract_corridor_polyline(
+    items: list[JourneyStoryItem],
+    segments: list[JourneyStorySegment],
+) -> list[tuple[float, float]]:
+    recorded = [segment for segment in segments if segment.kind == "recorded"]
+    corridor: list[tuple[float, float]] = []
+    source_segments = recorded or segments
+    for seg in source_segments:
+        for pt in seg.coordinates:
+            coord = (float(pt[0]), float(pt[1]))
+            if not corridor or corridor[-1] != coord:
+                corridor.append(coord)
+    if len(corridor) >= 2:
+        return corridor
+    fallback = [
+        (float(item.location.lng), float(item.location.lat))
+        for item in items
+        if item.kind in ("day", "lodge") and item.location is not None
+    ]
+    return fallback
+
+
+def _apply_corridor_chainage(
+    items: list[JourneyStoryItem],
+    corridor_lng_lat: list[tuple[float, float]],
+) -> list[JourneyStoryItem]:
+    if len(corridor_lng_lat) < 2:
+        return items
+    enriched: list[JourneyStoryItem] = []
+    for item in items:
+        if item.location is None:
+            enriched.append(item)
+            continue
+        chainage_m, progress_pct, _ = project_point_to_corridor_chainage(
+            item.location.lat,
+            item.location.lng,
+            corridor_lng_lat,
+        )
+        if chainage_m is None or progress_pct is None:
+            enriched.append(item)
+            continue
+        enriched.append(
+            item.model_copy(
+                update={
+                    "route_chainage_m": chainage_m,
+                    "route_progress_pct": progress_pct,
+                }
+            )
+        )
+    return enriched
+
+
 def build_journey_story(
     case: SafariCase,
     events: list[CaseEvent],
@@ -373,12 +468,18 @@ def build_journey_story(
 
     if limit < 1 or limit > 200:
         raise ValueError("story limit must be between 1 and 200")
-    all_items = _story_items(case)
+    raw_items = _story_items(case)
+    all_segments = _story_segments(raw_items, events, case=case)
+    corridor_lng_lat = _extract_corridor_polyline(raw_items, all_segments)
+    all_items = sorted(
+        _apply_corridor_chainage(raw_items, corridor_lng_lat),
+        key=_sort_key,
+    )
     canonical = {
         "items": [item.model_dump(mode="json") for item in all_items],
         "segments": [
             segment.model_dump(mode="json")
-            for segment in _story_segments(all_items, events, case=case)
+            for segment in all_segments
         ],
         "trip_ended_at": case.trip_ended_at.isoformat() if case.trip_ended_at else None,
     }
@@ -400,7 +501,7 @@ def build_journey_story(
         next_cursor = _encode_cursor(page_items[-1])
     travel_date = case.preferences.travel_date if case.preferences else None
     duration_days = case.booking.duration_days if case.booking else None
-    segments = _story_segments(all_items, events, case=case) if start == 0 else []
+    segments = all_segments if start == 0 else []
     recorded = [segment for segment in segments if segment.kind == "recorded"]
     latest_sighting = (
         max(case.sightings, key=lambda item: item.captured_at.isoformat()).captured_at

@@ -779,6 +779,12 @@ export function postSighting(caseId: string, input: SightingPostInput): Promise<
   if (input.elevation_m != null) {
     payload.elevation_m = input.elevation_m;
   }
+  if (typeof input.showcase_consent === "boolean") {
+    payload.showcase_consent = input.showcase_consent;
+  }
+  if (input.showcase_attribution) {
+    payload.showcase_attribution = input.showcase_attribution;
+  }
 
   const form = new FormData();
   form.append("payload", JSON.stringify(payload));
@@ -792,6 +798,24 @@ export function postSighting(caseId: string, input: SightingPostInput): Promise<
 
   return cacheEnvelope(
     sendMultipart<SightingSyncResponse>(`/api/cases/${encodeURIComponent(caseId)}/sightings`, form),
+  );
+}
+
+export function updateSightingShowcaseConsent(
+  caseId: string,
+  sightingId: string,
+  body: { showcase_consent: boolean; showcase_attribution?: string | null },
+  proposalToken?: string | null,
+): Promise<CaseEnvelope> {
+  const query = proposalToken ? `?t=${encodeURIComponent(proposalToken)}` : "";
+  return cacheEnvelope(
+    requestJson<CaseEnvelope>(
+      `/api/cases/${encodeURIComponent(caseId)}/sightings/${encodeURIComponent(sightingId)}/showcase-consent${query}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      },
+    ),
   );
 }
 

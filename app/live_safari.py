@@ -45,6 +45,7 @@ from app.adapters.artifacts import ArtifactStorage, get_artifact_storage
 from app.checklist import checklist_progress
 from app.db import CaseRepository
 from app.folio import compute_safari_folio
+from app.memory_spine import compute_evidence_tier
 from app.settings import Settings, effective_public_base_url, get_settings
 from app.state_schema import (
     ClientProfile,
@@ -251,15 +252,43 @@ def _sighting_payload(
     if sighting.photo is not None:
         ct = sighting.photo.content_type or "image/jpeg"
         is_vid = ct.startswith("video/")
-        data["photo"] = {
+        photo_block: dict[str, Any] = {
             "has_photo": True,
             "url": f"/api/cases/{case_id}/sightings/{sighting.id}/photo",
         }
+        if sighting.photo.width is not None and sighting.photo.height is not None:
+            photo_block["width"] = sighting.photo.width
+            photo_block["height"] = sighting.photo.height
+        if sighting.photo.aspect_ratio is not None:
+            photo_block["aspect_ratio"] = sighting.photo.aspect_ratio
+        if sighting.photo.framing_hint is not None:
+            photo_block["framing_hint"] = sighting.photo.framing_hint
         if is_vid:
-            data["photo"]["is_video"] = True
-            data["photo"]["content_type"] = ct
+            photo_block["is_video"] = True
+            photo_block["content_type"] = ct
+        data["photo"] = photo_block
     else:
         data["photo"] = {"has_photo": False, "url": None}
+    tier = getattr(sighting, "evidence_tier", None)
+    summary = getattr(sighting, "evidence_summary", None)
+    if not tier or not summary:
+        photo = sighting.photo
+        tier, summary = compute_evidence_tier(
+            location_source=sighting.location_source,
+            location_discrepancy=sighting.location_discrepancy,
+            accuracy_m=sighting.accuracy_m,
+            exif_taken_at=photo.exif_taken_at if photo else None,
+            exif_lat=photo.exif_lat if photo else None,
+            exif_lng=photo.exif_lng if photo else None,
+            captured_at=sighting.captured_at,
+            has_photo=photo is not None,
+            has_video=bool(photo and photo.content_type and photo.content_type.startswith("video/")),
+            has_day_or_route_anchor=bool(sighting.provenance),
+        )
+    data["evidence_tier"] = tier
+    data["evidence_summary"] = summary
+    data["showcase_consent"] = bool(getattr(sighting, "showcase_consent", False))
+    data["showcase_attribution"] = getattr(sighting, "showcase_attribution", None)
     data["media"] = [
         {
             "id": row.id,

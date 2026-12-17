@@ -131,6 +131,12 @@ function authorizeCaseMediaUrls(c: SafariCase, token: string | null | undefined)
           url: withToken(d.url),
         }))
       : c.travel_documents,
+    trip_brief: c.trip_brief
+      ? {
+          ...c.trip_brief,
+          url: withToken(c.trip_brief.url),
+        }
+      : c.trip_brief,
   };
 }
 

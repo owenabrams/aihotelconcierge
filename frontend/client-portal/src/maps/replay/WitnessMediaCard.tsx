@@ -227,6 +227,9 @@ export function WitnessMediaCard({
   const [editStartSec, setEditStartSec] = useState<number | undefined>(undefined);
   const [editEndSec, setEditEndSec] = useState<number | undefined>(undefined);
   const [isSavingBeat, setIsSavingBeat] = useState(false);
+  const [detectedFraming, setDetectedFraming] = useState<"portrait" | "landscape" | "square" | null>(
+    null,
+  );
 
   useEffect(() => {
     if (stop) {
@@ -237,6 +240,7 @@ export function WitnessMediaCard({
       setEditPhotoUrl(stop.media && stop.media.length > 0 ? stop.media[0].url : "");
       setEditVideoUrl(vInfo.sourceUrl || "");
       setIsEditing(false);
+      setDetectedFraming(null);
       // On short embedded maps start minimized so the card never buries the route.
       const mapHeight = viewer && !viewer.isDestroyed() ? viewer.scene.canvas.clientHeight : 0;
       setIsCollapsed(forceCollapsed || (mapHeight > 0 && mapHeight < 460));
@@ -344,7 +348,27 @@ export function WitnessMediaCard({
   if (!stop || !isSettled) return null;
 
   const rawPhotoUrl = stop.media && stop.media.length > 0 ? stop.media[0].url : null;
+  const serverFraming = stop.media && stop.media.length > 0 ? stop.media[0].framing_hint ?? null : null;
+  const activeFraming = serverFraming || detectedFraming;
   const photoUrl = resolveAuthorizedMediaUrl(rawPhotoUrl, getStoredToken());
+  const evidenceBadgeLabel =
+    stop.evidence_summary ||
+    (stop.evidence_tier === "discrepancy_review"
+      ? "Location/Time Review Needed"
+      : stop.evidence_tier === "verified_exif_gps"
+        ? "Verified GPS & EXIF"
+        : stop.evidence_tier === "device_gps"
+          ? "Device GPS Fix"
+          : stop.evidence_tier === "exif_only"
+            ? "Photo EXIF GPS"
+            : stop.evidence_tier === "route_inferred"
+              ? "Time-Anchored Route Note"
+              : stop.location
+                ? stop.location.source === "booking"
+                  ? "Planned Corridor Stop"
+                  : "Location-Verified Photo"
+                : "Field Photo");
+  const isDiscrepancyTier = stop.evidence_tier === "discrepancy_review";
   const videoInfo = findVideoSource(stop);
   const resolvedVideoSrc =
     videoInfo.type === "video" && videoInfo.embedUrl
@@ -415,6 +439,19 @@ export function WitnessMediaCard({
             </span>
             {stop.day_number != null && (
               <span className="witness-day-badge">Day {stop.day_number}</span>
+            )}
+            {stop.showcase_consent && (
+              <span
+                className="witness-showcase-pill"
+                data-component-id="pill-witness-showcase"
+                title={
+                  stop.showcase_attribution
+                    ? `Showcase credit: ${stop.showcase_attribution}`
+                    : "Approved for showcase preview"
+                }
+              >
+                Showcase OK
+              </span>
             )}
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
@@ -635,7 +672,10 @@ export function WitnessMediaCard({
                 <span className="witness-verified-pill">Geolocated Field Footage</span>
               </div>
             ) : photoUrl ? (
-              <div className="witness-photo-frame">
+              <div
+                className={`witness-photo-frame${activeFraming ? ` is-${activeFraming}` : ""}`}
+                data-framing={activeFraming ?? "unknown"}
+              >
                 <img
                   key={photoUrl}
                   src={photoUrl}
@@ -643,8 +683,23 @@ export function WitnessMediaCard({
                   className="witness-img"
                   loading="eager"
                   decoding="async"
+                  onLoad={(e) => {
+                    if (serverFraming) return;
+                    const imgEl = e.currentTarget;
+                    if (!imgEl.naturalWidth || !imgEl.naturalHeight) return;
+                    const ratio = imgEl.naturalWidth / imgEl.naturalHeight;
+                    const inferred =
+                      ratio < 0.88 ? "portrait" : ratio > 1.15 ? "landscape" : "square";
+                    setDetectedFraming((prev) => (prev === inferred ? prev : inferred));
+                  }}
                 />
-                <span className="witness-verified-pill">Verified GPS &amp; EXIF</span>
+                <span
+                  className={`witness-verified-pill${isDiscrepancyTier ? " is-discrepancy" : ""}`}
+                  data-component-id="pill-witness-evidence"
+                  data-evidence-tier={stop.evidence_tier ?? "unclassified"}
+                >
+                  {evidenceBadgeLabel}
+                </span>
               </div>
             ) : null}
 
@@ -669,13 +724,26 @@ export function WitnessMediaCard({
               </h3>
               <p className="witness-note">{rangerNote}</p>
 
-              {stop.location && (
+              {(stop.location || stop.route_chainage_m != null) && (
                 <div className="witness-geo-meta">
-                  <span>Terrain-clamped pin</span>
-                  <span className="witness-coords">
-                    {Math.abs(stop.location.lat).toFixed(4)}°{stop.location.lat >= 0 ? "N" : "S"},{" "}
-                    {Math.abs(stop.location.lng).toFixed(4)}°{stop.location.lng >= 0 ? "E" : "W"}
+                  <span>
+                    {stop.route_chainage_m != null ? (
+                      <span className="witness-chainage-pill" data-component-id="pill-witness-chainage">
+                        KM {(stop.route_chainage_m / 1000).toFixed(1)}
+                        {stop.route_progress_pct != null
+                          ? ` · ${Math.round(stop.route_progress_pct)}%`
+                          : ""}
+                      </span>
+                    ) : (
+                      "Terrain-clamped pin"
+                    )}
                   </span>
+                  {stop.location && (
+                    <span className="witness-coords">
+                      {Math.abs(stop.location.lat).toFixed(4)}°{stop.location.lat >= 0 ? "N" : "S"},{" "}
+                      {Math.abs(stop.location.lng).toFixed(4)}°{stop.location.lng >= 0 ? "E" : "W"}
+                    </span>
+                  )}
                 </div>
               )}
             </div>

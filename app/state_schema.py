@@ -463,6 +463,10 @@ class SightingPhoto(BaseModel):
     exif_taken_at: datetime | None = None
     exif_lat: float | None = None
     exif_lng: float | None = None
+    width: int | None = None
+    height: int | None = None
+    aspect_ratio: float | None = None
+    framing_hint: Literal["portrait", "landscape", "square"] | None = None
 
 
 VALID_MOMENT_KINDS = frozenset({"fauna", "flora", "person_met", "milestone", "culture_audio"})
@@ -506,6 +510,13 @@ class SightingRecord(BaseModel):
     gallery_media_ids: list[str] = Field(default_factory=list)
     story_media_ids: list[str] = Field(default_factory=list)
     location_precision: str | None = None
+    evidence_tier: str | None = None
+    evidence_summary: str | None = None
+    route_chainage_m: float | None = None
+    route_progress_pct: float | None = None
+    showcase_consent: bool = False
+    showcase_consent_at: datetime | None = None
+    showcase_attribution: str | None = None
     vocabulary_version: str = VOCABULARY_VERSION
 
     @field_validator("species_slugs", "tags", "gallery_media_ids", "story_media_ids", mode="before")

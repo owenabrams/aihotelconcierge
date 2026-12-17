@@ -88,6 +88,10 @@ class StoryMedia(BaseModel):
     id: str
     kind: Literal["image", "video"]
     url: str
+    width: int | None = None
+    height: int | None = None
+    aspect_ratio: float | None = None
+    framing_hint: Literal["portrait", "landscape", "square"] | None = None
 
 
 class JourneyStoryItem(BaseModel):
@@ -107,6 +111,19 @@ class JourneyStoryItem(BaseModel):
     elevation_m: float | None = None
     species_slugs: list[str] = Field(default_factory=list, max_length=20)
     tags: list[str] = Field(default_factory=list, max_length=32)
+    evidence_tier: Literal[
+        "verified_exif_gps",
+        "device_gps",
+        "exif_only",
+        "discrepancy_review",
+        "route_inferred",
+        "unverified_note",
+    ] | None = None
+    evidence_summary: str | None = Field(default=None, max_length=120)
+    route_chainage_m: float | None = None
+    route_progress_pct: float | None = None
+    showcase_consent: bool = False
+    showcase_attribution: str | None = Field(default=None, max_length=80)
 
 
 class JourneyStorySegment(BaseModel):

@@ -256,12 +256,14 @@ from app.db import (
 from app.exif import (
     ExifData,
     extract_exif,
+    extract_image_framing,
     image_media_type,
     is_decodable_image,
     is_valid_video,
     reconcile_location,
     video_media_type,
 )
+from app.memory_spine import compute_evidence_tier
 from app.faq import is_client_safe_faq
 from app.folio import (
     compute_safari_folio,
@@ -3968,6 +3970,8 @@ class SightingSyncRequest(BaseModel):
     person_name: str | None = Field(default=None, max_length=120)
     person_role: str | None = Field(default=None, max_length=60)
     elevation_m: float | None = Field(default=None, ge=-500, le=9000)
+    showcase_consent: bool = False
+    showcase_attribution: str | None = Field(default=None, max_length=80)
 
     @field_validator("sighting_id")
     @classmethod
@@ -4211,8 +4215,10 @@ async def sync_sighting(
             ) from exc
         if not content_type.startswith("video/"):
             exif = extract_exif(photo_bytes)
+            framing = extract_image_framing(photo_bytes)
         else:
             exif = ExifData()
+            framing = None
         location_source, discrepancy = reconcile_location(
             sync_req.lat, sync_req.lng, sync_req.captured_at, exif
         )
@@ -4228,10 +4234,15 @@ async def sync_sighting(
             exif_taken_at=exif.taken_at,
             exif_lat=exif.lat,
             exif_lng=exif.lng,
+            width=framing.width if framing else None,
+            height=framing.height if framing else None,
+            aspect_ratio=framing.aspect_ratio if framing else None,
+            framing_hint=framing.framing_hint if framing else None,
         )
     else:
+        exif = ExifData()
         location_source, discrepancy = reconcile_location(
-            sync_req.lat, sync_req.lng, sync_req.captured_at, ExifData()
+            sync_req.lat, sync_req.lng, sync_req.captured_at, exif
         )
         canonical_lat = sync_req.lat
         canonical_lng = sync_req.lng
@@ -4298,6 +4309,31 @@ async def sync_sighting(
         except Exception:
             resolved_elev_m = None
 
+    evidence_tier, evidence_summary = compute_evidence_tier(
+        location_source=location_source,
+        location_discrepancy=discrepancy,
+        accuracy_m=sync_req.accuracy_m,
+        exif_taken_at=exif.taken_at if sighting_photo else None,
+        exif_lat=exif.lat if sighting_photo else None,
+        exif_lng=exif.lng if sighting_photo else None,
+        captured_at=sync_req.captured_at,
+        has_photo=sighting_photo is not None,
+        has_video=bool(content_type and content_type.startswith("video/")),
+    )
+    effective_showcase_consent = bool(
+        sync_req.showcase_consent
+        and sync_req.media_consent
+        and sync_req.moment_kind != "person_met"
+    )
+    showcase_consent_at = _utcnow() if effective_showcase_consent else None
+    showcase_attribution = (
+        sync_req.showcase_attribution.strip()
+        if (effective_showcase_consent and sync_req.showcase_attribution and sync_req.showcase_attribution.strip())
+        else ("Anonymous Guest" if effective_showcase_consent else None)
+    )
+    if effective_showcase_consent and "showcase_consented" not in merged_tags:
+        merged_tags.append("showcase_consented")
+
     record = SightingRecord(
         id=sync_req.sighting_id,
         captured_at=sync_req.captured_at,
@@ -4322,6 +4358,11 @@ async def sync_sighting(
             if (share_to_pulse and is_sensitive_species)
             else None
         ),
+        evidence_tier=evidence_tier,
+        evidence_summary=evidence_summary,
+        showcase_consent=effective_showcase_consent,
+        showcase_consent_at=showcase_consent_at,
+        showcase_attribution=showcase_attribution,
         location_consent=sync_req.location_consent,
         media_consent=sync_req.media_consent,
     )
@@ -4343,7 +4384,105 @@ async def sync_sighting(
             ),
         )
 
+    if effective_showcase_consent:
+        await repo.append_event(
+            case_id,
+            CaseEvent(
+                actor="client",
+                kind="showcase_consent_recorded",
+                detail=f"Guest showcase consent granted for sighting {sync_req.sighting_id}",
+                payload={
+                    "sighting_id": sync_req.sighting_id,
+                    "consent": True,
+                    "attribution": showcase_attribution,
+                    "sensitive_species_masked": is_sensitive_species,
+                },
+            ),
+        )
+
     background_tasks.add_task(_reconstruct_trail_background, case_id)
+    return await _fresh_case_envelope(repo, manager, case_id, principal)
+
+
+class ShowcaseConsentUpdate(BaseModel):
+    """Toggle showcase media consent & attribution for an existing sighting."""
+
+    showcase_consent: bool
+    showcase_attribution: str | None = Field(default=None, max_length=80)
+
+
+@app.patch("/api/cases/{case_id}/sightings/{sighting_id}/showcase-consent")
+async def update_sighting_showcase_consent(
+    case_id: str,
+    sighting_id: str,
+    body: ShowcaseConsentUpdate,
+    authorization: str | None = Header(default=None),
+    t: str | None = Query(default=None),
+    repo: CaseRepository = Depends(get_repo),
+    manager: LiveSafariManager = Depends(get_manager),
+) -> dict[str, Any]:
+    """Allow a guest (or ops) to grant or revoke showcase consent on a sighting."""
+    case = await _load_case_or_404(repo, case_id)
+    principal = await require_case_access(case, authorization=authorization, token=t)
+
+    idx = next((i for i, s in enumerate(case.sightings) if s.id == sighting_id), None)
+    if idx is None:
+        raise HTTPException(status_code=404, detail=f"sighting {sighting_id} not found")
+
+    target = case.sightings[idx]
+    if body.showcase_consent and target.moment_kind == "person_met":
+        raise HTTPException(
+            status_code=422,
+            detail="People you meet cannot be shared in public showcase stories.",
+        )
+
+    new_tags = list(target.tags or [])
+    if body.showcase_consent:
+        if "showcase_consented" not in new_tags:
+            new_tags.append("showcase_consented")
+        attribution = (
+            body.showcase_attribution.strip()
+            if body.showcase_attribution and body.showcase_attribution.strip()
+            else (target.showcase_attribution or "Anonymous Guest")
+        )
+        consent_at = _utcnow()
+    else:
+        new_tags = [tag for tag in new_tags if tag != "showcase_consented"]
+        attribution = None
+        consent_at = None
+
+    updated_sighting = target.model_copy(
+        update={
+            "showcase_consent": body.showcase_consent,
+            "showcase_consent_at": consent_at,
+            "showcase_attribution": attribution,
+            "tags": new_tags,
+        }
+    )
+    updated_sightings = list(case.sightings)
+    updated_sightings[idx] = updated_sighting
+    updated_case = case.model_copy(update={"sightings": updated_sightings})
+    try:
+        await repo.save(updated_case)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    await repo.append_event(
+        case_id,
+        CaseEvent(
+            actor=principal.uid or "client",
+            kind="showcase_consent_updated",
+            detail=(
+                f"Showcase consent {'granted' if body.showcase_consent else 'revoked'} "
+                f"for sighting {sighting_id}"
+            ),
+            payload={
+                "sighting_id": sighting_id,
+                "consent": body.showcase_consent,
+                "attribution": attribution,
+            },
+        ),
+    )
     return await _fresh_case_envelope(repo, manager, case_id, principal)
 
 

@@ -59,6 +59,16 @@ class ExifData(BaseModel):
     lng: float | None = None
 
 
+class ImageFraming(BaseModel):
+    """Display-oriented dimensions and framing classification for an image."""
+
+    width: int | None = None
+    height: int | None = None
+    orientation: int | None = None
+    aspect_ratio: float | None = None
+    framing_hint: Literal["portrait", "landscape", "square"] | None = None
+
+
 def _parse_datetime(raw: object) -> datetime | None:
     """Parse an EXIF ``DateTimeOriginal`` string into a tz-naive datetime."""
     if not isinstance(raw, str):
@@ -282,3 +292,52 @@ def reconcile_location(
         discrepancy = True
 
     return source, discrepancy
+
+
+_EXIF_ORIENTATION_SWAP_VALUES = frozenset({5, 6, 7, 8})
+_EXIF_ORIENTATION_TAG_ID = 274
+
+
+def extract_image_framing(data: bytes) -> ImageFraming:
+    """Return display dimensions, EXIF orientation, aspect ratio, and framing hint.
+
+    Swaps width/height when EXIF Orientation indicates 90/270 degree rotation
+    (tags 5, 6, 7, 8) so portrait mobile captures are classified accurately.
+    Never raises on corrupt or non-image inputs.
+    """
+    try:
+        with Image.open(BytesIO(data)) as img:
+            width, height = img.size
+            orientation_raw: object = None
+            try:
+                exif = img.getexif()
+                orientation_raw = exif.get(_EXIF_ORIENTATION_TAG_ID)
+            except Exception:
+                orientation_raw = None
+    except Exception:
+        return ImageFraming()
+
+    orientation: int | None = None
+    if isinstance(orientation_raw, int) and 1 <= orientation_raw <= 8:
+        orientation = orientation_raw
+        if orientation in _EXIF_ORIENTATION_SWAP_VALUES:
+            width, height = height, width
+
+    if width <= 0 or height <= 0:
+        return ImageFraming(orientation=orientation)
+
+    aspect_ratio = round(width / height, 4)
+    if aspect_ratio < 0.88:
+        framing_hint: Literal["portrait", "landscape", "square"] = "portrait"
+    elif aspect_ratio > 1.15:
+        framing_hint = "landscape"
+    else:
+        framing_hint = "square"
+
+    return ImageFraming(
+        width=width,
+        height=height,
+        orientation=orientation,
+        aspect_ratio=aspect_ratio,
+        framing_hint=framing_hint,
+    )

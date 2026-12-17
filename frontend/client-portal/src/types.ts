@@ -347,11 +347,25 @@ export type CampfirePrompt = {
  * so the payload only carries whether a photo exists and the gated URL to load
  * it through `GET /api/cases/{id}/sightings/{sid}/photo`.
  */
+export type MediaFramingHint = "portrait" | "landscape" | "square";
+
+export type EvidenceTier =
+  | "verified_exif_gps"
+  | "device_gps"
+  | "exif_only"
+  | "discrepancy_review"
+  | "route_inferred"
+  | "unverified_note";
+
 export type SightingPhotoInfo = {
   has_photo: boolean;
   url: string | null;
   is_video?: boolean;
   content_type?: string | null;
+  width?: number | null;
+  height?: number | null;
+  aspect_ratio?: number | null;
+  framing_hint?: MediaFramingHint | null;
 };
 
 /**
@@ -394,6 +408,13 @@ export type SightingRecord = {
   tags?: string[];
   share_with_trackers?: boolean;
   location_precision?: string | null;
+  evidence_tier?: EvidenceTier | null;
+  evidence_summary?: string | null;
+  route_chainage_m?: number | null;
+  route_progress_pct?: number | null;
+  showcase_consent?: boolean;
+  showcase_consent_at?: string | null;
+  showcase_attribution?: string | null;
 };
 
 /** Authoritative case payload — the ONLY source the client portal renders state from. */
@@ -576,6 +597,8 @@ export type SightingDraft = {
   species_slugs?: string[];
   tags?: string[];
   share_with_trackers?: boolean;
+  showcase_consent?: boolean;
+  showcase_attribution?: string | null;
   photo: Blob | null;
   captured_at?: string | null;
   media_type?: string | null;
@@ -599,6 +622,8 @@ export type SightingPostInput = {
   species_slugs?: string[];
   tags?: string[];
   share_with_trackers?: boolean;
+  showcase_consent?: boolean;
+  showcase_attribution?: string | null;
   photo: Blob | null;
   media_type?: string | null;
 };
@@ -627,6 +652,10 @@ export type JourneyStoryMedia = {
   id: string;
   kind: "image" | "video";
   url: string;
+  width?: number | null;
+  height?: number | null;
+  aspect_ratio?: number | null;
+  framing_hint?: MediaFramingHint | null;
 };
 
 export type JourneyStoryItem = {
@@ -646,6 +675,12 @@ export type JourneyStoryItem = {
   elevation_m?: number | null;
   species_slugs?: string[];
   tags?: string[];
+  evidence_tier?: EvidenceTier | null;
+  evidence_summary?: string | null;
+  route_chainage_m?: number | null;
+  route_progress_pct?: number | null;
+  showcase_consent?: boolean;
+  showcase_attribution?: string | null;
 };
 
 export type JourneyStorySegment = {

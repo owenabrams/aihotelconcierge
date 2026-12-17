@@ -15,12 +15,14 @@ import type { ChangeEvent, ReactElement } from "react";
 import {
   getJourneyStory,
   getLodges,
+  getStoredToken,
   setTravelDate,
   travelDocumentViewUrl,
   updateChecklistItem,
   uploadTravelDocument,
 } from "../api";
 import type { LodgePOI } from "../api";
+import { resolveAuthorizedMediaUrl } from "../lib/assetUrl";
 import { resolveCardImageUrl } from "../lib/safariGraphics";
 import { canStartSafariTrip, daysUntilTravelDate } from "../lib/tripReadiness";
 import { ExpandableItineraryTimeline } from "./ExpandableItineraryTimeline";
@@ -775,18 +777,37 @@ export function PreDepartureView({
 
           <section>
             <h2 className="sec serif">Trip brief</h2>
-            {safariCase.trip_brief ? (
-              <>
-                <iframe
-                  className="proposalframe predep-briefframe"
-                  title="Your trip brief"
-                  src={safariCase.trip_brief.url}
-                />
-                <div className="honest">
-                  Trip brief v{safariCase.trip_brief.version} — generated {formatDate(safariCase.trip_brief.generated_at)}
-                </div>
-              </>
-            ) : (
+            {safariCase.trip_brief ? (() => {
+              const briefUrl =
+                resolveAuthorizedMediaUrl(
+                  safariCase.trip_brief.url,
+                  proposalToken || safariCase.access_token || getStoredToken(),
+                ) || safariCase.trip_brief.url;
+              return (
+                <>
+                  <iframe
+                    className="proposalframe predep-briefframe"
+                    title="Your trip brief"
+                    src={briefUrl}
+                  />
+                  <div className="honest" style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+                    <span>
+                      Trip brief v{safariCase.trip_brief.version} — generated{" "}
+                      {formatDate(safariCase.trip_brief.generated_at)}
+                    </span>
+                    <a
+                      href={briefUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="linkbtn"
+                      data-component-id="link-open-trip-brief"
+                    >
+                      Open full brief
+                    </a>
+                  </div>
+                </>
+              );
+            })() : (
               <div className="honest card">
                 Request your trip brief from your concierge — weather, routes, and wildlife timing for your dates.
                 <button className="btn-orb predep-ask-brief" data-component-id="btn-ask-concierge-brief" onClick={onOpenChat}>
