@@ -1104,6 +1104,24 @@ export function getTrailCompanions(
 }
 
 /** Resolve a fresh signed client link for an allowlisted showcase/demo journey. */
+export function calibrateJourneyFlight(
+  caseId: string,
+  proposalToken?: string | null,
+  force = true,
+): Promise<{
+  story: import("./types").JourneyStoryPage;
+  flight_director: import("./types").JourneyFlightDirectorPlan;
+}> {
+  const params = new URLSearchParams();
+  if (force) params.set("force", "true");
+  if (proposalToken) params.set("t", proposalToken);
+  const query = params.toString();
+  return requestJson(
+    `/api/cases/${encodeURIComponent(caseId)}/story/calibrate-flight${query ? `?${query}` : ""}`,
+    { method: "POST" },
+  );
+}
+
 export function getShowcaseClientLink(
   caseId: string,
 ): Promise<{ case_id: string; token: string; path: string }> {

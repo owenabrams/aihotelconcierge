@@ -8,7 +8,11 @@ import json
 from datetime import date, datetime, timezone
 
 from app.booking_snapshot import booking_days
-from app.memory_spine import compute_evidence_tier, project_point_to_corridor_chainage
+from app.memory_spine import (
+    align_corridor_with_beats,
+    compute_evidence_tier,
+    project_point_to_corridor_chainage,
+)
 from app.state_schema import CaseEvent, SafariCase
 from app.tools.safari_media import curated_lodge_photo_url
 from app.story_privacy import (
@@ -470,6 +474,38 @@ def build_journey_story(
         raise ValueError("story limit must be between 1 and 200")
     raw_items = _story_items(case)
     all_segments = _story_segments(raw_items, events, case=case)
+
+    # Align primary trail corridor through all nearby located beats so both legacy
+    # expeditions and newly added tourist memories never dangle off-trail.
+    located_sighting_pts = [
+        (float(item.location.lng), float(item.location.lat))
+        for item in raw_items
+        if item.kind == "sighting" and item.location is not None
+    ]
+    if all_segments and located_sighting_pts:
+        recorded_indices = [i for i, seg in enumerate(all_segments) if seg.kind == "recorded"]
+        target_indices = recorded_indices if recorded_indices else [0]
+        if len(target_indices) == 1:
+            t_idx = target_indices[0]
+            seg = all_segments[t_idx]
+            aligned = align_corridor_with_beats(seg.coordinates, located_sighting_pts)
+            if len(aligned) >= 2 and aligned != list(seg.coordinates):
+                all_segments = list(all_segments)
+                all_segments[t_idx] = seg.model_copy(update={"coordinates": aligned})
+        else:
+            # Multi-segment recorded route: align each beat to whichever segment sits closest.
+            seg_polys = [list(all_segments[i].coordinates) for i in target_indices]
+            aligned_polys = [
+                align_corridor_with_beats(poly, located_sighting_pts)
+                for poly in seg_polys
+            ]
+            all_segments = list(all_segments)
+            for idx_pos, seg_idx in enumerate(target_indices):
+                if len(aligned_polys[idx_pos]) >= 2 and aligned_polys[idx_pos] != seg_polys[idx_pos]:
+                    all_segments[seg_idx] = all_segments[seg_idx].model_copy(
+                        update={"coordinates": aligned_polys[idx_pos]}
+                    )
+
     corridor_lng_lat = _extract_corridor_polyline(raw_items, all_segments)
     all_items = sorted(
         _apply_corridor_chainage(raw_items, corridor_lng_lat),
@@ -509,24 +545,30 @@ def build_journey_story(
         else None
     )
 
+    from app.journey_flight_director import build_deterministic_flight_plan, get_cached_flight_plan
     from app.terrain_profile import compute_terrain_profile
+
+    beat_elev_lookup: dict[tuple[float, float], float] = {
+        (round(float(item.location.lat), 3), round(float(item.location.lng), 3)): float(item.elevation_m)
+        for item in all_items
+        if item.location is not None and item.elevation_m is not None
+    }
 
     terrain_coords: list[tuple[float, float]] = []
     known_elevs: list[float | None] = []
-    if recorded:
-        for seg in recorded:
+    recorded_all = [segment for segment in all_segments if segment.kind == "recorded"]
+    profile_segments = recorded_all or all_segments
+    if profile_segments:
+        for seg in profile_segments:
             for lng_pt, lat_pt in seg.coordinates:
-                terrain_coords.append((float(lat_pt), float(lng_pt)))
-                known_elevs.append(None)
-    elif segments:
-        for seg in segments:
-            for lng_pt, lat_pt in seg.coordinates:
-                terrain_coords.append((float(lat_pt), float(lng_pt)))
-                known_elevs.append(None)
-    for item in all_items:
-        if item.location is not None:
-            terrain_coords.append((float(item.location.lat), float(item.location.lng)))
-            known_elevs.append(item.elevation_m)
+                lat_f, lng_f = float(lat_pt), float(lng_pt)
+                terrain_coords.append((lat_f, lng_f))
+                known_elevs.append(beat_elev_lookup.get((round(lat_f, 3), round(lng_f, 3))))
+    else:
+        for item in all_items:
+            if item.location is not None:
+                terrain_coords.append((float(item.location.lat), float(item.location.lng)))
+                known_elevs.append(item.elevation_m)
 
     title_hint = (
         (case.booking.package_name if case.booking and case.booking.package_name else "")
@@ -540,7 +582,7 @@ def build_journey_story(
         elevation_source="story_dem_calibrated",
     )
 
-    return JourneyStoryPage(
+    story_page = JourneyStoryPage(
         case_id=case.id,
         revision=revision,
         generated_at=datetime.now(timezone.utc),
@@ -571,9 +613,21 @@ def build_journey_story(
                 observed_at=max((segment.ended_at for segment in recorded), default=None),
             ),
         ],
-        terrain_profile=terrain_profile.model_dump() if start == 0 else None,
+        terrain_profile=None,
         next_cursor=next_cursor,
     )
+    if start == 0:
+        flight_plan = get_cached_flight_plan(case.id, revision) or build_deterministic_flight_plan(
+            story_page.model_copy(update={"items": all_items}),
+            terrain_profile,
+        )
+        terrain_profile = terrain_profile.model_copy(
+            update={"flight_director": flight_plan.model_dump(mode="json")}
+        )
+        story_page = story_page.model_copy(
+            update={"terrain_profile": terrain_profile.model_dump(mode="json")}
+        )
+    return story_page
 
 
 __all__ = ["build_journey_story"]

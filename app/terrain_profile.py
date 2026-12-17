@@ -71,6 +71,7 @@ class TerrainProfile(BaseModel):
     recommended_pitch_deg: float
     elevation_source: str = "dem_fallback"
     sample_points: list[dict[str, float]] = Field(default_factory=list, max_length=160)
+    flight_director: dict[str, Any] | None = None
 
 
 def validate_wgs84_coord(lat: float, lng: float) -> tuple[float, float]:
@@ -312,34 +313,39 @@ def compute_terrain_profile(
     hint_blob = f"{title} {' '.join(tags)}".lower()
     is_river_hint = any(tok in hint_blob for tok in _RIVER_KEYWORDS)
 
-    if relief_m >= 800.0 or max_elev_m >= 2800.0 or p90_slope_deg >= 14.0:
+    is_mountain_gradient = (
+        max_elev_m >= 2800.0
+        or (relief_m >= 800.0 and (p90_slope_deg >= 6.0 or corridor_length_m <= 120_000.0))
+    )
+
+    if is_mountain_gradient:
         archetype: TerrainArchetype = "alpine"
         overview_agl = max(2400.0, min(5200.0, diag_span_m * 0.42))
-        beat_agl = 950.0
+        beat_agl = 780.0
         cruise_agl = 280.0
         cruise_speed_mps = max(38.0, min(70.0, corridor_length_m / 260.0 if corridor_length_m > 0 else 48.0))
-        pitch_deg = -30.0
+        pitch_deg = -29.0
     elif is_river_hint or (corridor_length_m <= 55_000.0 and relief_m < 600.0 and diag_span_m <= 45_000.0):
         archetype = "river_gorge"
         overview_agl = max(1600.0, min(3400.0, diag_span_m * 0.34))
-        beat_agl = 420.0
-        cruise_agl = 190.0
+        beat_agl = 360.0
+        cruise_agl = 180.0
         cruise_speed_mps = max(24.0, min(42.0, corridor_length_m / 300.0 if corridor_length_m > 0 else 30.0))
         pitch_deg = -25.0
     elif max_elev_m <= 120.0 and relief_m <= 150.0:
         archetype = "coastal_lake"
         overview_agl = max(1800.0, min(4200.0, diag_span_m * 0.35))
-        beat_agl = 550.0
-        cruise_agl = 210.0
+        beat_agl = 460.0
+        cruise_agl = 200.0
         cruise_speed_mps = max(35.0, min(68.0, corridor_length_m / 240.0 if corridor_length_m > 0 else 45.0))
         pitch_deg = -24.0
     else:
         archetype = "savannah_plains"
         overview_agl = max(2800.0, min(7500.0, diag_span_m * 0.32))
-        beat_agl = 1150.0
-        cruise_agl = 300.0
+        beat_agl = 820.0
+        cruise_agl = 290.0
         cruise_speed_mps = max(48.0, min(95.0, corridor_length_m / 260.0 if corridor_length_m > 0 else 72.0))
-        pitch_deg = -22.0
+        pitch_deg = -26.0
 
     sampled = _evenly_sample(
         [(lat, lng) for lat, lng, _ in valid_pts],

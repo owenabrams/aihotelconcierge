@@ -340,6 +340,17 @@ export function computeBeatFlightDurationSec(legDistanceM: number, playbackSpeed
   return clamp(baseSec / speed, 2.0, 16.0);
 }
 
+export type BeatDirectorDirective = {
+  stop_id?: string;
+  hover_agl_m?: number;
+  beat_agl_m?: number;
+  pitch_deg?: number;
+  look_ahead_m?: number;
+  dwell_ms?: number;
+  pace_multiplier?: number;
+  camera_cue?: string;
+};
+
 export type TerrainFlightProfile = {
   archetype?: "alpine" | "river_gorge" | "savannah_plains" | "coastal_lake";
   min_elev_m?: number;
@@ -350,7 +361,26 @@ export type TerrainFlightProfile = {
   recommended_cruise_agl_m?: number;
   recommended_cruise_speed_mps?: number;
   recommended_pitch_deg?: number;
+  flight_director?: {
+    source?: string;
+    director_summary?: string;
+    beats?: BeatDirectorDirective[];
+  } | null;
 };
+
+export function computeAdaptiveLookAheadM(
+  terrainProfile: TerrainFlightProfile | null | undefined,
+  legSpanM: number,
+  beatPlan?: BeatDirectorDirective | null,
+): number {
+  if (typeof beatPlan?.look_ahead_m === "number" && Number.isFinite(beatPlan.look_ahead_m)) {
+    return clamp(beatPlan.look_ahead_m, 200, 1800);
+  }
+  const arch = terrainProfile?.archetype;
+  if (arch === "river_gorge") return clamp(Math.max(260, legSpanM * 0.06), 240, 620);
+  if (arch === "alpine") return clamp(Math.max(420, legSpanM * 0.09), 380, 950);
+  return clamp(Math.max(580, legSpanM * 0.05), 520, 1600);
+}
 
 /**
  * Constant real-world meters/sec bush-plane cruise speed calibrated to keep
@@ -541,9 +571,11 @@ export function computeFirstPersonCockpitPose(params: {
 }
 
 /**
- * Seamless C2 panoramic director glide directly from `fromPose` -> `toPose`.
- * Eliminates high-speed road-kink camera whipping while giving a clean zenith
- * arc so the traveler watches the glowing transit trail paint across the terrain.
+ * True trail-following camera hover glide from `fromPose` -> curved corridor -> `toPose`.
+ * When `craftLng`, `craftLat`, and `craftHeadingRad` are provided along the route
+ * spline, the camera hovers behind the terrain-clamped trail point and slews cleanly
+ * through bends so every biome (river gorge, alpine ridge, or 150km savannah)
+ * stays right over the trail like the Rwenzori summit flight.
  */
 export function computeStoryCorridorCameraPose(params: {
   fromPose: CameraPoseRad;
@@ -554,13 +586,26 @@ export function computeStoryCorridorCameraPose(params: {
   craftLng?: number;
   craftLat?: number;
   craftHeadingRad?: number;
+  terrainProfile?: TerrainFlightProfile | null;
+  beatPlan?: BeatDirectorDirective | null;
 }): CameraPoseRad {
-  const { fromPose, toPose, craftGroundM, rawT, legDistanceM } = params;
+  const {
+    fromPose,
+    toPose,
+    craftGroundM,
+    rawT,
+    legDistanceM,
+    craftLng,
+    craftLat,
+    craftHeadingRad,
+    terrainProfile = null,
+    beatPlan = null,
+  } = params;
 
   const sanitizedFrom: CameraPoseRad = {
     lng: fromPose.lng,
     lat: fromPose.lat,
-    altM: clamp(fromPose.altM, Math.max(200, craftGroundM + 200), 42_000),
+    altM: clamp(fromPose.altM, Math.max(180, craftGroundM + 180), 42_000),
     headingRad: normalizeRadians(fromPose.headingRad),
     pitchRad: clamp(fromPose.pitchRad, -85 * DEG_TO_RAD, -14 * DEG_TO_RAD),
     rollRad: 0,
@@ -576,6 +621,90 @@ export function computeStoryCorridorCameraPose(params: {
       headingRad: normalizeRadians(toPose.headingRad),
       pitchRad: clamp(toPose.pitchRad, -85 * DEG_TO_RAD, -14 * DEG_TO_RAD),
       rollRad: 0,
+    };
+  }
+
+  // Trail-following hover mode: keep the camera anchored behind & above the active trail point.
+  if (
+    typeof craftLng === "number" &&
+    Number.isFinite(craftLng) &&
+    typeof craftLat === "number" &&
+    Number.isFinite(craftLat) &&
+    typeof craftHeadingRad === "number" &&
+    Number.isFinite(craftHeadingRad)
+  ) {
+    const arch = terrainProfile?.archetype;
+    const baseHoverAgl =
+      typeof beatPlan?.hover_agl_m === "number" && Number.isFinite(beatPlan.hover_agl_m)
+        ? clamp(beatPlan.hover_agl_m, 180, 1400)
+        : arch === "river_gorge"
+          ? 270
+          : arch === "coastal_lake"
+            ? 340
+            : arch === "alpine"
+              ? 520
+              : 580;
+
+    const hoverPitchDeg =
+      typeof beatPlan?.pitch_deg === "number" && Number.isFinite(beatPlan.pitch_deg)
+        ? clamp(beatPlan.pitch_deg, -36, -18)
+        : typeof terrainProfile?.recommended_pitch_deg === "number"
+          ? clamp(terrainProfile.recommended_pitch_deg, -36, -18)
+          : arch === "alpine"
+            ? -29
+            : arch === "river_gorge"
+              ? -25
+              : -26;
+
+    const w = smootherstep(t);
+    const gentleLiftM = Math.min(340, Math.max(0, legDistanceM) * 0.008) * Math.sin(Math.PI * w);
+    const hoverAglM = baseHoverAgl + gentleLiftM;
+    const hoverPitchRad = hoverPitchDeg * DEG_TO_RAD;
+    const absPitchRad = clamp(Math.abs(hoverPitchRad), 0.28, 1.2);
+    const hoverStandoffM = (hoverAglM / Math.tan(absPitchRad)) * 1.06;
+
+    const [hoverLng, hoverLat] = offsetLngLatMeters(
+      craftLng,
+      craftLat,
+      -Math.sin(craftHeadingRad) * hoverStandoffM,
+      -Math.cos(craftHeadingRad) * hoverStandoffM,
+    );
+    const trailHoverPose: CameraPoseRad = {
+      lng: hoverLng,
+      lat: hoverLat,
+      altM: Math.max(240, craftGroundM + hoverAglM),
+      headingRad: normalizeRadians(craftHeadingRad),
+      pitchRad: hoverPitchRad,
+      rollRad: 0,
+    };
+
+    const blendIn = smootherstep(clamp(t / 0.18, 0, 1));
+    const blendOut = smootherstep(clamp((t - 0.80) / 0.20, 0, 1));
+
+    const lerpPose = (a: CameraPoseRad, b: CameraPoseRad, k: number): CameraPoseRad => {
+      const hDelta = shortestAngleDeltaRad(a.headingRad, b.headingRad);
+      return {
+        lng: a.lng + (b.lng - a.lng) * k,
+        lat: a.lat + (b.lat - a.lat) * k,
+        altM: a.altM + (b.altM - a.altM) * k,
+        headingRad: normalizeRadians(a.headingRad + hDelta * k),
+        pitchRad: a.pitchRad + (b.pitchRad - a.pitchRad) * k,
+        rollRad: 0,
+      };
+    };
+
+    const entered = lerpPose(sanitizedFrom, trailHoverPose, blendIn);
+    const finalTarget: CameraPoseRad = {
+      ...toPose,
+      headingRad: normalizeRadians(toPose.headingRad),
+      pitchRad: clamp(toPose.pitchRad, -85 * DEG_TO_RAD, -14 * DEG_TO_RAD),
+      rollRad: 0,
+    };
+    const pose = lerpPose(entered, finalTarget, blendOut);
+    return {
+      ...pose,
+      altM: clamp(pose.altM, Math.max(200, craftGroundM + 170), 42_000),
+      pitchRad: clamp(pose.pitchRad, -82 * DEG_TO_RAD, -14 * DEG_TO_RAD),
     };
   }
 
@@ -711,6 +840,7 @@ export function computeAutoBeatPose(params: {
   pitchDeg?: number;
   standoffFactor?: number;
   terrainProfile?: TerrainFlightProfile | null;
+  beatPlan?: BeatDirectorDirective | null;
 }): CameraPoseRad {
   const {
     path,
@@ -723,11 +853,12 @@ export function computeAutoBeatPose(params: {
     pitchDeg = -28,
     standoffFactor = 1.16,
     terrainProfile = null,
+    beatPlan = null,
   } = params;
 
   let baseHeadingRad = degToRad(fallbackHeadingDeg);
   if (path && path.totalLengthM > 0) {
-    const lookAheadM = clamp(nextLegDistM * 0.35, 500, 2500);
+    const lookAheadM = computeAdaptiveLookAheadM(terrainProfile, nextLegDistM, beatPlan);
     const bearing = sampleLookAheadBearingRad(path, stopDistM, lookAheadM);
     if (bearing !== null) {
       baseHeadingRad = bearing;
@@ -737,18 +868,21 @@ export function computeAutoBeatPose(params: {
   const headingRad = normalizeRadians(baseHeadingRad + degToRad(14));
   const profiledBeat = terrainProfile?.recommended_beat_agl_m;
   const arch = terrainProfile?.archetype;
-  const maxBeatAgl = arch === "river_gorge" ? 750 : arch === "alpine" ? 1650 : 2100;
+  const maxBeatAgl = arch === "river_gorge" ? 680 : arch === "alpine" ? 1450 : 1550;
+  const beatOverride = beatPlan?.beat_agl_m;
   const aglM =
-    typeof profiledBeat === "number" && Number.isFinite(profiledBeat) && profiledBeat > 0
-      ? clamp(
-          nextLegDistM > 0 ? Math.max(profiledBeat * 0.8, Math.min(maxBeatAgl, nextLegDistM * 0.08)) : profiledBeat,
-          380,
-          maxBeatAgl,
-        )
-      : nextLegDistM > 0
-        ? clamp(nextLegDistM * 0.08, 480, maxBeatAgl)
-        : 950;
-  const effectivePitch = terrainProfile?.recommended_pitch_deg ?? pitchDeg;
+    typeof beatOverride === "number" && Number.isFinite(beatOverride) && beatOverride > 0
+      ? clamp(beatOverride, 240, maxBeatAgl)
+      : typeof profiledBeat === "number" && Number.isFinite(profiledBeat) && profiledBeat > 0
+        ? clamp(
+            nextLegDistM > 0 ? Math.max(profiledBeat * 0.8, Math.min(maxBeatAgl, nextLegDistM * 0.08)) : profiledBeat,
+            320,
+            maxBeatAgl,
+          )
+        : nextLegDistM > 0
+          ? clamp(nextLegDistM * 0.08, 420, maxBeatAgl)
+          : 820;
+  const effectivePitch = beatPlan?.pitch_deg ?? terrainProfile?.recommended_pitch_deg ?? pitchDeg;
   const safePitchDeg = clamp(effectivePitch, -75, -18);
   const pitchRad = degToRad(safePitchDeg);
   const absPitchRad = clamp(Math.abs(pitchRad), 0.28, 1.3);

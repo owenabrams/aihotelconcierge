@@ -733,6 +733,28 @@ export type TerrainSamplePoint = {
   elev_m: number;
 };
 
+export type BeatFlightDirective = {
+  stop_id: string;
+  hover_agl_m: number;
+  beat_agl_m: number;
+  pitch_deg: number;
+  look_ahead_m: number;
+  dwell_ms: number;
+  pace_multiplier: number;
+  camera_cue: string;
+};
+
+export type JourneyFlightDirectorPlan = {
+  schema_version: "flight_director.v1";
+  story_revision: string;
+  source: "gemini_director" | "deterministic_profile";
+  model_id: string | null;
+  archetype: TerrainArchetype;
+  director_summary: string;
+  beats: BeatFlightDirective[];
+  calibrated_at: string;
+};
+
 export type TerrainProfile = {
   archetype: TerrainArchetype;
   min_elev_m: number;
@@ -747,6 +769,7 @@ export type TerrainProfile = {
   recommended_pitch_deg: number;
   elevation_source: string;
   sample_points: TerrainSamplePoint[];
+  flight_director?: JourneyFlightDirectorPlan | null;
 };
 
 export type JourneyStoryPage = {

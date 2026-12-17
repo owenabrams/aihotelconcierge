@@ -114,6 +114,8 @@ type Props = {
   onSelectStop?: (stopId: string) => void;
   /** Open 'We Met Here' encounter modal from 3D contacts roster. */
   onLogEncounter?: (entity: MapEntity) => void;
+  /** Invoke Gemini + terrain physics Flight Director calibration live. */
+  onCalibrateFlight?: () => Promise<import("../types").JourneyFlightDirectorPlan | null>;
 };
 
 function target(stop: JourneyStoryItem | null): { longitude: number; latitude: number } | null {
@@ -121,7 +123,7 @@ function target(stop: JourneyStoryItem | null): { longitude: number; latitude: n
 }
 
 /** One-canvas renderer host. Provider selection is server-configured and every switch unmounts the old renderer. */
-export function MapExperience({ caseId, config, selectedStop, onClose, entities = [], trailSegments = [], replayShots = [], storyItems = [], terrainProfile = null, onSelectStop, onLogEncounter }: Props): ReactElement {
+export function MapExperience({ caseId, config, selectedStop, onClose, entities = [], trailSegments = [], replayShots = [], storyItems = [], terrainProfile = null, onSelectStop, onLogEncounter, onCalibrateFlight }: Props): ReactElement {
   const [requestedSource, setRequestedSource] = useState<MapSourceId | null>(null);
   const [preset, setPreset] = useState<MapPresetId>("natural");
   const [layers, setLayers] = useState<Record<MapLayerId, boolean>>(() => ({
@@ -135,6 +137,8 @@ export function MapExperience({ caseId, config, selectedStop, onClose, entities 
   const [isZenMode, setIsZenMode] = useState(false);
   const [isMobileControlsOpen, setIsMobileControlsOpen] = useState(false);
   const [isFallbackStreetOpen, setIsFallbackStreetOpen] = useState(false);
+  const [calibratingFlight, setCalibratingFlight] = useState(false);
+  const [calibrationBanner, setCalibrationBanner] = useState<string | null>(null);
   const [mapChromeStyle, setMapChromeStyle] = useState<"classic" | "hallstatt">(() => {
     try {
       return window.localStorage.getItem("safari_map_chrome_style") === "hallstatt"
@@ -572,6 +576,41 @@ export function MapExperience({ caseId, config, selectedStop, onClose, entities 
           </div>
         </div>
         <div className="map-experience-header-actions">
+          {onCalibrateFlight && (
+            <button
+              type="button"
+              className="map-header-btn"
+              data-component-id="btn-ai-calibrate-flight"
+              disabled={calibratingFlight}
+              title={
+                terrainProfile?.flight_director?.director_summary ||
+                "Calibrate 3D trail hover elevation and pacing via Gemini AI + DEM physics"
+              }
+              onClick={() => {
+                if (calibratingFlight) return;
+                setCalibratingFlight(true);
+                setCalibrationBanner(null);
+                void onCalibrateFlight()
+                  .then((plan) => {
+                    const label =
+                      plan?.source === "gemini_director"
+                        ? "Flight calibrated via Gemini AI"
+                        : "Flight calibrated via Terrain Physics";
+                    setCalibrationBanner(label);
+                    window.setTimeout(() => setCalibrationBanner(null), 4500);
+                  })
+                  .catch(() => {
+                    setCalibrationBanner("Calibration unavailable right now");
+                    window.setTimeout(() => setCalibrationBanner(null), 4500);
+                  })
+                  .finally(() => setCalibratingFlight(false));
+              }}
+            >
+              {calibratingFlight
+                ? "Calibrating..."
+                : calibrationBanner ?? (terrainProfile?.flight_director?.source === "gemini_director" ? "AI Flight Ready" : "AI Calibrate Flight")}
+            </button>
+          )}
           <button
             type="button"
             className={`map-header-btn ${isEditMode ? "active is-editing" : ""}`}

@@ -2195,6 +2195,56 @@ async def get_case_journey_story(
     return JSONResponse(content=story.model_dump(mode="json"), headers=headers)
 
 
+async def _calibrate_flight_background(case_id: str) -> None:
+    """Best-effort async Gemini Flight Director calibration when sightings/routes change."""
+    try:
+        from app.journey_flight_director import calibrate_flight_plan_with_gemini
+        from app.terrain_profile import TerrainProfile
+
+        async with session_scope() as session:
+            repo = CaseRepository(session)
+            case = await repo.get(case_id)
+            if case is None:
+                return
+            events = await repo.list_events(case_id)
+        story = build_journey_story(case, events, limit=200)
+        if not story.terrain_profile:
+            return
+        tp = TerrainProfile.model_validate(story.terrain_profile)
+        await calibrate_flight_plan_with_gemini(story, tp, force_refresh=False)
+    except Exception:
+        logger.debug("Background flight calibration skipped for case %s", case_id, exc_info=True)
+
+
+@app.post("/api/cases/{case_id}/story/calibrate-flight")
+async def calibrate_case_journey_flight(
+    case_id: str,
+    force: bool = Query(default=True),
+    authorization: str | None = Header(default=None),
+    t: str | None = Query(default=None),
+    repo: CaseRepository = Depends(get_repo),
+) -> dict[str, Any]:
+    """Run Gemini AI + terrain-physics calibration for a journey's 3D beat flyover."""
+    from app.journey_flight_director import calibrate_flight_plan_with_gemini
+    from app.terrain_profile import TerrainProfile
+
+    case = await _load_case_or_404(repo, case_id)
+    await require_case_access(case, authorization=authorization, token=t)
+    events = await repo.list_events(case_id)
+    story = build_journey_story(case, events, limit=200)
+    if story.terrain_profile is None:
+        raise HTTPException(status_code=400, detail="Journey has no route/terrain data to calibrate.")
+    tp = TerrainProfile.model_validate(story.terrain_profile)
+    plan = await calibrate_flight_plan_with_gemini(story, tp, force_refresh=force)
+    updated_tp = dict(story.terrain_profile)
+    updated_tp["flight_director"] = plan.model_dump(mode="json")
+    updated_story = story.model_copy(update={"terrain_profile": updated_tp})
+    return {
+        "story": updated_story.model_dump(mode="json"),
+        "flight_director": plan.model_dump(mode="json"),
+    }
+
+
 # ---------------------------------------------------------------------------
 # GET /api/proposals/{case_id}/{version} — tokenized proposal artifact
 # ---------------------------------------------------------------------------
@@ -4401,6 +4451,7 @@ async def sync_sighting(
         )
 
     background_tasks.add_task(_reconstruct_trail_background, case_id)
+    background_tasks.add_task(_calibrate_flight_background, case_id)
     return await _fresh_case_envelope(repo, manager, case_id, principal)
 
 
@@ -20456,6 +20507,7 @@ StudioExpeditionCreateRequest.model_rebuild()
 @app.post("/api/expeditions/studio-create")
 async def studio_create_expedition(
     body: StudioExpeditionCreateRequest,
+    background_tasks: BackgroundTasks,
     repo: CaseRepository = Depends(get_repo),
 ) -> dict[str, Any]:
     """Expedition Studio: Build, engineer, and launch a complete 2D/3D expedition.
@@ -20736,6 +20788,7 @@ async def studio_create_expedition(
         logger.warning("Studio replay creation note: %s", exc)
 
     await session.commit()
+    background_tasks.add_task(_calibrate_flight_background, case_id)
 
     return {
         "status": "ok",

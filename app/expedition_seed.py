@@ -124,13 +124,16 @@ CLARA_RWENZORI_BREADCRUMBS: list[dict[str, float]] = [
 
 SERENGETI_BREADCRUMBS: list[dict[str, float]] = [
     {"lat": -3.3670, "lng": 36.6830},
-    {"lat": -3.5500, "lng": 35.9500},
+    {"lat": -3.6100, "lng": 36.3400},
+    {"lat": -3.8500, "lng": 36.0000},
+    {"lat": -3.5950, "lng": 35.8300},
     {"lat": -3.3400, "lng": 35.6600},
     {"lat": -3.2000, "lng": 35.4800},
     {"lat": -3.2160, "lng": 35.5340},
     {"lat": -2.9900, "lng": 35.3500},
     {"lat": -2.8350, "lng": 34.9950},
     {"lat": -2.5500, "lng": 34.7800},
+    {"lat": -2.4500, "lng": 34.9000},
     {"lat": -2.4400, "lng": 34.8250},
     {"lat": -2.2500, "lng": 34.8500},
     {"lat": -1.8500, "lng": 35.0500},
@@ -432,6 +435,9 @@ async def _reconcile_showcase_sightings(
             if s.species_slugs != cand.species_slugs:
                 s.species_slugs = list(cand.species_slugs)
                 changed = True
+        if existing.id == "case_jinja_nile_rafting_extreme" and s.captured_at != cand.captured_at:
+            s.captured_at = cand.captured_at
+            changed = True
         if s.elevation_m is None and cand.elevation_m is not None:
             s.elevation_m = cand.elevation_m
             changed = True
@@ -449,6 +455,10 @@ async def _reconcile_showcase_sightings(
                     has_file = False
                 if not has_file:
                     await media_storage.put(existing.id, cand_aid, _load_asset_bytes(fname), "image/webp")
+    if existing.id in ("case_tz_migration_2026", "case_jinja_nile_rafting_extreme") and candidate.location_trail:
+        if len(existing.location_trail or []) != len(candidate.location_trail):
+            existing.location_trail = list(candidate.location_trail)
+            changed = True
     await _seed_case_media(existing, media_storage)
     return changed
 
@@ -808,14 +818,14 @@ async def _build_jinja_rafting_case(
     trail = _distribute_trail_timestamps(snapped, travel_date, 2, now, accuracy_m=3.0, coord_format="lonlat")
     lodge1 = BookingLodgeSnapshot(id="lodge-explorers-river-camp", name="Explorers River Camp", park="Upper Victoria Nile Reserve", country="Uganda", nights=1, lat=0.4841, lng=33.1636, hero_image_url=_url("/client/landing/nile-rafting-800.webp"))
     lodge2 = BookingLodgeSnapshot(id="lodge-wildwaters-island", name="Lemala Wildwaters Reserve", park="Upper Victoria Nile Reserve", country="Uganda", nights=1, lat=0.5950, lng=33.0530, hero_image_url=_url("/client/landing/lake-bunyonyi-800.webp"))
-    day1 = datetime(travel_date.year, travel_date.month, travel_date.day, 8, 30, tzinfo=timezone.utc)
+    day1 = datetime(travel_date.year, travel_date.month, travel_date.day, 7, 30, tzinfo=timezone.utc)
     day2 = min(datetime(now.year, now.month, now.day, 9, 0, tzinfo=timezone.utc), now - timedelta(hours=3))
     specs = [
-        (0.4841, 33.1636, "Day 1: Breakfast overlooking Bujagali rapids before helmet fitting with Africa's top river crew.", "nile-rafting.webp", day1, "milestone", "guide", ["bujagali_launch_camp"]),
-        (0.5450, 33.0880, "Day 1: Launching over Overtime's famous 4-meter Grade 5 stepped waterfall drop in white spray.", "nile-rafting.webp", day1 + timedelta(hours=2), "milestone", "trail_pulse", ["overtime_grade_5_drop"]),
-        (0.5750, 33.0645, "Day 1: Navigating the roaring 5-meter hydraulic pillow of Itanda Falls (The Bad Place).", "lake-bunyonyi.webp", day1 + timedelta(hours=4), "milestone", "trail_pulse", ["itanda_falls_bad_place"]),
-        (0.6170, 33.0505, "Day 1: Traditional riverbank celebration and sunset media review above Bujagali gorge.", "dancer.webp", day1 + timedelta(hours=7), "culture_audio", "guide", ["nile_riverbank_camp"]),
-        (0.4220, 33.1950, "Day 2: Source of the Nile cruise weaving around papyrus bird islands at Lake Victoria's outlet.", "lake-bunyonyi.webp", day2, "flora", "guide", ["source_of_the_nile"]),
+        (0.4220, 33.1950, "Day 1 Dawn: Source of the Nile launch weaving past papyrus bird islands at Lake Victoria's outlet.", "lake-bunyonyi.webp", day1, "flora", "guide", ["source_of_the_nile"]),
+        (0.4841, 33.1636, "Day 1 Morning: Breakfast overlooking Bujagali rapids before helmet fitting with Africa's top river crew.", "nile-rafting.webp", day1 + timedelta(hours=1), "milestone", "guide", ["bujagali_launch_camp"]),
+        (0.5450, 33.0880, "Day 1 Midday: Launching over Overtime's famous 4-meter Grade 5 stepped waterfall drop in white spray.", "nile-rafting.webp", day1 + timedelta(hours=3), "milestone", "trail_pulse", ["overtime_grade_5_drop"]),
+        (0.5750, 33.0645, "Day 2 Morning: Navigating the roaring 5-meter hydraulic pillow of Itanda Falls (The Bad Place).", "lake-bunyonyi.webp", day2 - timedelta(hours=2), "milestone", "trail_pulse", ["itanda_falls_bad_place"]),
+        (0.6170, 33.0505, "Day 2 Afternoon: Traditional riverbank celebration and sunset media review above Bujagali gorge.", "dancer.webp", day2, "culture_audio", "guide", ["nile_riverbank_camp"]),
     ]
     sightings: list[SightingRecord] = []
     for idx, (lat, lng, note, fname, cap_dt, m_kind, v_scope, slugs) in enumerate(specs, start=1):

@@ -17,6 +17,7 @@ import { startCockpitRide, getTopographicBaseline } from "../camera/cockpitContr
 import {
   buildArcLengthPath,
   computeAutoBeatPose,
+  computeAdaptiveLookAheadM,
   computeBeatFlightDurationSec,
   computeCorridorAutoFraming,
   computeCruiseFlightEnvelope,
@@ -1352,9 +1353,18 @@ export default function CesiumRenderer({
     targetRevealM: number;
     finalCamPose: CameraPoseRad;
     legDistanceM: number;
+    beatPlan?: import("../camera/journeyCameraMath").BeatDirectorDirective | null;
     onComplete: () => void;
   }) {
-    const { startDistM, endDistM, targetRevealM, finalCamPose, legDistanceM, onComplete } = params;
+    const {
+      startDistM,
+      endDistM,
+      targetRevealM,
+      finalCamPose,
+      legDistanceM,
+      beatPlan = null,
+      onComplete,
+    } = params;
     const viewer = viewerRef.current;
     const Cesium = cesiumRef.current;
     const path = arcLengthPathRef.current;
@@ -1364,17 +1374,18 @@ export default function CesiumRenderer({
     }
 
     const fromPose = readCurrentCameraPoseRad() ?? finalCamPose;
-    const isForwardCorridor =
-      Boolean(path && path.coords.length >= 2 && endDistM > startDistM && endDistM - startDistM >= 150);
+    const signedSpanM = endDistM - startDistM;
+    const isTrailCorridor =
+      Boolean(path && path.coords.length >= 2 && Math.abs(signedSpanM) >= 120);
 
     viewer.camera.cancelFlight();
     activeFlightOwnerRef.current = "story";
 
-    if (!isForwardCorridor || !path) {
-      const directDist = Math.max(legDistanceM, Math.abs(endDistM - startDistM));
+    if (!isTrailCorridor || !path) {
+      const directDist = Math.max(legDistanceM, Math.abs(signedSpanM));
       const baseDurationSec = Math.max(1.5, Math.min(4.2, computeBeatFlightDurationSec(directDist, 1.0) * 0.65));
       let elapsedSec = 0;
-      const sanitizedFromAlt = Math.max(200, Math.min(42_000, fromPose.altM));
+      const sanitizedFromAlt = Math.max(180, Math.min(42_000, fromPose.altM));
       const sanitizedFromPitch = Math.max(degToRad(-85), Math.min(degToRad(-14), fromPose.pitchRad));
 
       activeFlightControllerRef.current = (_nowMs, dtSec) => {
@@ -1405,27 +1416,52 @@ export default function CesiumRenderer({
       return;
     }
 
-    const legSpanM = endDistM - startDistM;
-    const durationAt1xSec = computeBeatFlightDurationSec(legSpanM, 1.0);
+    const activeTerrainProfile = dataRef.current.terrainProfile;
+    const legAbsM = Math.abs(signedSpanM);
+    const paceMult =
+      typeof beatPlan?.pace_multiplier === "number" && Number.isFinite(beatPlan.pace_multiplier)
+        ? Math.max(0.65, Math.min(1.45, beatPlan.pace_multiplier))
+        : 1.0;
+    const durationAt1xSec = computeBeatFlightDurationSec(legAbsM, 1.0) / paceMult;
+    const lookAheadM = computeAdaptiveLookAheadM(activeTerrainProfile, legAbsM, beatPlan);
     let rawT = 0;
     const startSample = sampleArcLengthPath(path, startDistM);
     let smoothedGroundM = resolveGroundHeightFast(startSample.coord[0], startSample.coord[1]);
     let sampledGroundM = smoothedGroundM;
     let lastGroundProbeMs = performance.now();
+    const initBearing = sampleLookAheadBearingRad(path, startDistM, lookAheadM);
+    let currentHeadingRad = normalizeRadians(
+      initBearing != null
+        ? (signedSpanM < 0 ? initBearing + Math.PI : initBearing)
+        : fromPose.headingRad,
+    );
 
     activeFlightControllerRef.current = (nowMs, dtSec) => {
       rawT = Math.min(1, rawT + (dtSec / durationAt1xSec) * Math.max(0.25, playbackSpeedRef.current));
       const wMotion = smootherstep(rawT);
-      const craftDistM = startDistM + legSpanM * wMotion;
+      const craftDistM = startDistM + signedSpanM * wMotion;
       const craftSample = sampleArcLengthPath(path, craftDistM);
 
-      if (nowMs - lastGroundProbeMs >= 220) {
+      if (nowMs - lastGroundProbeMs >= 200) {
         lastGroundProbeMs = nowMs;
         sampledGroundM = resolveGroundHeightFast(craftSample.coord[0], craftSample.coord[1]);
       }
-      smoothedGroundM = smoothExp(smoothedGroundM, sampledGroundM, 4.0, dtSec);
+      smoothedGroundM = easeAltitudeLift(
+        smoothedGroundM,
+        sampledGroundM,
+        0,
+        0,
+        950,
+        dtSec,
+      );
 
-      const craftAglM = Math.max(95, Math.min(340, legSpanM * 0.015));
+      const forwardBearing = sampleLookAheadBearingRad(path, craftDistM, lookAheadM);
+      if (forwardBearing != null) {
+        const travelBearing = signedSpanM < 0 ? normalizeRadians(forwardBearing + Math.PI) : forwardBearing;
+        currentHeadingRad = slewAngleRad(currentHeadingRad, travelBearing, degToRad(42) * dtSec);
+      }
+
+      const craftAglM = Math.max(60, Math.min(260, legAbsM * 0.012));
       updateProgressiveTrail(craftDistM, craftAglM, smoothedGroundM);
 
       const camPose = computeStoryCorridorCameraPose({
@@ -1433,7 +1469,12 @@ export default function CesiumRenderer({
         toPose: finalCamPose,
         craftGroundM: smoothedGroundM,
         rawT,
-        legDistanceM: legSpanM,
+        legDistanceM: legAbsM,
+        craftLng: craftSample.coord[0],
+        craftLat: craftSample.coord[1],
+        craftHeadingRad: currentHeadingRad,
+        terrainProfile: activeTerrainProfile,
+        beatPlan,
       });
       applyCameraPoseRad(camPose);
 
@@ -1608,8 +1649,11 @@ export default function CesiumRenderer({
             }
           }
           const currentHeadingDeg = liveHudCamera?.heading ?? camera?.heading ?? 0;
+          const activeProfile = dataRef.current.terrainProfile;
+          const beatPlan =
+            activeProfile?.flight_director?.beats?.find((b) => b.stop_id === stop?.id) ?? null;
           finalCamPose = computeAutoBeatPose({
-            path: intentHeading != null ? null : path,
+            path,
             stopDistM: endDistM,
             stopLng: lng,
             stopLat: lat,
@@ -1617,15 +1661,43 @@ export default function CesiumRenderer({
             nextLegDistM,
             fallbackHeadingDeg: intentHeading != null ? intentHeading - 14 : currentHeadingDeg,
             pitchDeg: intentPitch ?? (shot.kind === "hold" || shot.kind === "settle" ? -28 : -30),
-            terrainProfile: dataRef.current.terrainProfile,
+            terrainProfile: activeProfile,
+            beatPlan,
           });
-          if (intentHeight != null && intentHeight < 12000) {
-            const aglM = Math.max(480, Math.min(1800, intentHeight < 2800 ? intentHeight : intentHeight - groundHeight));
+          if (!beatPlan && intentHeight != null && intentHeight < 12000) {
+            const aglM = Math.max(420, Math.min(1500, intentHeight < 2800 ? intentHeight : intentHeight - groundHeight));
             const headingDeg = radToDeg(finalCamPose.headingRad);
             const pitchDeg = radToDeg(finalCamPose.pitchRad);
             const { camLat, camLng } = computePitchedCameraOffset(lat, lng, aglM, headingDeg, pitchDeg, 1.05);
             finalCamPose = { ...finalCamPose, lat: camLat, lng: camLng, altM: groundHeight + aglM };
           }
+          const targetRevealM = path && path.totalLengthM > 0 ? endDistM : 0;
+          const legDistM = Math.abs(endDistM - startDistM);
+          const paceMult = beatPlan?.pace_multiplier ?? 1.0;
+          const expectedDurationSec =
+            computeBeatFlightDurationSec(legDistM, playbackSpeedRef.current) /
+            Math.max(0.65, Math.min(1.45, paceMult));
+
+          settleTimerRef.current = window.setTimeout(() => {
+            setIsCameraSettled(true);
+          }, Math.round(expectedDurationSec * 1000) + 180);
+
+          flyAlongTrailCorridor({
+            startDistM,
+            endDistM,
+            targetRevealM,
+            finalCamPose,
+            legDistanceM: legDistM,
+            beatPlan,
+            onComplete: () => {
+              if (settleTimerRef.current != null) {
+                window.clearTimeout(settleTimerRef.current);
+                settleTimerRef.current = null;
+              }
+              setIsCameraSettled(true);
+            },
+          });
+          return;
         }
         const targetRevealM =
           shot.kind === "overview"
@@ -1725,7 +1797,13 @@ export default function CesiumRenderer({
         ));
 
     // When video media is present, provide a comfortable viewing dwell before smoothly gliding forward
-    const baseHoldMs = hasVideo ? Math.max(6500, shot?.duration_ms ?? 5000) : (shot?.duration_ms ?? 4500);
+    const beatPlan =
+      dataRef.current.terrainProfile?.flight_director?.beats?.find(
+        (b) => b.stop_id === activeWitnessStop?.id,
+      ) ?? null;
+    const baseHoldMs = hasVideo
+      ? Math.max(6500, beatPlan?.dwell_ms ?? shot?.duration_ms ?? 5000)
+      : (beatPlan?.dwell_ms ?? shot?.duration_ms ?? 4500);
     const duration = Math.max(2500, Math.round(baseHoldMs / playbackSpeed));
 
     const timer = window.setTimeout(() => {

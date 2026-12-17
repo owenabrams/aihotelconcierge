@@ -160,8 +160,94 @@ def project_point_to_corridor_chainage(
     return (round(best_chainage_m, 1), progress_pct, round(best_dist_m, 1))
 
 
+def align_corridor_with_beats(
+    corridor_lng_lat: Sequence[tuple[float, float] | Sequence[float]],
+    beats_lng_lat: Sequence[tuple[float, float] | Sequence[float]],
+    *,
+    snap_threshold_m: float = 250.0,
+    max_splice_distance_m: float = 45_000.0,
+) -> list[tuple[float, float]]:
+    """Ensure the visible corridor passes through every nearby beat coordinate.
+
+    For historical seeded trips or future tourist-created trails where a memory
+    pin sits slightly off a road polyline, splices a smooth 3-point detour
+    (approach -> beat -> rejoin) into the nearest corridor segment so 3D camera
+    flyovers stay locked directly over the trail and every beat marker.
+    """
+    pts: list[tuple[float, float]] = [
+        (round(float(pt[0]), 6), round(float(pt[1]), 6))
+        for pt in corridor_lng_lat
+        if len(pt) >= 2 and math.isfinite(float(pt[0])) and math.isfinite(float(pt[1]))
+    ]
+    clean_beats: list[tuple[float, float]] = [
+        (round(float(pt[0]), 6), round(float(pt[1]), 6))
+        for pt in beats_lng_lat
+        if len(pt) >= 2 and math.isfinite(float(pt[0])) and math.isfinite(float(pt[1]))
+    ]
+    if len(pts) < 2:
+        return clean_beats if len(clean_beats) >= 2 else pts
+
+    for b_lng, b_lat in clean_beats:
+        best_dist_m = float("inf")
+        best_seg_idx = -1
+        best_t = 0.0
+        for idx in range(len(pts) - 1):
+            lng0, lat0 = pts[idx]
+            lng1, lat1 = pts[idx + 1]
+            mid_lat = math.radians((lat0 + lat1) * 0.5)
+            cos_lat = max(0.05, abs(math.cos(mid_lat)))
+            bx = (lng1 - lng0) * _METERS_PER_DEG_LAT * cos_lat
+            by = (lat1 - lat0) * _METERS_PER_DEG_LAT
+            px = (b_lng - lng0) * _METERS_PER_DEG_LAT * cos_lat
+            py = (b_lat - lat0) * _METERS_PER_DEG_LAT
+            ab2 = bx * bx + by * by
+            if ab2 <= 1e-9:
+                t = 0.0
+                cx, cy = 0.0, 0.0
+            else:
+                t = max(0.0, min(1.0, (px * bx + py * by) / ab2))
+                cx, cy = t * bx, t * by
+            dist_m = math.hypot(px - cx, py - cy)
+            if dist_m < best_dist_m:
+                best_dist_m = dist_m
+                best_seg_idx = idx
+                best_t = t
+
+        if best_seg_idx < 0 or best_dist_m <= snap_threshold_m or best_dist_m > max_splice_distance_m:
+            continue
+
+        lng0, lat0 = pts[best_seg_idx]
+        lng1, lat1 = pts[best_seg_idx + 1]
+        proj_lng = lng0 + best_t * (lng1 - lng0)
+        proj_lat = lat0 + best_t * (lat1 - lat0)
+        approach = (
+            round(lng0 * 0.45 + proj_lng * 0.30 + b_lng * 0.25, 6),
+            round(lat0 * 0.45 + proj_lat * 0.30 + b_lat * 0.25, 6),
+        )
+        rejoin = (
+            round(lng1 * 0.45 + proj_lng * 0.30 + b_lng * 0.25, 6),
+            round(lat1 * 0.45 + proj_lat * 0.30 + b_lat * 0.25, 6),
+        )
+        beat_pt = (b_lng, b_lat)
+        pts = [
+            *pts[: best_seg_idx + 1],
+            approach,
+            beat_pt,
+            rejoin,
+            *pts[best_seg_idx + 1 :],
+        ]
+
+    # Deduplicate adjacent identical coordinates.
+    deduped: list[tuple[float, float]] = []
+    for pt in pts:
+        if not deduped or deduped[-1] != pt:
+            deduped.append(pt)
+    return deduped
+
+
 __all__ = [
     "EvidenceTier",
+    "align_corridor_with_beats",
     "compute_evidence_tier",
     "project_point_to_corridor_chainage",
 ]

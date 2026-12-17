@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ReactElement } from "react";
 
-import { getImmersiveMapConfig, getReplayShots, getTrailCompanions } from "../api";
+import { calibrateJourneyFlight, getImmersiveMapConfig, getReplayShots, getTrailCompanions } from "../api";
 import type {
   AuthoredReplayShot,
   JourneyStoryItem,
@@ -50,10 +50,16 @@ export function JourneyReplay3D({
   const [config, setConfig] = useState<ImmersiveMapConfig | null>(null);
   const [replayShots, setReplayShots] = useState<AuthoredReplayShot[]>([]);
   const [fetchedCompanions, setFetchedCompanions] = useState<TrailCompanionItem[]>([]);
+  const [calibratedProfile, setCalibratedProfile] = useState<import("../types").TerrainProfile | null>(null);
+  const [calibratedItems, setCalibratedItems] = useState<JourneyStoryItem[] | null>(null);
+  const [calibratedSegments, setCalibratedSegments] = useState<JourneyStorySegment[] | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   const effectiveCompanions = trailCompanionsProp ?? fetchedCompanions;
+  const effectiveTerrainProfile = calibratedProfile ?? terrainProfile;
+  const effectiveStoryItems = calibratedItems ?? storyItems;
+  const effectiveSegments = calibratedSegments ?? segments;
 
   const load = async () => {
     if (!support.supported || loading) return;
@@ -94,15 +100,15 @@ export function JourneyReplay3D({
   }, [autoLoad, support.supported]);
 
   const entities = useMemo(
-    () => buildDefaultEntities(selectedStop, storyItems, segments, clientName, effectiveCompanions),
-    [selectedStop, storyItems, segments, clientName, effectiveCompanions],
+    () => buildDefaultEntities(selectedStop, effectiveStoryItems, effectiveSegments, clientName, effectiveCompanions),
+    [selectedStop, effectiveStoryItems, effectiveSegments, clientName, effectiveCompanions],
   );
   const effectiveReplayShots = useMemo(() => {
-    const locatedSightings = storyItems.filter((item) => item.kind === "sighting" && item.location != null);
+    const locatedSightings = effectiveStoryItems.filter((item) => item.kind === "sighting" && item.location != null);
     const targetItems =
       locatedSightings.length > 0
         ? locatedSightings
-        : storyItems.filter((item) => item.location != null);
+        : effectiveStoryItems.filter((item) => item.location != null);
 
     if (targetItems.length > 0) {
       // Deduplicate co-located stops (identical coordinates) so playback advances
@@ -128,8 +134,18 @@ export function JourneyReplay3D({
     if (replayShots.length > 0) {
       return replayShots;
     }
-    return buildDefaultShots(selectedStop, storyItems);
-  }, [replayShots, selectedStop, storyItems]);
+    return buildDefaultShots(selectedStop, effectiveStoryItems);
+  }, [replayShots, selectedStop, effectiveStoryItems]);
+
+  async function handleCalibrateFlight() {
+    const res = await calibrateJourneyFlight(caseId, proposalToken, true);
+    if (res?.story) {
+      if (res.story.terrain_profile) setCalibratedProfile(res.story.terrain_profile);
+      if (Array.isArray(res.story.items) && res.story.items.length > 0) setCalibratedItems(res.story.items);
+      if (Array.isArray(res.story.segments) && res.story.segments.length > 0) setCalibratedSegments(res.story.segments);
+    }
+    return res?.flight_director ?? null;
+  }
 
   if (config) {
     return (
@@ -137,13 +153,14 @@ export function JourneyReplay3D({
         caseId={caseId}
         config={config}
         selectedStop={selectedStop}
-        trailSegments={segments.map(segmentFromJourneyStory)}
+        trailSegments={effectiveSegments.map(segmentFromJourneyStory)}
         replayShots={effectiveReplayShots}
-        storyItems={storyItems}
-        terrainProfile={terrainProfile}
+        storyItems={effectiveStoryItems}
+        terrainProfile={effectiveTerrainProfile}
         entities={entities}
         onSelectStop={onSelectStop}
         onLogEncounter={onLogEncounter}
+        onCalibrateFlight={handleCalibrateFlight}
         onClose={() => {
           setConfig(null);
           onClose?.();
