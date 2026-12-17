@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 
 from app.adapters.gemini_decision_client import resolve_gemini_decision_api_key
 from app.agent_models import get_effective_fast_model_id
+from app.embeddings import _has_genai_credentials
 from app.story_schema import JourneyStoryItem, JourneyStoryPage
 from app.terrain_profile import TerrainArchetype, TerrainProfile
 
@@ -287,11 +288,11 @@ def store_cached_flight_plan(case_id: str, plan: JourneyFlightDirectorPlan) -> N
     _DIRECTOR_CACHE[(case_id, plan.story_revision)] = plan
 
 
-def _call_gemini_sync(api_key: str, model_id: str, prompt: str) -> dict[str, Any]:
+def _call_gemini_sync(api_key: str | None, model_id: str, prompt: str) -> dict[str, Any]:
     from google import genai
     from google.genai import types
 
-    client = genai.Client(api_key=api_key)
+    client = genai.Client(api_key=api_key) if api_key else genai.Client()
     resp = client.models.generate_content(
         model=model_id,
         contents=prompt,
@@ -324,7 +325,15 @@ async def calibrate_flight_plan_with_gemini(
 
     baseline = build_deterministic_flight_plan(story, terrain_profile)
     api_key = resolve_gemini_decision_api_key(api_key_override)
-    if not api_key or not baseline.beats:
+    use_vertex = False
+    if not api_key:
+        import os
+
+        is_test_runtime = (
+            os.getenv("ENVIRONMENT") == "test" or bool(os.getenv("PYTEST_CURRENT_TEST"))
+        )
+        use_vertex = (not is_test_runtime) and _has_genai_credentials()
+    if (not api_key and not use_vertex) or not baseline.beats:
         store_cached_flight_plan(story.case_id, baseline)
         return baseline
 

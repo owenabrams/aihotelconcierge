@@ -435,9 +435,14 @@ async def _reconcile_showcase_sightings(
             if s.species_slugs != cand.species_slugs:
                 s.species_slugs = list(cand.species_slugs)
                 changed = True
-        if existing.id == "case_jinja_nile_rafting_extreme" and s.captured_at != cand.captured_at:
-            s.captured_at = cand.captured_at
-            changed = True
+        if existing.id == "case_jinja_nile_rafting_extreme":
+            slug_key = (s.species_slugs or [None])[0]
+            cand_by_slug = {
+                (cs.species_slugs or [None])[0]: cs for cs in candidate.sightings
+            }
+            if slug_key and slug_key in cand_by_slug and s.captured_at != cand_by_slug[slug_key].captured_at:
+                s.captured_at = cand_by_slug[slug_key].captured_at
+                changed = True
         if s.elevation_m is None and cand.elevation_m is not None:
             s.elevation_m = cand.elevation_m
             changed = True
